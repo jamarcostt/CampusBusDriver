@@ -1,0 +1,369 @@
+using UnityEngine;
+using CampusBusDriver.Core.Powertrain;
+using CampusBusDriver.Runtime.Input;
+
+namespace CampusBusDriver.Runtime.Bus
+{
+    /// <summary>
+    /// Controlador físico del autobús base (JUG-01).
+    /// Gestiona la tracción, frenado, dirección mediante WheelColliders y limitación de velocidad.
+    /// </summary>
+    [RequireComponent(typeof(Rigidbody))]
+    [DisallowMultipleComponent]
+    public class BusController : MonoBehaviour
+    {
+        [Header("Wheel Colliders")]
+        [Tooltip("WheelCollider delantero izquierdo.")]
+        [SerializeField] private WheelCollider _frontLeftWheel;
+
+        [Tooltip("WheelCollider delantero derecho.")]
+        [SerializeField] private WheelCollider _frontRightWheel;
+
+        [Tooltip("WheelCollider trasero izquierdo.")]
+        [SerializeField] private WheelCollider _rearLeftWheel;
+
+        [Tooltip("WheelCollider trasero derecho.")]
+        [SerializeField] private WheelCollider _rearRightWheel;
+
+        [Header("Input Reference")]
+        [Tooltip("Lector de entrada del autobús. Si es nulo se busca automáticamente en Awake.")]
+        [SerializeField] private BusInputReader _inputReader;
+
+        [Header("Physics & Powertrain")]
+        [Tooltip("Torque máximo del motor en Nm aplicado a las ruedas motrices.")]
+        [SerializeField] private float _motorTorque = 8500f;
+
+        [Tooltip("Torque máximo aplicado en reversa en Nm.")]
+        [SerializeField] private float _reverseTorque = 2500f;
+
+        [Tooltip("Torque máximo de frenado de servicio en Nm por rueda (tecla S / pedal de freno).")]
+        [SerializeField] private float _brakeTorque = 20000f;
+
+        [Tooltip("Torque de freno de mano en Nm para parada de emergencia y retención en pendientes (tecla Espacio).")]
+        [SerializeField] private float _handbrakeTorque = 30000f;
+
+        [Tooltip("Ángulo máximo de giro en grados para las ruedas directrices.")]
+        [SerializeField] private float _maxSteerAngle = 35f;
+
+        [Tooltip("Velocidad máxima permitida en km/h.")]
+        [SerializeField] private float _maxSpeedKmh = 110f;
+
+        [Header("Center of Mass")]
+        [Tooltip("Transform opcional cuyo localPosition define el centro de masas.")]
+        [SerializeField] private Transform _centerOfMassTransform;
+
+        [Tooltip("Offset del centro de masas cuando no se asigna Transform.")]
+        [SerializeField] private Vector3 _centerOfMassOffset = new Vector3(0f, -0.5f, 0f);
+
+        private Rigidbody _rigidbody;
+        private AutomaticTransmission _transmission;
+
+        /// <summary>Velocidad lineal actual del autobús expresada en km/h (Unity 6 linearVelocity).</summary>
+        public float CurrentSpeedKmh => GetRigidbody() != null ? _rigidbody.linearVelocity.magnitude * 3.6f : 0f;
+
+        /// <summary>Indica si el autobús se encuentra prácticamente detenido (velocidad inferior a 1 km/h).</summary>
+        public bool IsStopped => CurrentSpeedKmh < 1.0f;
+
+        /// <summary>Referencia al Rigidbody del autobús.</summary>
+        public Rigidbody Rigidbody => GetRigidbody();
+
+        /// <summary>Instancia de transmisión automática.</summary>
+        public AutomaticTransmission Transmission
+        {
+            get
+            {
+                if (_transmission == null)
+                {
+                    _transmission = new AutomaticTransmission(TransmissionTuning.Default);
+                }
+                return _transmission;
+            }
+        }
+
+        /// <summary>Marcha actual de la transmisión (1..5 en D, 0 en N, -1 en R).</summary>
+        public int CurrentGear => Transmission != null ? _transmission.CurrentGearIndex : 0;
+
+        /// <summary>Nombre de la marcha actual ("D1".."D5", "N", "R").</summary>
+        public string CurrentGearName => Transmission != null ? _transmission.CurrentGearName : "N";
+
+        /// <summary>RPM actuales calculadas del motor.</summary>
+        public float CurrentRpm => Transmission != null ? _transmission.CurrentRpm : 800f;
+
+        /// <summary>RPM máximas permitidas del motor.</summary>
+        public float MaxRpm => Transmission != null ? _transmission.MaxRpm : 2500f;
+
+        /// <summary>Lector de entradas asociado al controlador.</summary>
+        public BusInputReader InputReader
+        {
+            get => _inputReader;
+            set => _inputReader = value;
+        }
+
+        public WheelCollider FrontLeftWheel => _frontLeftWheel;
+        public WheelCollider FrontRightWheel => _frontRightWheel;
+        public WheelCollider RearLeftWheel => _rearLeftWheel;
+        public WheelCollider RearRightWheel => _rearRightWheel;
+
+        public float MotorTorque => _motorTorque;
+        public float ReverseTorque => _reverseTorque;
+        public float BrakeTorque => _brakeTorque;
+        public float HandbrakeTorque => _handbrakeTorque;
+        public float MaxSteerAngle => _maxSteerAngle;
+        public float MaxSpeedKmh => _maxSpeedKmh;
+
+        private void Awake()
+        {
+            EnsureInitialized();
+        }
+
+        private void EnsureInitialized()
+        {
+            if (_rigidbody == null)
+            {
+                _rigidbody = GetComponent<Rigidbody>();
+            }
+
+            if (_rigidbody != null)
+            {
+                if (_centerOfMassTransform != null)
+                {
+                    _rigidbody.centerOfMass = _centerOfMassTransform.localPosition;
+                }
+                else
+                {
+                    _rigidbody.centerOfMass = _centerOfMassOffset;
+                }
+            }
+
+            if (_inputReader == null)
+            {
+                _inputReader = GetComponent<BusInputReader>();
+                if (_inputReader == null)
+                {
+                    _inputReader = FindAnyObjectByType<BusInputReader>();
+                }
+            }
+
+            if (_transmission == null)
+            {
+                _transmission = new AutomaticTransmission(TransmissionTuning.Default);
+            }
+        }
+
+        private Rigidbody GetRigidbody()
+        {
+            if (_rigidbody == null)
+            {
+                _rigidbody = GetComponent<Rigidbody>();
+            }
+            return _rigidbody;
+        }
+
+        private void FixedUpdate()
+        {
+            ApplySteering();
+            ApplyDriveAndBraking();
+        }
+
+        private void ApplySteering()
+        {
+            float steerInput = _inputReader != null ? _inputReader.SteerInput : 0f;
+            float targetSteerAngle = steerInput * _maxSteerAngle;
+
+            if (_frontLeftWheel != null)
+            {
+                _frontLeftWheel.steerAngle = targetSteerAngle;
+            }
+
+            if (_frontRightWheel != null)
+            {
+                _frontRightWheel.steerAngle = targetSteerAngle;
+            }
+        }
+
+        private void ApplyDriveAndBraking()
+        {
+            if (_transmission == null)
+            {
+                _transmission = new AutomaticTransmission(TransmissionTuning.Default);
+            }
+
+            float throttle = _inputReader != null ? _inputReader.ThrottleInput : 0f;
+            float brake = _inputReader != null ? _inputReader.BrakeInput : 0f;
+            bool handbrake = _inputReader != null && _inputReader.HandbrakeInput;
+
+            // Clamp de velocidad máxima hacia adelante
+            if (CurrentSpeedKmh >= _maxSpeedKmh && throttle > 0f)
+            {
+                throttle = 0f;
+            }
+
+            // Determinar velocidad en el eje hacia adelante (positivo = avance, negativo = retroceso)
+            float forwardSpeed = GetRigidbody() != null ? Vector3.Dot(_rigidbody.linearVelocity, transform.forward) : 0f;
+
+            // Desacoplamiento de RPM del patinaje de ruedas: velocidad sobre el suelo
+            float groundWheelRpm = (Mathf.Abs(forwardSpeed) / (Mathf.PI * 1.0f)) * 60f;
+            float simulationWheelRpm = groundWheelRpm;
+
+            // Simulación de convertidor de par a baja velocidad (< 15 km/h):
+            // con acelerador o pedal de reversa, el motor sube de vueltas elásticamente hasta ~1400 RPM
+            bool isLaunching = CurrentSpeedKmh < 15f && (throttle > 0.05f || (brake > 0.05f && forwardSpeed <= 0.3f));
+            if (isLaunching)
+            {
+                float launchPedal = throttle > 0.05f ? throttle : brake;
+                float converterRpm = Mathf.Lerp(_transmission.Tuning.IdleRpm, 1400f, launchPedal);
+                float activeRatio = _transmission.CurrentMode == TransmissionMode.Reverse
+                    ? _transmission.Tuning.ReverseRatio
+                    : _transmission.Tuning.GetGearRatio(Mathf.Max(1, _transmission.CurrentGearIndex));
+                float ratioProduct = activeRatio * _transmission.Tuning.DifferentialRatio;
+                float converterEquivalentWheelRpm = ratioProduct > 0.0001f ? converterRpm / ratioProduct : 0f;
+                simulationWheelRpm = Mathf.Max(groundWheelRpm, converterEquivalentWheelRpm);
+            }
+
+            float motorTorque = 0f;
+            float rearBrakeTorque = 0f;
+            float frontBrakeTorque = 0f;
+
+            if (handbrake)
+            {
+                // Freno de mano: bloqueo potente en ruedas traseras con asistencia delantera para parada segura y retención en pendientes
+                _transmission.SetMode(IsStopped ? TransmissionMode.Neutral : _transmission.CurrentMode);
+                _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
+
+                rearBrakeTorque = _handbrakeTorque;
+                frontBrakeTorque = _brakeTorque;
+                motorTorque = 0f;
+
+                // Asistencia moderada de retención de emergencia a velocidades medias/altas (> 20 km/h)
+                if (forwardSpeed > 3f && GetRigidbody() != null)
+                {
+                    float speedFactor = Mathf.Clamp01((forwardSpeed - 3f) / 20f);
+                    float emergencyForce = speedFactor * 16000f;
+                    _rigidbody.AddForce(-transform.forward * emergencyForce, ForceMode.Force);
+                }
+            }
+            else if (brake > 0.05f)
+            {
+                if (forwardSpeed > 0.3f)
+                {
+                    // Si el autobús va hacia adelante a más de ~1 km/h: aplicar frenado normal en 4 ruedas
+                    _transmission.SetMode(TransmissionMode.Drive);
+                    _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
+
+                    float appliedBrake = brake * _brakeTorque;
+                    rearBrakeTorque = appliedBrake;
+                    frontBrakeTorque = appliedBrake;
+                    motorTorque = 0f;
+
+                    // Asistencia moderada y progresiva de retardador a velocidades medias/altas (> 25 km/h)
+                    if (forwardSpeed > 3f && GetRigidbody() != null)
+                    {
+                        float speedFactor = Mathf.Clamp01((forwardSpeed - 3f) / 22f);
+                        float retarderForce = brake * (speedFactor * 12000f);
+                        _rigidbody.AddForce(-transform.forward * retarderForce, ForceMode.Force);
+                    }
+                }
+                else
+                {
+                    // Si está detenido o ya yendo marcha atrás: aplicar torque de marcha atrás
+                    _transmission.SetMode(TransmissionMode.Reverse);
+                    _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
+
+                    rearBrakeTorque = 0f;
+                    frontBrakeTorque = 0f;
+
+                    float powerRetention = _transmission.IsShifting ? _transmission.Tuning.ShiftPowerRetention : 1.0f;
+                    motorTorque = -(brake * _reverseTorque * powerRetention) * 0.5f;
+                }
+            }
+            else if (throttle > 0.05f)
+            {
+                _transmission.SetMode(TransmissionMode.Drive);
+                _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
+
+                if (forwardSpeed < -0.3f)
+                {
+                    // Si retrocede y pisamos acelerador: frenar primero antes de avanzar
+                    float appliedBrake = throttle * _brakeTorque;
+                    rearBrakeTorque = appliedBrake;
+                    frontBrakeTorque = appliedBrake;
+                    motorTorque = 0f;
+                }
+                else
+                {
+                    // Tracción trasera hacia adelante con escalado equilibrado de par por marcha
+                    rearBrakeTorque = 0f;
+                    frontBrakeTorque = 0f;
+
+                    float gearScale = GetGearTorqueScale(_transmission.CurrentGearIndex);
+                    float powerRetention = _transmission.IsShifting ? _transmission.Tuning.ShiftPowerRetention : 1.0f;
+                    motorTorque = throttle * _motorTorque * gearScale * powerRetention;
+                }
+            }
+            else
+            {
+                // Sin entradas: rodar libre sin torque de freno ni motor
+                _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
+
+                motorTorque = 0f;
+                rearBrakeTorque = 0f;
+                frontBrakeTorque = 0f;
+            }
+
+            // Aplicación a ruedas delanteras
+            if (_frontLeftWheel != null)
+            {
+                _frontLeftWheel.motorTorque = 0f;
+                _frontLeftWheel.brakeTorque = frontBrakeTorque;
+            }
+
+            if (_frontRightWheel != null)
+            {
+                _frontRightWheel.motorTorque = 0f;
+                _frontRightWheel.brakeTorque = frontBrakeTorque;
+            }
+
+            // Aplicación a ruedas traseras
+            if (_rearLeftWheel != null)
+            {
+                _rearLeftWheel.motorTorque = motorTorque;
+                _rearLeftWheel.brakeTorque = rearBrakeTorque;
+            }
+
+            if (_rearRightWheel != null)
+            {
+                _rearRightWheel.motorTorque = motorTorque;
+                _rearRightWheel.brakeTorque = rearBrakeTorque;
+            }
+        }
+
+        private static float GetGearTorqueScale(int gearIndex)
+        {
+            switch (gearIndex)
+            {
+                case 1: return 1.25f;
+                case 2: return 1.15f;
+                case 3: return 1.05f;
+                case 4: return 0.95f;
+                case 5: return 0.90f;
+                case -1: return 1.00f;
+                default: return 1.00f;
+            }
+        }
+
+        /// <summary>
+        /// Permite enlazar las 4 ruedas en tiempo de ejecución o desde tests.
+        /// </summary>
+        public void ConfigureWheels(
+            WheelCollider frontLeft,
+            WheelCollider frontRight,
+            WheelCollider rearLeft,
+            WheelCollider rearRight)
+        {
+            _frontLeftWheel = frontLeft;
+            _frontRightWheel = frontRight;
+            _rearLeftWheel = rearLeft;
+            _rearRightWheel = rearRight;
+        }
+    }
+}

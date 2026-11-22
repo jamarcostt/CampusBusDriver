@@ -1,0 +1,189 @@
+using System;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace CampusBusDriver.Runtime.Input
+{
+    /// <summary>
+    /// Adaptador de entrada desacoplado para el autobús basado en el nuevo Input System de Unity.
+    /// Provee lectura directa de teclado y gamepad con fallback seguro cuando no hay dispositivos físicos.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class BusInputReader : MonoBehaviour
+    {
+        [Header("Configuration")]
+        [Tooltip("Si está activo, lee las entradas del hardware conectado en cada frame.")]
+        [SerializeField] private bool _readHardwareInput = true;
+
+        [Tooltip("Tecla asignada para alternar la apertura/cierre de puertas.")]
+        [SerializeField] private Key _doorKey = Key.E;
+
+        [Tooltip("Tecla asignada para el freno de mano.")]
+        [SerializeField] private Key _handbrakeKey = Key.Space;
+
+        /// <summary>Aceleración en rango [0, 1].</summary>
+        public float ThrottleInput { get; private set; }
+
+        /// <summary>Freno o marcha atrás en rango [0, 1].</summary>
+        public float BrakeInput { get; private set; }
+
+        /// <summary>Dirección en rango [-1, 1] (-1 = izquierda, +1 = derecha).</summary>
+        public float SteerInput { get; private set; }
+
+        /// <summary>Indica si el freno de mano está activo.</summary>
+        public bool HandbrakeInput { get; private set; }
+
+        /// <summary>Controla si se lee activamente el hardware en Update().</summary>
+        public bool ReadHardwareInput
+        {
+            get => _readHardwareInput;
+            set => _readHardwareInput = value;
+        }
+
+        /// <summary>Tecla asignada para abrir o cerrar puertas.</summary>
+        public Key DoorKey
+        {
+            get => _doorKey;
+            set => _doorKey = value;
+        }
+
+        /// <summary>Tecla asignada para el freno de mano.</summary>
+        public Key HandbrakeKey
+        {
+            get => _handbrakeKey;
+            set => _handbrakeKey = value;
+        }
+
+        /// <summary>Evento emitido al accionar el comando de apertura/cierre de puertas.</summary>
+        public event Action OnToggleDoorsTriggered;
+
+        private void Update()
+        {
+            if (!_readHardwareInput)
+            {
+                return;
+            }
+
+            ReadHardwareInputs();
+        }
+
+        private void ReadHardwareInputs()
+        {
+            float throttle = 0f;
+            float brake = 0f;
+            float steer = 0f;
+            bool handbrake = false;
+            bool toggleDoors = false;
+
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard != null)
+            {
+                // Aceleración (W o Flecha Arriba)
+                if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed)
+                {
+                    throttle = 1f;
+                }
+
+                // Freno / marcha atrás (S o Flecha Abajo)
+                if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed)
+                {
+                    brake = 1f;
+                }
+
+                // Dirección (A/D o Flechas Izquierda/Derecha)
+                float kbSteer = 0f;
+                if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed)
+                {
+                    kbSteer -= 1f;
+                }
+                if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed)
+                {
+                    kbSteer += 1f;
+                }
+                steer = kbSteer;
+
+                // Freno de mano (Space por defecto o tecla configurada)
+                if (keyboard.spaceKey.isPressed || (_handbrakeKey != Key.None && keyboard[_handbrakeKey].isPressed))
+                {
+                    handbrake = true;
+                }
+
+                // Puertas (E por defecto o tecla configurada)
+                if (keyboard.eKey.wasPressedThisFrame || (_doorKey != Key.None && keyboard[_doorKey].wasPressedThisFrame))
+                {
+                    toggleDoors = true;
+                }
+            }
+
+            Gamepad gamepad = Gamepad.current;
+            if (gamepad != null)
+            {
+                // Gatillos para aceleración y freno
+                float padThrottle = gamepad.rightTrigger.ReadValue();
+                if (padThrottle > throttle)
+                {
+                    throttle = padThrottle;
+                }
+
+                float padBrake = gamepad.leftTrigger.ReadValue();
+                if (padBrake > brake)
+                {
+                    brake = padBrake;
+                }
+
+                // Stick analógico o D-Pad para dirección
+                float padSteer = gamepad.leftStick.x.ReadValue();
+                if (Mathf.Abs(padSteer) < 0.1f)
+                {
+                    padSteer = gamepad.dpad.x.ReadValue();
+                }
+
+                if (Mathf.Abs(padSteer) > Mathf.Abs(steer))
+                {
+                    steer = padSteer;
+                }
+
+                // Freno de mano (Botón Sur / Gatillo Izquierdo Superior)
+                if (gamepad.buttonSouth.isPressed || gamepad.leftShoulder.isPressed)
+                {
+                    handbrake = true;
+                }
+
+                // Puertas (Botón Norte / Botón Oeste)
+                if (gamepad.buttonNorth.wasPressedThisFrame || gamepad.buttonWest.wasPressedThisFrame)
+                {
+                    toggleDoors = true;
+                }
+            }
+
+            ThrottleInput = Mathf.Clamp01(throttle);
+            BrakeInput = Mathf.Clamp01(brake);
+            SteerInput = Mathf.Clamp(steer, -1f, 1f);
+            HandbrakeInput = handbrake;
+
+            if (toggleDoors)
+            {
+                TriggerToggleDoors();
+            }
+        }
+
+        /// <summary>
+        /// Inyecta directamente valores de entrada simulados (útil para pruebas unitarias).
+        /// </summary>
+        public void SetDirectInputs(float throttle, float brake, float steer, bool handbrake)
+        {
+            ThrottleInput = Mathf.Clamp01(throttle);
+            BrakeInput = Mathf.Clamp01(brake);
+            SteerInput = Mathf.Clamp(steer, -1f, 1f);
+            HandbrakeInput = handbrake;
+        }
+
+        /// <summary>
+        /// Dispara manualmente el evento de alternar puertas.
+        /// </summary>
+        public void TriggerToggleDoors()
+        {
+            OnToggleDoorsTriggered?.Invoke();
+        }
+    }
+}
