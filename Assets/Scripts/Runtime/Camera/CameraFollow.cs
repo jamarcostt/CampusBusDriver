@@ -1,0 +1,391 @@
+using System;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace CampusBusDriver.Runtime.Camera
+{
+    /// <summary>
+    /// Cámara orbital en tercera persona con pivote centrado permanente en el autobús (GRA-02).
+    /// Garantiza matemáticamente que el vehículo esté siempre en el centro de la pantalla
+    /// y permite orbitar 360° con el ratón y hacer zoom con la rueda.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class CameraFollow : MonoBehaviour
+    {
+        [Header("Target & Center Pivot")]
+        [Tooltip("Transform del autobús u objetivo a seguir.")]
+        [SerializeField] private Transform _target;
+
+        [Tooltip("Punto focal fijo en el autobús. (0, 1.8, 0) apunta al centro visual de la carrocería.")]
+        [SerializeField] private Vector3 _lookOffset = new Vector3(0f, 1.8f, 0f);
+
+        [Tooltip("Desplazamiento base relativo al objetivo (usado para inicializar distancia y altura).")]
+        [SerializeField] private Vector3 _offset = new Vector3(0f, 4.5f, -9f);
+
+        [Header("Orbit Controls (Mouse)")]
+        [Tooltip("Sensibilidad horizontal (Yaw) del ratón en grados.")]
+        [SerializeField] private float _mouseSensitivityX = 1.5f;
+
+        [Tooltip("Sensibilidad vertical (Pitch) del ratón en grados.")]
+        [SerializeField] private float _mouseSensitivityY = 1.5f;
+
+        [Tooltip("Ángulo vertical mínimo (Pitch) en grados (evita atravesar el asfalto).")]
+        [SerializeField] private float _minPitch = -5f;
+
+        [Tooltip("Ángulo vertical máximo (Pitch) en grados.")]
+        [SerializeField] private float _maxPitch = 80f;
+
+        [Tooltip("Si está activo, sólo orbita mientras se mantenga pulsado el botón derecho del ratón.")]
+        [SerializeField] private bool _requireRightClickToOrbit = false;
+
+        [Header("Zoom Controls (Scroll Wheel)")]
+        [Tooltip("Sensibilidad de zoom con la rueda del ratón.")]
+        [SerializeField] private float _zoomSensitivity = 1.5f;
+
+        [Tooltip("Distancia mínima permitida al pivote en metros.")]
+        [SerializeField] private float _minDistance = 4.0f;
+
+        [Tooltip("Distancia máxima permitida al pivote en metros.")]
+        [SerializeField] private float _maxDistance = 22.0f;
+
+        [Header("Position Smoothing")]
+        [Tooltip("Velocidad de seguimiento de posición hacia el pivote.")]
+        [SerializeField] private float _smoothSpeed = 15f;
+
+        private float _yaw = 0f;
+        private float _pitch = 16.7f;
+        private float _targetDistance = 9.39f;
+        private float _currentDistance = 9.39f;
+        private bool _initialized;
+
+        private float _defaultYaw = 0f;
+        private float _defaultPitch = 16.7f;
+        private float _defaultDistance = 9.39f;
+
+        private bool _isMenuOpen = false;
+        private bool _isRecentering = false;
+        private float _recenterDuration = 1.0f;
+
+        /// <summary>Indica si un menú o panel de interfaz se encuentra actualmente abierto.</summary>
+        public bool IsMenuOpen
+        {
+            get => _isMenuOpen;
+            set
+            {
+                _isMenuOpen = value;
+                if (_isMenuOpen)
+                {
+                    RecenterSmooth();
+                }
+                else
+                {
+                    _isRecentering = false;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cancela inmediatamente cualquier recentrado activo.
+        /// </summary>
+        public void CancelRecenter() => _isRecentering = false;
+
+        /// <summary>Indica si el juego se encuentra en estado de menú (explícito o por pausa Time.timeScale == 0).</summary>
+        public bool IsInMenu => _isMenuOpen || Time.timeScale == 0f;
+
+        /// <summary>Indica si el recentrado cinemático suave está actualmente en progreso.</summary>
+        public bool IsRecentering => _isRecentering;
+
+        /// <summary>Yaw de referencia inicial derivado del offset de diseño.</summary>
+        public float DefaultYaw => _defaultYaw;
+
+        /// <summary>Pitch de referencia inicial derivado del offset de diseño.</summary>
+        public float DefaultPitch => _defaultPitch;
+
+        /// <summary>Distancia de referencia inicial derivada del offset de diseño.</summary>
+        public float DefaultDistance => _defaultDistance;
+
+        /// <summary>Transform del objetivo seguido.</summary>
+        public Transform Target
+        {
+            get => _target;
+            set
+            {
+                _target = value;
+                if (_target != null && !_initialized)
+                {
+                    InitializeFromOffset();
+                }
+            }
+        }
+
+        /// <summary>Offset del punto focal respecto a la raíz del objetivo (garantía de centrado).</summary>
+        public Vector3 LookOffset
+        {
+            get => _lookOffset;
+            set
+            {
+                _lookOffset = value;
+                InitializeFromOffset();
+            }
+        }
+
+        /// <summary>Desplazamiento base relativo al objetivo.</summary>
+        public Vector3 Offset
+        {
+            get => _offset;
+            set
+            {
+                _offset = value;
+                InitializeFromOffset();
+            }
+        }
+
+        public float MouseSensitivityX
+        {
+            get => _mouseSensitivityX;
+            set => _mouseSensitivityX = value;
+        }
+
+        public float MouseSensitivityY
+        {
+            get => _mouseSensitivityY;
+            set => _mouseSensitivityY = value;
+        }
+
+        public float ZoomSensitivity
+        {
+            get => _zoomSensitivity;
+            set => _zoomSensitivity = value;
+        }
+
+        public float MinDistance
+        {
+            get => _minDistance;
+            set => _minDistance = Mathf.Max(0.5f, value);
+        }
+
+        public float MaxDistance
+        {
+            get => _maxDistance;
+            set => _maxDistance = Mathf.Max(_minDistance, value);
+        }
+
+        public float SmoothSpeed
+        {
+            get => _smoothSpeed;
+            set => _smoothSpeed = Mathf.Max(0f, value);
+        }
+
+        /// <summary>Ángulo horizontal actual de órbita (Yaw en grados).</summary>
+        public float Yaw => _yaw;
+
+        /// <summary>Ángulo vertical actual de órbita (Pitch en grados).</summary>
+        public float Pitch => _pitch;
+
+        /// <summary>Distancia actual de la cámara al pivote central del autobús.</summary>
+        public float CurrentDistance => _currentDistance;
+
+        /// <summary>Distancia objetivo calculada para el zoom orbital.</summary>
+        public float TargetDistance => _targetDistance;
+
+        private void Awake()
+        {
+            InitializeFromOffset();
+        }
+
+        private void InitializeFromOffset()
+        {
+            Vector3 diff = _offset - _lookOffset;
+            float horizontalDistance = Mathf.Sqrt(diff.x * diff.x + diff.z * diff.z);
+            _targetDistance = Mathf.Clamp(diff.magnitude, _minDistance, _maxDistance);
+            _currentDistance = _targetDistance;
+
+            if (horizontalDistance > 0.001f || Mathf.Abs(diff.y) > 0.001f)
+            {
+                _pitch = Mathf.Clamp(Mathf.Atan2(diff.y, horizontalDistance) * Mathf.Rad2Deg, _minPitch, _maxPitch);
+                _yaw = Mathf.Atan2(diff.x, -diff.z) * Mathf.Rad2Deg;
+            }
+
+            _defaultDistance = _targetDistance;
+            _defaultPitch = _pitch;
+            _defaultYaw = _yaw;
+
+            _initialized = true;
+        }
+
+        private void LateUpdate()
+        {
+            if (_target == null)
+            {
+                return;
+            }
+
+            HandleInput();
+
+            float unscaledDt = Time.unscaledDeltaTime;
+            if (_isRecentering)
+            {
+                UpdateRecenter(unscaledDt);
+            }
+
+            // Si estamos en menú o recentrando, aplicamos unscaledDeltaTime para que la interpolación
+            // fluya suavemente incluso con el juego en pausa (Time.timeScale == 0).
+            float dt = (IsInMenu || _isRecentering) ? unscaledDt : Time.deltaTime;
+            UpdateTransform(dt);
+        }
+
+        private void HandleInput()
+        {
+            // Si cualquier menú está abierto o Time.timeScale == 0, se ignora completamente el input de cámara
+            if (IsInMenu)
+            {
+                return;
+            }
+
+            Mouse mouse = Mouse.current;
+            if (mouse == null)
+            {
+                return;
+            }
+
+            Vector2 delta = mouse.delta.ReadValue();
+            Vector2 scroll = mouse.scroll.ReadValue();
+            bool hasMouseMovement = delta.sqrMagnitude > 0.0001f;
+            bool hasScroll = Mathf.Abs(scroll.y) > 0.001f;
+            bool hasRightClick = mouse.rightButton.isPressed;
+
+            // Prioridad absoluta al control manual: si el jugador mueve el ratón, hace clic o zoom,
+            // cancela de inmediato el recentrado automático
+            if (hasMouseMovement || hasScroll || hasRightClick)
+            {
+                _isRecentering = false;
+            }
+
+            // 1. Órbita con el ratón
+            bool canOrbit = !_requireRightClickToOrbit || hasRightClick;
+            if (canOrbit && hasMouseMovement)
+            {
+                _yaw += delta.x * _mouseSensitivityX * 0.1f;
+                _pitch -= delta.y * _mouseSensitivityY * 0.1f;
+                _pitch = Mathf.Clamp(_pitch, _minPitch, _maxPitch);
+            }
+
+            // 2. Zoom con la rueda del ratón
+            if (hasScroll)
+            {
+                float scrollDelta = Mathf.Sign(scroll.y) * _zoomSensitivity;
+                _targetDistance = Mathf.Clamp(_targetDistance - scrollDelta, _minDistance, _maxDistance);
+            }
+        }
+
+        /// <summary>
+        /// Activa el recentrado suave cinemático hacia la vista trasera centrada del vehículo.
+        /// </summary>
+        /// <param name="duration">Duración estimada del recentrado en segundos (tiempo real unscaled).</param>
+        public void RecenterSmooth(float duration = 1.0f)
+        {
+            _recenterDuration = Mathf.Max(0.05f, duration);
+            _isRecentering = true;
+        }
+
+        /// <summary>
+        /// Avanza un paso de interpolación de recentrado suave utilizando delta time desacoplado de la escala temporal.
+        /// Interpola Yaw hacia la trasera del vehículo (_target.eulerAngles.y o _defaultYaw),
+        /// Pitch hacia _defaultPitch y distancia hacia _defaultDistance.
+        /// </summary>
+        /// <param name="unscaledDt">Delta time sin escalar (ej. Time.unscaledDeltaTime).</param>
+        public void UpdateRecenter(float unscaledDt)
+        {
+            if (!_isRecentering)
+            {
+                return;
+            }
+
+            float targetYaw = _target != null ? _target.eulerAngles.y : _defaultYaw;
+            float smoothRate = _recenterDuration > 0.001f ? (5.0f / _recenterDuration) : 5.0f;
+            float step = Mathf.Clamp01(smoothRate * unscaledDt);
+
+            _yaw = Mathf.LerpAngle(_yaw, targetYaw, step);
+            _pitch = Mathf.Lerp(_pitch, _defaultPitch, step);
+            _targetDistance = Mathf.Lerp(_targetDistance, _defaultDistance, step);
+            _currentDistance = Mathf.Lerp(_currentDistance, _targetDistance, step);
+
+            if (Mathf.Abs(Mathf.DeltaAngle(_yaw, targetYaw)) < 0.1f &&
+                Mathf.Abs(_pitch - _defaultPitch) < 0.1f &&
+                Mathf.Abs(_targetDistance - _defaultDistance) < 0.05f)
+            {
+                _yaw = targetYaw;
+                _pitch = _defaultPitch;
+                _targetDistance = _defaultDistance;
+                _currentDistance = _defaultDistance;
+                _isRecentering = false;
+            }
+        }
+
+        /// <summary>
+        /// Inyecta directamente rotación orbital y distancia.
+        /// </summary>
+        public void SetOrbit(float yaw, float pitch, float distance)
+        {
+            _yaw = yaw;
+            _pitch = Mathf.Clamp(pitch, _minPitch, _maxPitch);
+            _targetDistance = Mathf.Clamp(distance, _minDistance, _maxDistance);
+            _currentDistance = _targetDistance;
+        }
+
+        /// <summary>
+        /// Actualiza la posición orbital y orienta la cámara DIRECTAMENTE al pivote del autobús.
+        /// Garantiza que el vehículo permanezca matemáticamente centrado en pantalla.
+        /// </summary>
+        public void UpdateTransform(float deltaTime)
+        {
+            if (_target == null)
+            {
+                return;
+            }
+
+            if (!_initialized)
+            {
+                InitializeFromOffset();
+            }
+
+            // 1. Pivote central fijo en el autobús
+            Vector3 targetPivot = _target.position + _lookOffset;
+
+            // 2. Interpolación suave de la distancia de zoom
+            if (deltaTime > 0f && _smoothSpeed > 0f)
+            {
+                _currentDistance = Mathf.Lerp(_currentDistance, _targetDistance, Mathf.Clamp01(_smoothSpeed * deltaTime));
+            }
+            else
+            {
+                _currentDistance = _targetDistance;
+            }
+
+            // 3. Posición orbital sobre la esfera a la distancia deseada
+            Quaternion orbitRotation = Quaternion.Euler(_pitch, _yaw, 0f);
+            Vector3 targetPosition = targetPivot - (orbitRotation * Vector3.forward * _currentDistance);
+
+            // 4. Seguimiento de posición
+            if (deltaTime > 0f && _smoothSpeed > 0f)
+            {
+                transform.position = Vector3.Lerp(transform.position, targetPosition, Mathf.Clamp01(_smoothSpeed * deltaTime));
+            }
+            else
+            {
+                transform.position = targetPosition;
+            }
+
+            // 5. GARANTÍA DE CENTRADO PERMANENTE: La cámara mira siempre directamente al pivote sin desfases
+            transform.LookAt(targetPivot);
+        }
+
+        /// <summary>
+        /// Posiciona y orienta instantáneamente la cámara sin ninguna interpolación.
+        /// </summary>
+        public void SnapToTarget()
+        {
+            UpdateTransform(0f);
+        }
+    }
+}
