@@ -1,0 +1,94 @@
+# UI Style Guide — CampusBusDriver (Cáceres)
+
+Guía visual oficial para toda la interfaz y elementos diegéticos de **CampusBusDriver**. Ninguna pantalla ni componente debe definir colores, fuentes, tamaños, espaciados ni curvas fuera de `CampusUiThemeAsset` (`Assets/UI/Theme/CampusUiTheme.asset`).
+
+---
+
+## 1. Dirección de Arte e Inspiración
+
+El estilo visual abandona el aspecto de panel web genérico para apoyarse en la arquitectura y señalética municipal de **Cáceres**:
+
+- **Piedra granítica y pizarra cálida**: superficies principales oscuras, sobrias y sólidas, sin azules corporativos fríos.
+- **Papel / cal / piedra clara de parte de turno**: contraste cálido para horarios, boletines diarios y resúmenes impresos.
+- **Verde autobús municipal**: color identificativo del servicio urbano y acciones positivas principales.
+- **Ámbar señalización y matriz LED**: indicador exclusivo de luminosos de parada, telemetría destacada y sellos/acentos cálidos.
+- **Alerta única (rojo coral)**: reservado estrictamente a peligro, error, borrado o abandono de turno.
+
+---
+
+## 2. Paleta de Color (Tokens Únicos)
+
+| Rol | Token | Hex | Uso |
+| :--- | :--- | :---: | :--- |
+| **Granito base** | `SurfaceBase` | `#1C1A18` | Fondo de paneles principales y contenedores |
+| **Granito elevado** | `SurfaceElevated` | `#272420` | Tarjetas secundarias, filas y slots |
+| **Borde granítico** | `BorderGranite` | `#464038` | Marcos de paneles y divisores |
+| **Papel cálido** | `PaperSurface` | `#EDE6D6` | Fichas diegéticas, carnés, cuadrantes y tickets |
+| **Papel borde** | `PaperBorder` | `#C7BBA2` | Borde y trazos de parte de turno |
+| **Tinta sobre papel** | `InkDark` | `#201D19` | Texto principal sobre superficies de papel |
+| **Tinta atenuada papel** | `InkMuted` | `#5F574C` | Subtítulos y fechas secundarias en papel |
+| **Verde autobús** | `BusGreen` | `#236B43` | Acción principal (Comenzar, Confirmar, Servicio activo) |
+| **Verde autobús claro** | `BusGreenSoft` | `#4E9A6E` | Acento positivo y completados |
+| **Ámbar LED / señal** | `SignalAmber` | `#F5A623` | Letrero LED `Doto`, marcas de hoy y focos activos |
+| **Fondo carcasa LED** | `LedHousingDark` | `#12110F` | Marco interior de pantallas LED |
+| **Ocre Cáceres** | `OchreAccent` | `#C88A36` | Acentos secundarios, insignias y sellos cálidos |
+| **Alerta única** | `AlertRed` | `#C93B3B` | Único color de error, borrado, peligro o abandono |
+| **Texto sobre oscuro** | `TextOnDark` | `#F4EFE6` | Texto principal sobre superficies graníticas |
+| **Texto secundario oscuro** | `TextMutedOnDark` | `#B5ABA0` | Etiquetas de apoyo y metadatos sobre oscuro |
+| **Descanso / bloqueado** | `OffDutyGrey` | `#6E675F` | Fines de semana y horarios bloqueados |
+
+---
+
+## 3. Tipografía y Jerarquía (1080p)
+
+- **Tamaño mínimo absoluto**: **`18 px`** a resolución de referencia `1920×1080`. Prohibido bajar de `18 px` en textos legibles.
+- **Familias obligatorias (`TMP_FontAsset` SDF con soporte completo `á é í ó ú Á É Í Ó Ú ü Ü ñ Ñ ¿ ¡ €`)**:
+  1. **Títulos y Etiquetas**: `BarlowCondensed-Bold` (`Title` `34 px`, `SectionHeader` `24 px`) y `BarlowCondensed-SemiBold` (`Label` `20 px`).
+  2. **Lectura y Datos generales**: `Barlow-Regular` (`Body` `18 px`) y `Barlow-Medium` (`Data` `22 px`).
+  3. **Cartel LED de próxima parada únicamente**: `Doto_Rounded-Bold` (`Led` `24 px`). Prohibido usar `Doto` fuera de displays LED.
+
+---
+
+## 4. Iconografía
+
+- **Única fuente de iconos**: Phosphor Bold (`256×256` RGBA blanco sobre fondo transparente, sin sufijo `-bold`, **26 sprites** en total incluyendo `paint-brush.png`) en `Assets/UI/Icons/` y `Assets/UI/Icons/Events/`.
+- Los iconos se tiñen exclusivamente desde los tokens del tema mediante `ThemedIcon`.
+- **Prohibido** añadir emojis o símbolos Unicode (`★`, `€` como icono, `✓`, `!`, `⚙`, etc.) en lugar de sprites del set.
+
+---
+
+## 5. Superficies, Botones y Displays (Paso 0)
+
+- **Superficies y tarjetas**: esquinas firmes (`panelCornerRadius = 4 px`, `cardSkin = 3 px`, `paperSkin = 2 px`), borde sólido de `2 px` (`BorderGranite` / `PaperBorder`), textura de grano mineral visible también en paneles oscuros (`Tex_Panel_9Slice`, `Tex_Card_9Slice`) y sombra dura desplazada (`HardShadowColor`, `HardShadowOffset = (4, -4)`).
+- **Roles de botón (`buttonCornerRadius = 2 px`)**:
+  - `Primary`: relleno sólido en `BusGreen` con borde desactivado.
+  - `Secondary`: solo contorno de `2 px` en `BorderGranite` sobre fondo casi transparente con realce suave en hover/pulsado.
+  - `Danger`: icono sin caja rellena ni borde; en reposo usa `TextOnDark` y pasa a `AlertRed` en hover/pulsado.
+  - `Neutral`: relleno `ButtonNeutral` con borde sutil en `BorderGranite`.
+- **Display LED (`LedDotMatrixDisplay`)**: carcasa `LedHousingDark`, texto siempre en mayúsculas (`es-ES`), rejilla de puntos LED tileable (`Tex_LedDotMatrix`) y brillo ámbar (`GLOW_ON` en `Doto_Rounded-Bold SDF`).
+
+---
+
+## 5. Diegesis y Composición
+
+- Cada pantalla debe incluir **al menos un elemento diegético**:
+  - Perfiles: carné de conductor en papel con foto/silueta, número de licencia y sello.
+  - Garaje / Hub: ficha de parte de servicio en papel (`PaperCardWidget`).
+  - Calendario semanal y anual: cuadrante de turnos en papel, día actual rodeado a mano y eventos como sellos circulares con iconos de `Events/`.
+  - Conducción: relojes analógicos de aguja y cartel luminoso LED ámbar (`LedDotMatrixDisplay`).
+  - Pausa y resumen de jornada: ticket / parte de turno impreso en papel.
+- Ningún texto ni icono se pega al borde: padding mínimo estándar `16–24 px` y separación uniforme `12–16 px` entre bloques.
+
+---
+
+## 6. Interactividad y Movimiento
+
+- Todo control interactivo (`ThemedButton`) implementa obligatoriamente estado normal, **hover** (escala y realce cromático), **pulsado** y deshabilitado, más punto de enganche de sonido, leyendo duraciones y `AnimationCurve` desde `CampusUiThemeAsset`.
+
+---
+
+## 7. Prohibiciones Estrictas
+
+- **Prohibido** usar emojis o símbolos Unicode decorativos como sustitutos de iconos.
+- **Prohibido** hardcodear colores (`new Color(...)` / `Color32`), tamaños de fuente por debajo de `18 px`, fuentes por defecto (`LegacyRuntime.ttf` / `Arial.ttf`) o espaciados sueltos fuera del tema.
+- **Prohibido** modificar `Core/` para lógica visual o romper compatibilidad del cálculo de simulación.

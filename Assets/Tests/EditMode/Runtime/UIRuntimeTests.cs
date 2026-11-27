@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using NUnit.Framework;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Incidents;
@@ -22,18 +23,11 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
     public class UIRuntimeTests
     {
         private List<GameObject> _createdObjects;
-        private Font _testFont;
 
         [SetUp]
         public void SetUp()
         {
             _createdObjects = new List<GameObject>();
-
-            _testFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (_testFont == null)
-            {
-                _testFont = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            }
         }
 
         [TearDown]
@@ -51,13 +45,11 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             _createdObjects.Clear();
         }
 
-        private Text CreateTextObject(string name)
+        private TMP_Text CreateTextObject(string name)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Text));
+            var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
             _createdObjects.Add(go);
-            var text = go.GetComponent<Text>();
-            text.font = _testFont;
-            return text;
+            return go.GetComponent<TextMeshProUGUI>();
         }
 
         private Button CreateButtonObject(string name)

@@ -41,6 +41,9 @@ namespace CampusBusDriver.Core.Shift
         {
         }
 
+        /// <summary>Horario configurado de la jornada.</summary>
+        public ShiftSchedule Schedule => _schedule;
+
         /// <summary>Estado actual del reloj.</summary>
         public ShiftClockState State => _state;
 

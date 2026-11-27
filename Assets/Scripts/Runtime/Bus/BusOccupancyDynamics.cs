@@ -1,4 +1,5 @@
 using UnityEngine;
+using CampusBusDriver.Core.Economy;
 
 namespace CampusBusDriver.Runtime.Bus
 {
@@ -33,6 +34,8 @@ namespace CampusBusDriver.Runtime.Bus
         [SerializeField] private Vector3 _fullCenterOfMass = new Vector3(0f, 0.2f, 0f);
 
         private Rigidbody _rigidbody;
+        private AppliedUpgradeModifiers _upgradeModifiers;
+        private bool _hasUpgradeModifiers;
 
         /// <summary>Cantidad actual de pasajeros a bordo del autobús.</summary>
         public int CurrentPassengerCount { get; private set; }
@@ -45,6 +48,12 @@ namespace CampusBusDriver.Runtime.Bus
         public int MaxCapacity => _maxCapacity;
         public Rigidbody Rigidbody => GetRigidbody();
         public BusController BusController => _busController;
+
+        /// <summary>Indica si hay modificadores de mejoras activos vinculados a la dinámica de carga.</summary>
+        public bool HasUpgradeModifiers => _hasUpgradeModifiers;
+
+        /// <summary>Modificadores de mejoras activos aplicados a la dinámica de carga.</summary>
+        public AppliedUpgradeModifiers UpgradeModifiers => _upgradeModifiers;
 
         private void Awake()
         {
@@ -79,6 +88,19 @@ namespace CampusBusDriver.Runtime.Bus
         }
 
         /// <summary>
+        /// Activa los modificadores de mejoras económicas (ECO-05..ECO-07) y los aplica de inmediato al controlador del autobús.
+        /// </summary>
+        public void SetUpgradeModifiers(AppliedUpgradeModifiers modifiers)
+        {
+            EnsureInitialized();
+            _upgradeModifiers = modifiers;
+            _hasUpgradeModifiers = true;
+
+            float loadRatio = ComputeLoadRatio();
+            PushUpgradeModifiers(loadRatio);
+        }
+
+        /// <summary>
         /// Actualiza la cantidad de pasajeros a bordo y recalcula dinámicamente la masa e inercia del vehículo.
         /// </summary>
         /// <param name="count">Número no negativo de pasajeros.</param>
@@ -88,18 +110,37 @@ namespace CampusBusDriver.Runtime.Bus
             CurrentPassengerCount = Mathf.Max(0, count);
 
             float totalMass = _baseMass + (CurrentPassengerCount * _passengerAverageMassKg);
+            float loadRatio = ComputeLoadRatio();
 
             Rigidbody rb = GetRigidbody();
             if (rb != null)
             {
                 rb.mass = totalMass;
-
-                float loadRatio = _maxCapacity > 0
-                    ? Mathf.Clamp01((float)CurrentPassengerCount / _maxCapacity)
-                    : 0f;
-
                 rb.centerOfMass = Vector3.Lerp(_emptyCenterOfMass, _fullCenterOfMass, loadRatio);
             }
+
+            PushUpgradeModifiers(loadRatio);
+        }
+
+        private float ComputeLoadRatio()
+        {
+            return _maxCapacity > 0
+                ? Mathf.Clamp01((float)CurrentPassengerCount / _maxCapacity)
+                : 0f;
+        }
+
+        private void PushUpgradeModifiers(float loadRatio)
+        {
+            if (!_hasUpgradeModifiers || _busController == null)
+            {
+                return;
+            }
+
+            float steeringMultiplier = (float)_upgradeModifiers.GetSteeringResponsivenessMultiplier(loadRatio);
+            float topSpeedMultiplier = (float)_upgradeModifiers.GetTopSpeedMultiplier(loadRatio);
+            float accelerationMultiplier = (float)_upgradeModifiers.AccelerationMultiplier;
+
+            _busController.ApplyUpgradeModifiers(steeringMultiplier, topSpeedMultiplier, accelerationMultiplier);
         }
     }
 }

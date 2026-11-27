@@ -1,9 +1,11 @@
 using System;
 using System.IO;
+using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Route;
@@ -28,7 +30,6 @@ namespace CampusBusDriver.Editor.Scaffolding
         public const string ScenePath = "Assets/Scenes/CaceresCampusScene.unity";
         private const string EnvironmentFbxPath = "Assets/Models/Environment/caceres-lc.fbx";
         private const string EnvironmentMaterialsDir = "Assets/Materials/Environment";
-        private const string GreyboxMaterialsDir = "Assets/Materials/Greybox";
 
         private readonly struct StopPlacementSpec
         {
@@ -54,36 +55,36 @@ namespace CampusBusDriver.Editor.Scaffolding
             new StopPlacementSpec(new Vector2(1500.75f, -484.11f), 435.11f, new Vector3(-0.30f, 0f, 0.96f)),   // LC-06 San Blas
         };
 
+        private static readonly StopPlacementSpec[] CrosswalkPlacements =
+        {
+            new StopPlacementSpec(new Vector2(1751.31f, 742.88f), 455.0f, new Vector3(0.54f, 0f, 0.84f)),
+            new StopPlacementSpec(new Vector2(1060.80f, 1123.30f), 445.0f, new Vector3(-0.93f, 0f, 0.38f)),
+            new StopPlacementSpec(new Vector2(-801.04f, 501.78f), 400.0f, new Vector3(-1.00f, 0f, 0.05f)),
+            new StopPlacementSpec(new Vector2(-2150.77f, -35.97f), 375.0f, new Vector3(-0.96f, 0f, 0.27f))
+        };
+
         [MenuItem("CampusBusDriver/Build Caceres Campus Scene")]
         public static string BuildCaceresCampusScene()
         {
             // 1. Crear escena nueva y vacía
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            // Materiales URP Low Poly del entorno de Cáceres
-            Material asphaltMat = GetOrCreateMaterial(EnvironmentMaterialsDir, "Mat_Caceres_Asphalt", new Color32(0x2A, 0x2D, 0x32, 255), 0.1f);
-            Material groundMat = GetOrCreateMaterial(EnvironmentMaterialsDir, "Mat_Caceres_Ground", new Color32(0x55, 0x61, 0x50, 255), 0.05f);
-            Material buildingMat = GetOrCreateMaterial(EnvironmentMaterialsDir, "Mat_Caceres_Building", new Color32(0xD6, 0xC3, 0x9A, 255), 0.1f);
-            Material natureMat = GetOrCreateMaterial(EnvironmentMaterialsDir, "Mat_Caceres_Nature", new Color32(0x3C, 0x7A, 0x3E, 255), 0.05f);
-            Material plazaMat = GetOrCreateMaterial(EnvironmentMaterialsDir, "Mat_Caceres_Plaza", new Color32(0x9B, 0xA0, 0xA6, 255), 0.1f);
+            // Materiales estilizados StylizedFlatLit del entorno de Cáceres y paradas
+            EnsureCaceresEnvironmentMaterials(
+                out Material asphaltMat,
+                out Material groundMat,
+                out Material buildingMat,
+                out Material natureMat,
+                out Material plazaMat,
+                out Material postMat,
+                out Material curbMat,
+                out Material bayMat);
 
-            // Materiales reutilizados para autobús y paradas
-            Material busBodyMat = GetOrCreateMaterial(GreyboxMaterialsDir, "Mat_Bus_Blue", new Color(0.098f, 0.463f, 0.824f));
-            Material wheelMat = GetOrCreateMaterial(GreyboxMaterialsDir, "Mat_Wheel_Black", new Color(0.067f, 0.067f, 0.067f));
-            Material postMat = GetOrCreateMaterial(GreyboxMaterialsDir, "Mat_Post_Orange", new Color(1.0f, 0.627f, 0.0f));
-            Material curbMat = GetOrCreateMaterial(GreyboxMaterialsDir, "Mat_Curb_White", new Color(0.96f, 0.96f, 0.96f));
-            Material doorMat = GetOrCreateMaterial(GreyboxMaterialsDir, "Mat_Door_Panel", new Color(0.75f, 0.85f, 0.92f));
-            Material indicatorMat = GetOrCreateMaterial(GreyboxMaterialsDir, "Mat_Door_Indicator", new Color(0.95f, 0.15f, 0.15f));
-            Material bayMat = GetOrCreateMaterial(GreyboxMaterialsDir, "Mat_Stop_Bay_Yellow", new Color(1.0f, 0.85f, 0.0f));
+            CampusVisualEnvironmentFactory.BusMaterialSet busMaterials =
+                CampusVisualEnvironmentFactory.EnsureBusMaterials();
 
-            // 2. Iluminación direccional
-            GameObject lightGo = new GameObject("Directional Light");
-            Light dirLight = lightGo.AddComponent<Light>();
-            dirLight.type = LightType.Directional;
-            dirLight.intensity = 1.2f;
-            dirLight.color = Color.white;
-            dirLight.shadows = LightShadows.Soft;
-            lightGo.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+            // 2. Skybox degradado, iluminación cálida, niebla lineal y VolumeProfile de Cáceres
+            SetupCaceresAtmosphereAndLighting();
 
             // 3. Instanciación del mapa real de Cáceres y generación de MeshColliders
             int colliderCount = SetupEnvironment(asphaltMat, groundMat, buildingMat, natureMat, plazaMat);
@@ -130,18 +131,17 @@ namespace CampusBusDriver.Editor.Scaffolding
                     bayMat);
             }
 
-            // 5. Autobús CampusBus
+            // 5. Autobús CampusBus con jerarquía visual detallada compartida
             CreateBus(
                 busSpawnPos,
                 busSpawnRot,
-                busBodyMat,
-                wheelMat,
-                doorMat,
-                indicatorMat,
+                busMaterials,
                 out GameObject busGo,
                 out BusController busController,
                 out BusDoorController busDoorController,
-                out BusOccupancyDynamics busOccupancy);
+                out BusOccupancyDynamics busOccupancy,
+                out BusInputReader busInputReader,
+                out BusCollisionMonitor busCollisionMonitor);
 
             // 6. SessionManager con ShiftSessionController
             GameObject sessionGo = new GameObject("SessionManager");
@@ -151,22 +151,56 @@ namespace CampusBusDriver.Editor.Scaffolding
             sessionSo.FindProperty("_busController").objectReferenceValue = busController;
             sessionSo.FindProperty("_doorController").objectReferenceValue = busDoorController;
             sessionSo.FindProperty("_occupancyDynamics").objectReferenceValue = busOccupancy;
+            sessionSo.FindProperty("_inputReader").objectReferenceValue = busInputReader;
+            sessionSo.FindProperty("_collisionMonitor").objectReferenceValue = busCollisionMonitor;
             sessionSo.FindProperty("_autoStartShift").boolValue = false;
             sessionSo.ApplyModifiedPropertiesWithoutUndo();
 
-            // 7. Cámara en tercera persona con farClipPlane ampliado para mapa urbano
+            // 6.b. NPCs Low-Poly, StopPassengerVisualizer y 4 pasos de cebra (JUG-15, JUG-16)
+            LowPolyNpcBuilder.EnsureNpcAssets(out GameObject npcPrefab, out Material npcTorsoMat, out Material npcSkinMat);
+            LowPolyNpcBuilder.CreateNpcCoordinator(sessionController, busController, npcPrefab, npcTorsoMat, npcSkinMat);
+
+            GameObject crosswalksRoot = new GameObject("Crosswalks");
+            for (int i = 0; i < CrosswalkPlacements.Length; i++)
+            {
+                StopPlacementSpec cwSpec = CrosswalkPlacements[i];
+                Vector3 fallbackPos = new Vector3(cwSpec.Xz.x, cwSpec.FallbackY, cwSpec.Xz.y);
+                if (SampleRoadSurface(cwSpec.Xz, fallbackPos, out Vector3 cwHitPos, out Vector3 cwNormal))
+                {
+                    roadHits++;
+                }
+
+                LowPolyNpcBuilder.CreateCrosswalk(
+                    crosswalksRoot.transform,
+                    $"Crosswalk_{i + 1}",
+                    cwHitPos + cwNormal * 0.02f,
+                    cwSpec.TangentXz,
+                    cwNormal,
+                    crossingLength: 10f,
+                    curbMat,
+                    npcPrefab,
+                    npcTorsoMat,
+                    npcSkinMat,
+                    sessionController,
+                    pedestrianCount: 1,
+                    startAtOppositeCurb: (i % 2) != 0);
+            }
+
+            // 7. Cámara en tercera persona con Skybox, post-procesado URP y farClipPlane ampliado
             GameObject cameraGo = new GameObject("Main Camera");
             cameraGo.tag = "MainCamera";
             Camera mainCamera = cameraGo.AddComponent<Camera>();
+            mainCamera.clearFlags = CameraClearFlags.Skybox;
             mainCamera.farClipPlane = 4000f;
             cameraGo.AddComponent<AudioListener>();
+            CampusVisualEnvironmentFactory.EnableCameraPostProcessing(mainCamera);
 
             CameraFollow cameraFollow = cameraGo.AddComponent<CameraFollow>();
             cameraFollow.Target = busGo.transform;
-            cameraFollow.Offset = new Vector3(0f, 4.5f, -9f);
-            cameraFollow.LookOffset = new Vector3(0f, 1.8f, 0f);
-            cameraFollow.MinDistance = 4.0f;
-            cameraFollow.MaxDistance = 22.0f;
+            cameraFollow.Offset = new Vector3(0f, 3.9f, -7.8f);
+            cameraFollow.LookOffset = new Vector3(0f, 1.45f, 0f);
+            cameraFollow.MinDistance = 3.5f;
+            cameraFollow.MaxDistance = 20.0f;
             cameraFollow.SnapToTarget();
 
             // 8. UI Canvas y EventSystem completo
@@ -180,6 +214,114 @@ namespace CampusBusDriver.Editor.Scaffolding
                 $"{{\"status\":\"success\",\"scene\":\"{ScenePath}\",\"stops\":{route.StopCount},\"bus\":\"{busGo.name}\",\"colliderCount\":{colliderCount},\"roadHits\":{roadHits}}}";
             Debug.Log($"[CaceresSceneBuilder] Escena de Cáceres construida con éxito en {ScenePath} (colliders={colliderCount}, roadHits={roadHits})");
             return resultJson;
+        }
+
+        private static void EnsureCaceresEnvironmentMaterials(
+            out Material asphaltMat,
+            out Material groundMat,
+            out Material buildingMat,
+            out Material natureMat,
+            out Material plazaMat,
+            out Material postMat,
+            out Material curbMat,
+            out Material bayMat)
+        {
+            var asphaltCfg = CampusVisualEnvironmentFactory.StylizedMaterialConfig.CreateDefault(
+                new Color32(0x4B, 0x4D, 0x52, 255));
+            asphaltCfg.FlatShading = 0.65f;
+            asphaltCfg.ShadowTint = new Color(0.56f, 0.56f, 0.60f, 1f);
+            asphaltCfg.SpecularStrength = 0.10f;
+            asphaltCfg.Smoothness = 20f;
+            asphaltCfg.RimStrength = 0.04f;
+
+            var groundCfg = CampusVisualEnvironmentFactory.StylizedMaterialConfig.CreateDefault(
+                new Color32(0x6D, 0x6E, 0x55, 255));
+            groundCfg.FlatShading = 0.86f;
+            groundCfg.ShadowTint = new Color(0.48f, 0.45f, 0.40f, 1f);
+            groundCfg.SpecularStrength = 0.03f;
+            groundCfg.RimStrength = 0.06f;
+            groundCfg.HeightGradStrength = 0.22f;
+            groundCfg.UseObjectSpaceHeight = false;
+            groundCfg.HeightMin = 370f;
+            groundCfg.HeightMax = 470f;
+            groundCfg.HeightBottomColor = new Color(0.78f, 0.74f, 0.66f, 1f);
+            groundCfg.HeightTopColor = new Color(1.04f, 1.02f, 0.96f, 1f);
+
+            var buildingCfg = CampusVisualEnvironmentFactory.StylizedMaterialConfig.CreateDefault(
+                new Color32(0xCC, 0xBE, 0xA4, 255));
+            buildingCfg.FlatShading = 0.92f;
+            buildingCfg.ShadowTint = new Color(0.54f, 0.49f, 0.46f, 1f);
+            buildingCfg.ToonThreshold = 0.10f;
+            buildingCfg.ToonSmoothness = 0.20f;
+            buildingCfg.SpecularStrength = 0.04f;
+            buildingCfg.RimStrength = 0.08f;
+            buildingCfg.HeightGradStrength = 0.36f;
+            buildingCfg.UseObjectSpaceHeight = false;
+            buildingCfg.HeightMin = 385f;
+            buildingCfg.HeightMax = 475f;
+            buildingCfg.HeightBottomColor = new Color(0.72f, 0.66f, 0.58f, 1f);
+            buildingCfg.HeightTopColor = new Color(1.04f, 1.01f, 0.96f, 1f);
+
+            var natureCfg = CampusVisualEnvironmentFactory.StylizedMaterialConfig.CreateDefault(
+                new Color32(0x46, 0x73, 0x3F, 255));
+            natureCfg.FlatShading = 0.90f;
+            natureCfg.ShadowTint = new Color(0.32f, 0.40f, 0.32f, 1f);
+            natureCfg.SpecularStrength = 0.04f;
+            natureCfg.RimStrength = 0.14f;
+
+            var plazaCfg = CampusVisualEnvironmentFactory.StylizedMaterialConfig.CreateDefault(
+                new Color32(0x9D, 0x98, 0x8E, 255));
+            plazaCfg.FlatShading = 0.82f;
+            plazaCfg.ShadowTint = new Color(0.44f, 0.42f, 0.40f, 1f);
+            plazaCfg.SpecularStrength = 0.06f;
+
+            var postCfg = CampusVisualEnvironmentFactory.StylizedMaterialConfig.CreateDefault(
+                new Color32(0xE8, 0x8B, 0x1C, 255));
+            postCfg.ShadowTint = new Color(0.48f, 0.34f, 0.24f, 1f);
+
+            var curbCfg = CampusVisualEnvironmentFactory.StylizedMaterialConfig.CreateDefault(
+                new Color32(0xEA, 0xE6, 0xDC, 255));
+            curbCfg.ShadowTint = new Color(0.50f, 0.48f, 0.45f, 1f);
+
+            var bayCfg = CampusVisualEnvironmentFactory.StylizedMaterialConfig.CreateDefault(
+                new Color32(0xEB, 0xB9, 0x23, 255));
+            bayCfg.SpecularStrength = 0.04f;
+
+            asphaltMat = CampusVisualEnvironmentFactory.GetOrCreateStylizedMaterial(EnvironmentMaterialsDir, "Mat_Caceres_Asphalt", asphaltCfg);
+            groundMat = CampusVisualEnvironmentFactory.GetOrCreateStylizedMaterial(EnvironmentMaterialsDir, "Mat_Caceres_Ground", groundCfg);
+            buildingMat = CampusVisualEnvironmentFactory.GetOrCreateStylizedMaterial(EnvironmentMaterialsDir, "Mat_Caceres_Building", buildingCfg);
+            natureMat = CampusVisualEnvironmentFactory.GetOrCreateStylizedMaterial(EnvironmentMaterialsDir, "Mat_Caceres_Nature", natureCfg);
+            plazaMat = CampusVisualEnvironmentFactory.GetOrCreateStylizedMaterial(EnvironmentMaterialsDir, "Mat_Caceres_Plaza", plazaCfg);
+
+            postMat = CampusVisualEnvironmentFactory.GetOrCreateStylizedMaterial(EnvironmentMaterialsDir, "Mat_Stop_Post", postCfg);
+            curbMat = CampusVisualEnvironmentFactory.GetOrCreateStylizedMaterial(EnvironmentMaterialsDir, "Mat_Stop_Curb", curbCfg);
+            bayMat = CampusVisualEnvironmentFactory.GetOrCreateStylizedMaterial(EnvironmentMaterialsDir, "Mat_Stop_Bay", bayCfg);
+        }
+
+        private static void SetupCaceresAtmosphereAndLighting()
+        {
+            RenderSettings.skybox = CampusVisualEnvironmentFactory.GetOrCreateCaceresSkyboxMaterial();
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.54f, 0.64f, 0.76f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.76f, 0.68f, 0.56f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.36f, 0.33f, 0.29f, 1f);
+
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogStartDistance = 160f;
+            RenderSettings.fogEndDistance = 950f;
+            RenderSettings.fogColor = CampusVisualEnvironmentFactory.CaceresHorizonColor;
+
+            GameObject lightGo = new GameObject("Directional Light");
+            Light dirLight = lightGo.AddComponent<Light>();
+            dirLight.type = LightType.Directional;
+            dirLight.intensity = 1.28f;
+            dirLight.color = new Color(1.0f, 0.93f, 0.80f);
+            dirLight.shadows = LightShadows.Soft;
+            lightGo.transform.rotation = Quaternion.Euler(48f, 42f, 0f);
+
+            VolumeProfile caceresProfile = CampusVisualEnvironmentFactory.GetOrCreateCaceresVolumeProfile();
+            CampusVisualEnvironmentFactory.CreatePostProcessVolume("Caceres_PostProcessVolume", caceresProfile);
         }
 
         private static int SetupEnvironment(
@@ -381,14 +523,13 @@ namespace CampusBusDriver.Editor.Scaffolding
         private static void CreateBus(
             Vector3 position,
             Quaternion rotation,
-            Material busBodyMat,
-            Material wheelMat,
-            Material doorMat,
-            Material indicatorMat,
+            CampusVisualEnvironmentFactory.BusMaterialSet busMaterials,
             out GameObject busGo,
             out BusController busController,
             out BusDoorController busDoorController,
-            out BusOccupancyDynamics busOccupancy)
+            out BusOccupancyDynamics busOccupancy,
+            out BusInputReader busInputReader,
+            out BusCollisionMonitor busCollisionMonitor)
         {
             busGo = new GameObject("CampusBus");
             busGo.transform.position = position;
@@ -401,62 +542,51 @@ namespace CampusBusDriver.Editor.Scaffolding
             busRb.interpolation = RigidbodyInterpolation.Interpolate;
 
             BoxCollider busChassisCollider = busGo.AddComponent<BoxCollider>();
-            busChassisCollider.size = new Vector3(2.5f, 3.0f, 10f);
-            busChassisCollider.center = new Vector3(0f, 1.5f, 0f);
+            busChassisCollider.size = new Vector3(2.05f, 2.45f, 8.2f);
+            busChassisCollider.center = new Vector3(0f, 1.40f, 0f);
 
-            GameObject visualChassis = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            visualChassis.name = "VisualChassis";
-            visualChassis.transform.SetParent(busGo.transform, false);
-            visualChassis.transform.localPosition = new Vector3(0f, 1.5f, 0f);
-            visualChassis.transform.localScale = new Vector3(2.5f, 3.0f, 10f);
-            UnityEngine.Object.DestroyImmediate(visualChassis.GetComponent<Collider>());
-            visualChassis.GetComponent<Renderer>().sharedMaterial = busBodyMat;
+            WheelCollider wheelFL = CreateWheelCollider(busGo, "Wheel_FL", new Vector3(-0.98f, 0.45f, 2.45f));
+            WheelCollider wheelFR = CreateWheelCollider(busGo, "Wheel_FR", new Vector3( 0.98f, 0.45f, 2.45f));
+            WheelCollider wheelRL = CreateWheelCollider(busGo, "Wheel_RL", new Vector3(-0.98f, 0.45f,-2.45f));
+            WheelCollider wheelRR = CreateWheelCollider(busGo, "Wheel_RR", new Vector3( 0.98f, 0.45f,-2.45f));
 
-            GameObject frontDoor = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            frontDoor.name = "FrontDoorPanel";
-            frontDoor.transform.SetParent(busGo.transform, false);
-            frontDoor.transform.localPosition = new Vector3(1.26f, 1.4f, 3.2f);
-            frontDoor.transform.localScale = new Vector3(0.08f, 2.2f, 1.1f);
-            UnityEngine.Object.DestroyImmediate(frontDoor.GetComponent<Collider>());
-            frontDoor.GetComponent<Renderer>().sharedMaterial = doorMat;
-
-            GameObject rearDoor = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            rearDoor.name = "RearDoorPanel";
-            rearDoor.transform.SetParent(busGo.transform, false);
-            rearDoor.transform.localPosition = new Vector3(1.26f, 1.4f, -2.2f);
-            rearDoor.transform.localScale = new Vector3(0.08f, 2.2f, 1.1f);
-            UnityEngine.Object.DestroyImmediate(rearDoor.GetComponent<Collider>());
-            rearDoor.GetComponent<Renderer>().sharedMaterial = doorMat;
-
-            GameObject doorIndicator = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            doorIndicator.name = "DoorIndicatorLight";
-            doorIndicator.transform.SetParent(busGo.transform, false);
-            doorIndicator.transform.localPosition = new Vector3(1.30f, 2.7f, 3.2f);
-            doorIndicator.transform.localScale = new Vector3(0.25f, 0.25f, 0.25f);
-            UnityEngine.Object.DestroyImmediate(doorIndicator.GetComponent<Collider>());
-            Renderer indicatorRenderer = doorIndicator.GetComponent<Renderer>();
-            indicatorRenderer.sharedMaterial = indicatorMat;
-
-            WheelCollider wheelFL = CreateWheel(busGo, "Wheel_FL", new Vector3(-1.2f, 0.5f, 3.0f), wheelMat);
-            WheelCollider wheelFR = CreateWheel(busGo, "Wheel_FR", new Vector3(1.2f, 0.5f, 3.0f), wheelMat);
-            WheelCollider wheelRL = CreateWheel(busGo, "Wheel_RL", new Vector3(-1.2f, 0.5f, -3.0f), wheelMat);
-            WheelCollider wheelRR = CreateWheel(busGo, "Wheel_RR", new Vector3(1.2f, 0.5f, -3.0f), wheelMat);
+            CampusVisualEnvironmentFactory.BusVisualBuildResult busVisuals =
+                CampusVisualEnvironmentFactory.BuildBusVisualHierarchy(
+                    busGo.transform,
+                    busMaterials,
+                    wheelFL.transform,
+                    wheelFR.transform,
+                    wheelRL.transform,
+                    wheelRR.transform);
 
             busController = busGo.AddComponent<BusController>();
             busController.ConfigureWheels(wheelFL, wheelFR, wheelRL, wheelRR);
 
-            BusInputReader busInputReader = busGo.AddComponent<BusInputReader>();
+            busInputReader = busGo.AddComponent<BusInputReader>();
             busController.InputReader = busInputReader;
 
             busDoorController = busGo.AddComponent<BusDoorController>();
             busDoorController.SetInputReader(busInputReader);
             busDoorController.ConfigureVisuals(
-                frontDoor.transform,
-                rearDoor.transform,
-                new Vector3(0f, 0f, 1.0f),
-                indicatorRenderer);
+                busVisuals.FrontDoorPanel,
+                busVisuals.RearDoorPanel,
+                new Vector3(0f, 0f, 0.85f),
+                busVisuals.DoorIndicatorRenderer);
 
             busOccupancy = busGo.AddComponent<BusOccupancyDynamics>();
+            busCollisionMonitor = busGo.AddComponent<BusCollisionMonitor>();
+
+            BusCosmeticsVisualizer cosmeticsVisualizer = busGo.AddComponent<BusCosmeticsVisualizer>();
+            cosmeticsVisualizer.ConfigureVisuals(
+                busVisuals.PaintRenderers,
+                busVisuals.AccessoryMount,
+                busVisuals.SecondaryPaintRenderers);
+
+            SerializedObject cosmeticsSo = new SerializedObject(cosmeticsVisualizer);
+            AssignObjectArray(cosmeticsSo.FindProperty("_paintRenderers"), busVisuals.PaintRenderers);
+            AssignObjectArray(cosmeticsSo.FindProperty("_secondaryPaintRenderers"), busVisuals.SecondaryPaintRenderers);
+            cosmeticsSo.FindProperty("_accessoryMount").objectReferenceValue = busVisuals.AccessoryMount;
+            cosmeticsSo.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static GameObject CreateStop(
@@ -538,7 +668,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 curb.transform,
                 curbTolerance: 2.0f,
                 curb.GetComponent<Collider>(),
-                busWidth: 2.5f,
+                busWidth: 2.05f,
                 exitGraceSeconds: 2.0f,
                 immediateExitSpeedKmh: 15.0f);
 
@@ -546,7 +676,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             triggerSo.FindProperty("_curbMarker").objectReferenceValue = curb.transform;
             triggerSo.FindProperty("_curbCollider").objectReferenceValue = curb.GetComponent<Collider>();
             triggerSo.FindProperty("_curbTolerance").floatValue = 2.0f;
-            triggerSo.FindProperty("_busWidth").floatValue = 2.5f;
+            triggerSo.FindProperty("_busWidth").floatValue = 2.05f;
             triggerSo.FindProperty("_exitGraceSeconds").floatValue = 2.0f;
             triggerSo.FindProperty("_immediateExitSpeedKmh").floatValue = 15.0f;
             triggerSo.ApplyModifiedPropertiesWithoutUndo();
@@ -554,15 +684,15 @@ namespace CampusBusDriver.Editor.Scaffolding
             return stopParent;
         }
 
-        private static WheelCollider CreateWheel(GameObject parent, string name, Vector3 localPos, Material wheelMat)
+        private static WheelCollider CreateWheelCollider(GameObject parent, string name, Vector3 localPos)
         {
             GameObject wheelGo = new GameObject(name);
             wheelGo.transform.SetParent(parent.transform, false);
             wheelGo.transform.localPosition = localPos;
 
             WheelCollider wc = wheelGo.AddComponent<WheelCollider>();
-            wc.radius = 0.5f;
-            wc.suspensionDistance = 0.25f;
+            wc.radius = 0.45f;
+            wc.suspensionDistance = 0.22f;
             wc.mass = 50f;
 
             JointSpring spring = wc.suspensionSpring;
@@ -587,18 +717,16 @@ namespace CampusBusDriver.Editor.Scaffolding
             sFriction.stiffness = 1.25f;
             wc.sidewaysFriction = sFriction;
 
-            GameObject visualWheel = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            visualWheel.name = "VisualWheel";
-            visualWheel.transform.SetParent(wheelGo.transform, false);
-            visualWheel.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
-            visualWheel.transform.localScale = new Vector3(0.9f, 0.22f, 0.9f);
-            UnityEngine.Object.DestroyImmediate(visualWheel.GetComponent<Collider>());
-            if (wheelMat != null)
-            {
-                visualWheel.GetComponent<Renderer>().sharedMaterial = wheelMat;
-            }
-
             return wc;
+        }
+
+        private static void AssignObjectArray<T>(SerializedProperty prop, T[] items) where T : UnityEngine.Object
+        {
+            prop.arraySize = items != null ? items.Length : 0;
+            for (int i = 0; i < prop.arraySize; i++)
+            {
+                prop.GetArrayElementAtIndex(i).objectReferenceValue = items[i];
+            }
         }
 
         private static void BuildHudAndEventSystem(
@@ -607,7 +735,9 @@ namespace CampusBusDriver.Editor.Scaffolding
             BusDoorController busDoorController,
             CameraFollow cameraFollow)
         {
-            Font defaultFont = GetDefaultFont();
+            CampusUiThemeAsset theme = LoadOrCreateThemeAsset();
+            Color hudSurface = new Color(theme.SurfaceBase.r, theme.SurfaceBase.g, theme.SurfaceBase.b, 0.94f);
+            Color modalSurface = new Color(theme.SurfaceBase.r, theme.SurfaceBase.g, theme.SurfaceBase.b, 0.97f);
 
             GameObject canvasGo = new GameObject("Canvas_HUD", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             Canvas canvas = canvasGo.GetComponent<Canvas>();
@@ -633,92 +763,181 @@ namespace CampusBusDriver.Editor.Scaffolding
             GameObject topHudPanel = CreatePanel(
                 canvasGo.transform,
                 "Panel_TopHUD",
-                new Color(0.08f, 0.10f, 0.14f, 0.88f),
+                hudSurface,
+                theme.PanelSkin,
+                theme.BorderGranite,
+                theme.BorderThickness,
                 new Vector2(0f, 1f),
                 new Vector2(1f, 1f),
                 new Vector2(0.5f, 1f),
                 Vector2.zero,
                 new Vector2(0f, 75f));
 
-            Text speedText = CreateText(
+            TextMeshProUGUI speedText = CreateText(
                 topHudPanel.transform,
                 "Text_Speedometer",
                 "0 km/h",
-                28,
-                FontStyle.Bold,
-                TextAnchor.MiddleLeft,
-                new Color(1f, 0.85f, 0.2f),
+                28f,
+                TextRole.Led,
+                TextAlignmentOptions.MidlineLeft,
+                theme.SignalAmber,
                 new Vector2(0f, 0.5f),
                 new Vector2(0f, 0.5f),
                 new Vector2(0f, 0.5f),
                 new Vector2(30f, 0f),
                 new Vector2(340f, 50f),
-                defaultFont);
-            speedText.horizontalOverflow = HorizontalWrapMode.Overflow;
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
 
-            Text nextStopText = CreateText(
+            TextMeshProUGUI nextStopText = CreateText(
                 topHudPanel.transform,
                 "Text_NextStop",
                 "Próxima parada: LC-01 Cánovas",
-                20,
-                FontStyle.Normal,
-                TextAnchor.MiddleLeft,
-                new Color(0.4f, 0.85f, 1f),
+                20f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.OchreAccent,
                 new Vector2(0f, 0.5f),
                 new Vector2(0f, 0.5f),
                 new Vector2(0f, 0.5f),
                 new Vector2(380f, 0f),
                 new Vector2(450f, 50f),
-                defaultFont);
+                theme);
 
-            Text occupancyText = CreateText(
+            TextMeshProUGUI occupancyText = CreateText(
                 topHudPanel.transform,
                 "Text_Occupancy",
                 "Pasajeros: 0 / 40",
-                20,
-                FontStyle.Normal,
-                TextAnchor.MiddleRight,
-                Color.white,
+                20f,
+                TextRole.Data,
+                TextAlignmentOptions.MidlineRight,
+                theme.TextOnDark,
                 new Vector2(1f, 0.5f),
                 new Vector2(1f, 0.5f),
                 new Vector2(1f, 0.5f),
                 new Vector2(-580f, 0f),
                 new Vector2(280f, 50f),
-                defaultFont);
-            occupancyText.horizontalOverflow = HorizontalWrapMode.Overflow;
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
 
-            Text doorsText = CreateText(
+            TextMeshProUGUI doorsText = CreateText(
                 topHudPanel.transform,
                 "Text_DoorsState",
                 "Puertas: CERRADAS",
-                20,
-                FontStyle.Bold,
-                TextAnchor.MiddleRight,
-                new Color(0.95f, 0.35f, 0.35f),
+                20f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineRight,
+                theme.AlertRed,
                 new Vector2(1f, 0.5f),
                 new Vector2(1f, 0.5f),
                 new Vector2(1f, 0.5f),
                 new Vector2(-330f, 0f),
-                new Vector2(200f, 50f),
-                defaultFont);
+                new Vector2(210f, 50f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
 
-            Text clockText = CreateText(
+            TextMeshProUGUI clockText = CreateText(
                 topHudPanel.transform,
                 "Text_Clock",
                 "09:00 | Restante: 3h 00m",
-                22,
-                FontStyle.Bold,
-                TextAnchor.MiddleRight,
-                Color.white,
+                22f,
+                TextRole.Led,
+                TextAlignmentOptions.MidlineRight,
+                theme.TextOnDark,
                 new Vector2(1f, 0.5f),
                 new Vector2(1f, 0.5f),
                 new Vector2(1f, 0.5f),
                 new Vector2(-30f, 0f),
-                new Vector2(280f, 50f),
-                defaultFont);
+                new Vector2(290f, 50f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            // A.2. Panel_StressAndHorn debajo de Panel_TopHUD
+            GameObject stressHornPanel = CreatePanel(
+                canvasGo.transform,
+                "Panel_StressAndHorn",
+                hudSurface,
+                theme.CardSkin,
+                theme.BorderGranite,
+                theme.BorderThickness,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(20f, -85f),
+                new Vector2(380f, 76f));
+
+            TextMeshProUGUI stressText = CreateText(
+                stressHornPanel.transform,
+                "Text_Stress",
+                "Estrés: 0 %",
+                theme.MinTextSize,
+                TextRole.Data,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextOnDark,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(12f, -6f),
+                new Vector2(160f, 28f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            TextMeshProUGUI hornStatusText = CreateText(
+                stressHornPanel.transform,
+                "Text_HornStatus",
+                "Claxon [H]: LISTO",
+                theme.MinTextSize,
+                TextRole.Data,
+                TextAlignmentOptions.MidlineRight,
+                theme.BusGreenSoft,
+                new Vector2(1f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(-12f, -6f),
+                new Vector2(190f, 28f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            GameObject stressBarBg = CreatePanel(
+                stressHornPanel.transform,
+                "StressBar_Background",
+                theme.ProgressTrackBackground,
+                theme.LedHousingSkin,
+                theme.BorderGranite,
+                1f,
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(0f, 10f),
+                new Vector2(-24f, 22f));
+            stressBarBg.GetComponent<Image>().raycastTarget = false;
+
+            GameObject stressBarFillGo = new GameObject("StressBar_Fill", typeof(RectTransform), typeof(Image));
+            stressBarFillGo.transform.SetParent(stressBarBg.transform, false);
+            RectTransform stressFillRt = stressBarFillGo.GetComponent<RectTransform>();
+            stressFillRt.anchorMin = Vector2.zero;
+            stressFillRt.anchorMax = Vector2.one;
+            stressFillRt.offsetMin = new Vector2(2f, 2f);
+            stressFillRt.offsetMax = new Vector2(-2f, -2f);
+
+            Image stressBarFill = stressBarFillGo.GetComponent<Image>();
+            stressBarFill.sprite = theme.PillSkin != null ? theme.PillSkin : theme.PanelSkin;
+            stressBarFill.color = theme.StressZoneGreen;
+            stressBarFill.type = Image.Type.Filled;
+            stressBarFill.fillMethod = Image.FillMethod.Horizontal;
+            stressBarFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+            stressBarFill.fillAmount = 0f;
+            stressBarFill.raycastTarget = false;
 
             DrivingHUDController hudController = topHudPanel.AddComponent<DrivingHUDController>();
             SerializedObject hudSo = new SerializedObject(hudController);
+            hudSo.FindProperty("_theme").objectReferenceValue = theme;
             hudSo.FindProperty("_sessionController").objectReferenceValue = sessionController;
             hudSo.FindProperty("_busController").objectReferenceValue = busController;
             hudSo.FindProperty("_doorController").objectReferenceValue = busDoorController;
@@ -727,78 +946,102 @@ namespace CampusBusDriver.Editor.Scaffolding
             hudSo.FindProperty("_occupancyText").objectReferenceValue = occupancyText;
             hudSo.FindProperty("_doorsStateText").objectReferenceValue = doorsText;
             hudSo.FindProperty("_nextStopText").objectReferenceValue = nextStopText;
+            hudSo.FindProperty("_stressBarFill").objectReferenceValue = stressBarFill;
+            hudSo.FindProperty("_stressText").objectReferenceValue = stressText;
+            hudSo.FindProperty("_hornStatusText").objectReferenceValue = hornStatusText;
             hudSo.ApplyModifiedPropertiesWithoutUndo();
 
             // B. Panel_ShiftSummary con ShiftSummaryUI
             GameObject summaryPanel = CreatePanel(
                 canvasGo.transform,
                 "Panel_ShiftSummary",
-                new Color(0.07f, 0.09f, 0.12f, 0.98f),
+                modalSurface,
+                theme.PanelSkin,
+                theme.BorderGranite,
+                theme.BorderThickness,
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
                 Vector2.zero,
-                new Vector2(760f, 580f));
+                new Vector2(760f, 640f));
 
-            Text summaryTitleText = CreateText(
+            TextMeshProUGUI summaryTitleText = CreateText(
                 summaryPanel.transform,
                 "Text_SummaryTitle",
                 "RESUMEN DE JORNADA",
-                30,
-                FontStyle.Bold,
-                TextAnchor.MiddleCenter,
-                new Color(1f, 0.85f, 0.2f),
+                30f,
+                TextRole.Title,
+                TextAlignmentOptions.Center,
+                theme.SignalAmber,
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0f, -40f),
                 new Vector2(700f, 50f),
-                defaultFont);
+                theme,
+                FontStyles.Bold);
 
-            Text passengersSummaryText = CreateText(
+            TextMeshProUGUI passengersSummaryText = CreateText(
                 summaryPanel.transform,
                 "Text_PassengersSummary",
                 "Pasajeros transportados: 0 / 0 (NO ALCANZADO)\nNo transportados: 0 (En espera: 0, A bordo: 0)",
-                18,
-                FontStyle.Normal,
-                TextAnchor.UpperLeft,
-                Color.white,
+                18f,
+                TextRole.Body,
+                TextAlignmentOptions.TopLeft,
+                theme.TextOnDark,
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0f, -110f),
                 new Vector2(700f, 70f),
-                defaultFont);
+                theme);
 
-            Text incidentsSummaryText = CreateText(
+            TextMeshProUGUI incidentsSummaryText = CreateText(
                 summaryPanel.transform,
                 "Text_IncidentsSummary",
                 "Choques: 0\nAtropellos: 0\nParadas saltadas: 0\nParadas mal posicionadas: 0\nArranques indebidos: 0\nExcesos de velocidad: 0\nTotal incidentes: 0",
-                17,
-                FontStyle.Normal,
-                TextAnchor.UpperLeft,
-                new Color(0.95f, 0.85f, 0.85f),
+                18f,
+                TextRole.Body,
+                TextAlignmentOptions.TopLeft,
+                theme.TextMutedOnDark,
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0f, -200f),
-                new Vector2(700f, 160f),
-                defaultFont);
+                new Vector2(700f, 170f),
+                theme);
 
-            Text reputationSummaryText = CreateText(
+            TextMeshProUGUI reputationSummaryText = CreateText(
                 summaryPanel.transform,
                 "Text_ReputationSummary",
                 "Reputación inicial: 50.0\nVariación: +0.0 pts\nReputación final: 50.0",
-                18,
-                FontStyle.Bold,
-                TextAnchor.UpperLeft,
-                new Color(0.4f, 0.9f, 0.5f),
+                18f,
+                TextRole.Data,
+                TextAlignmentOptions.TopLeft,
+                theme.BusGreenSoft,
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
-                new Vector2(0f, -380f),
-                new Vector2(700f, 75f),
-                defaultFont);
+                new Vector2(0f, -385f),
+                new Vector2(700f, 78f),
+                theme,
+                FontStyles.Bold);
+
+            TextMeshProUGUI stressSummaryText = CreateText(
+                summaryPanel.transform,
+                "Text_StressSummary",
+                "Estrés final: 0.0 / 100 (Zona roja: 0.0 s)",
+                18f,
+                TextRole.Data,
+                TextAlignmentOptions.TopLeft,
+                theme.SignalAmber,
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0f, -475f),
+                new Vector2(700f, 40f),
+                theme,
+                FontStyles.Bold);
 
             Button summaryContinueButton = CreateButton(
                 summaryPanel.transform,
@@ -808,19 +1051,20 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0.5f, 0f),
                 new Vector2(0.5f, 0f),
                 new Vector2(0f, 45f),
-                new Vector2(280f, 50f),
-                new Color(0.18f, 0.65f, 0.28f),
-                Color.white,
-                defaultFont);
+                new Vector2(280f, 52f),
+                ButtonRole.Primary,
+                theme);
 
             ShiftSummaryUI summaryUI = canvasGo.AddComponent<ShiftSummaryUI>();
             SerializedObject summarySo = new SerializedObject(summaryUI);
+            summarySo.FindProperty("_theme").objectReferenceValue = theme;
             summarySo.FindProperty("_sessionController").objectReferenceValue = sessionController;
             summarySo.FindProperty("_summaryPanel").objectReferenceValue = summaryPanel;
             summarySo.FindProperty("_titleText").objectReferenceValue = summaryTitleText;
             summarySo.FindProperty("_passengersText").objectReferenceValue = passengersSummaryText;
             summarySo.FindProperty("_incidentsText").objectReferenceValue = incidentsSummaryText;
             summarySo.FindProperty("_reputationText").objectReferenceValue = reputationSummaryText;
+            summarySo.FindProperty("_stressSummaryText").objectReferenceValue = stressSummaryText;
             summarySo.FindProperty("_continueButton").objectReferenceValue = summaryContinueButton;
             summarySo.FindProperty("_cameraFollow").objectReferenceValue = cameraFollow;
             summarySo.ApplyModifiedPropertiesWithoutUndo();
@@ -830,7 +1074,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             GameObject pausePanel = CreatePanel(
                 canvasGo.transform,
                 "Panel_PauseMenu",
-                new Color(0.08f, 0.10f, 0.12f, 0.96f),
+                modalSurface,
+                theme.PanelSkin,
+                theme.BorderGranite,
+                theme.BorderThickness,
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
@@ -841,16 +1088,17 @@ namespace CampusBusDriver.Editor.Scaffolding
                 pausePanel.transform,
                 "Text_PauseTitle",
                 "JUEGO EN PAUSA",
-                32,
-                FontStyle.Bold,
-                TextAnchor.MiddleCenter,
-                Color.white,
+                32f,
+                TextRole.Title,
+                TextAlignmentOptions.Center,
+                theme.TextOnDark,
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0f, -40f),
                 new Vector2(440f, 50f),
-                defaultFont);
+                theme,
+                FontStyles.Bold);
 
             Button resumeButton = CreateButton(
                 pausePanel.transform,
@@ -861,9 +1109,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0f, 50f),
                 new Vector2(280f, 50f),
-                new Color(0.12f, 0.48f, 0.85f),
-                Color.white,
-                defaultFont);
+                ButtonRole.Primary,
+                theme);
 
             Button restartButton = CreateButton(
                 pausePanel.transform,
@@ -874,9 +1121,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0f, -20f),
                 new Vector2(280f, 50f),
-                new Color(0.85f, 0.45f, 0.1f),
-                Color.white,
-                defaultFont);
+                ButtonRole.Secondary,
+                theme);
 
             Button abandonButton = CreateButton(
                 pausePanel.transform,
@@ -887,27 +1133,27 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0f, -90f),
                 new Vector2(280f, 50f),
-                new Color(0.8f, 0.2f, 0.2f),
-                Color.white,
-                defaultFont);
+                ButtonRole.Danger,
+                theme);
 
             CreateText(
                 pausePanel.transform,
                 "Text_PauseHint",
                 "Pulsa Escape o P para alternar la pausa",
-                14,
-                FontStyle.Normal,
-                TextAnchor.MiddleCenter,
-                new Color(0.7f, 0.7f, 0.7f),
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.Center,
+                theme.TextMutedOnDark,
                 new Vector2(0.5f, 0f),
                 new Vector2(0.5f, 0f),
                 new Vector2(0.5f, 0f),
                 new Vector2(0f, 25f),
-                new Vector2(440f, 30f),
-                defaultFont);
+                new Vector2(440f, 34f),
+                theme);
 
             PauseMenuController pauseController = canvasGo.AddComponent<PauseMenuController>();
             SerializedObject pauseSo = new SerializedObject(pauseController);
+            pauseSo.FindProperty("_theme").objectReferenceValue = theme;
             pauseSo.FindProperty("_sessionController").objectReferenceValue = sessionController;
             pauseSo.FindProperty("_pausePanel").objectReferenceValue = pausePanel;
             pauseSo.FindProperty("_resumeButton").objectReferenceValue = resumeButton;
@@ -922,7 +1168,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             GameObject promptPanel = CreatePanel(
                 canvasGo.transform,
                 "Panel_StartPrompt",
-                new Color(0.08f, 0.11f, 0.16f, 0.96f),
+                modalSurface,
+                theme.PanelSkin,
+                theme.BorderGranite,
+                theme.BorderThickness,
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
@@ -933,31 +1182,32 @@ namespace CampusBusDriver.Editor.Scaffolding
                 promptPanel.transform,
                 "Text_PromptTitle",
                 "CAMPUS BUS DRIVER - CÁCERES (MAPA REAL)",
-                24,
-                FontStyle.Bold,
-                TextAnchor.MiddleCenter,
-                new Color(1f, 0.85f, 0.2f),
+                24f,
+                TextRole.Title,
+                TextAlignmentOptions.Center,
+                theme.SignalAmber,
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0f, -40f),
                 new Vector2(680f, 45f),
-                defaultFont);
+                theme,
+                FontStyles.Bold);
 
-            Text promptDescText = CreateText(
+            TextMeshProUGUI promptDescText = CreateText(
                 promptPanel.transform,
                 "Text_PromptDesc",
                 "LÍNEA CAMPUS - CÁCERES (CÁNOVAS ↔ CAMPUS UNIVERSITARIO)\nPulsa cualquier tecla o haz clic para iniciar la jornada",
-                20,
-                FontStyle.Normal,
-                TextAnchor.MiddleCenter,
-                Color.white,
+                20f,
+                TextRole.Body,
+                TextAlignmentOptions.Center,
+                theme.TextOnDark,
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0f, 10f),
                 new Vector2(660f, 70f),
-                defaultFont);
+                theme);
 
             Button startButton = CreateButton(
                 promptPanel.transform,
@@ -968,12 +1218,12 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0.5f, 0f),
                 new Vector2(0f, 45f),
                 new Vector2(260f, 55f),
-                new Color(0.18f, 0.65f, 0.28f),
-                Color.white,
-                defaultFont);
+                ButtonRole.Primary,
+                theme);
 
             StartShiftPromptUI promptUI = canvasGo.AddComponent<StartShiftPromptUI>();
             SerializedObject promptSo = new SerializedObject(promptUI);
+            promptSo.FindProperty("_theme").objectReferenceValue = theme;
             promptSo.FindProperty("_sessionController").objectReferenceValue = sessionController;
             promptSo.FindProperty("_promptPanel").objectReferenceValue = promptPanel;
             promptSo.FindProperty("_promptText").objectReferenceValue = promptDescText;
@@ -987,76 +1237,25 @@ namespace CampusBusDriver.Editor.Scaffolding
             pausePromptLinkSo.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        private static Material GetOrCreateMaterial(string directory, string name, Color color, float? smoothness = null)
+        private static CampusUiThemeAsset LoadOrCreateThemeAsset()
         {
-            EnsureDirectoryExists(directory);
-            string assetPath = $"{directory}/{name}.mat";
-            Material mat = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
-            if (mat == null)
+            CampusUiThemeAsset theme = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(CampusUiAssetPipeline.ThemeAssetPath);
+            if (theme == null)
             {
-                Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-                if (shader == null)
-                {
-                    shader = Shader.Find("Standard");
-                }
-                if (shader == null)
-                {
-                    shader = Shader.Find("Hidden/InternalErrorShader");
-                }
-
-                mat = new Material(shader) { name = name };
-                SetMaterialProperties(mat, color, smoothness);
-                AssetDatabase.CreateAsset(mat, assetPath);
-            }
-            else
-            {
-                SetMaterialProperties(mat, color, smoothness);
-                EditorUtility.SetDirty(mat);
+                CampusUiAssetPipeline.RunPhase1AssetPipeline();
+                theme = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(CampusUiAssetPipeline.ThemeAssetPath);
             }
 
-            return mat;
-        }
-
-        private static void SetMaterialProperties(Material mat, Color color, float? smoothness)
-        {
-            if (mat.HasProperty("_BaseColor"))
-            {
-                mat.SetColor("_BaseColor", color);
-            }
-
-            if (mat.HasProperty("_Color"))
-            {
-                mat.SetColor("_Color", color);
-            }
-
-            if (smoothness.HasValue)
-            {
-                if (mat.HasProperty("_Smoothness"))
-                {
-                    mat.SetFloat("_Smoothness", smoothness.Value);
-                }
-
-                if (mat.HasProperty("_Glossiness"))
-                {
-                    mat.SetFloat("_Glossiness", smoothness.Value);
-                }
-            }
-        }
-
-        private static Font GetDefaultFont()
-        {
-            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (font == null)
-            {
-                font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            }
-            return font;
+            return CampusUiThemeAsset.Resolve(theme);
         }
 
         private static GameObject CreatePanel(
             Transform parent,
             string name,
             Color color,
+            Sprite skin,
+            Color borderColor,
+            float borderThickness,
             Vector2 anchorMin,
             Vector2 anchorMax,
             Vector2 pivot,
@@ -1074,28 +1273,31 @@ namespace CampusBusDriver.Editor.Scaffolding
             rt.sizeDelta = sizeDelta;
 
             Image img = panelGo.GetComponent<Image>();
-            img.color = color;
+            CampusUiTheme.ApplyImageSkin(img, skin, color);
             img.raycastTarget = true;
+            CampusUiTheme.ApplyBorder(panelGo, borderColor, borderThickness);
 
             return panelGo;
         }
 
-        private static Text CreateText(
+        private static TextMeshProUGUI CreateText(
             Transform parent,
             string name,
             string initialText,
-            int fontSize,
-            FontStyle fontStyle,
-            TextAnchor alignment,
+            float fontSize,
+            TextRole role,
+            TextAlignmentOptions alignment,
             Color color,
             Vector2 anchorMin,
             Vector2 anchorMax,
             Vector2 pivot,
             Vector2 anchoredPosition,
             Vector2 sizeDelta,
-            Font font)
+            CampusUiThemeAsset theme,
+            FontStyles fontStyle = FontStyles.Normal,
+            TextWrappingModes wrapping = TextWrappingModes.Normal)
         {
-            GameObject textGo = new GameObject(name, typeof(RectTransform), typeof(Text));
+            GameObject textGo = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
             textGo.transform.SetParent(parent, false);
 
             RectTransform rt = textGo.GetComponent<RectTransform>();
@@ -1105,13 +1307,20 @@ namespace CampusBusDriver.Editor.Scaffolding
             rt.anchoredPosition = anchoredPosition;
             rt.sizeDelta = sizeDelta;
 
-            Text text = textGo.GetComponent<Text>();
-            text.font = font;
-            text.fontSize = fontSize;
+            TextMeshProUGUI text = textGo.GetComponent<TextMeshProUGUI>();
+            TMP_FontAsset font = theme.GetFont(role);
+            if (font != null)
+            {
+                text.font = font;
+            }
+
+            text.fontSize = Mathf.Max(theme.MinTextSize, fontSize);
             text.fontStyle = fontStyle;
             text.alignment = alignment;
             text.color = color;
             text.text = initialText;
+            text.textWrappingMode = wrapping;
+            text.overflowMode = TextOverflowModes.Overflow;
             text.raycastTarget = false;
 
             return text;
@@ -1126,9 +1335,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             Vector2 pivot,
             Vector2 anchoredPosition,
             Vector2 sizeDelta,
-            Color normalColor,
-            Color textColor,
-            Font font)
+            ButtonRole role,
+            CampusUiThemeAsset theme)
         {
             GameObject btnGo = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
             btnGo.transform.SetParent(parent, false);
@@ -1141,30 +1349,27 @@ namespace CampusBusDriver.Editor.Scaffolding
             rt.sizeDelta = sizeDelta;
 
             Image img = btnGo.GetComponent<Image>();
-            img.color = normalColor;
             img.raycastTarget = true;
 
             Button btn = btnGo.GetComponent<Button>();
-            ColorBlock cb = btn.colors;
-            cb.normalColor = normalColor;
-            cb.highlightedColor = normalColor * 1.2f;
-            cb.pressedColor = normalColor * 0.8f;
-            btn.colors = cb;
+            CampusUiTheme.ApplyButtonRole(btn, role, theme);
 
             CreateText(
                 btnGo.transform,
                 "Label",
                 label,
-                20,
-                FontStyle.Bold,
-                TextAnchor.MiddleCenter,
-                textColor,
+                theme.LabelSize,
+                TextRole.Label,
+                TextAlignmentOptions.Center,
+                theme.GetButtonForegroundColor(role),
                 Vector2.zero,
                 Vector2.one,
                 new Vector2(0.5f, 0.5f),
                 Vector2.zero,
                 Vector2.zero,
-                font);
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
 
             return btn;
         }

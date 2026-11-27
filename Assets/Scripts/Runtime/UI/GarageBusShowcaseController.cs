@@ -1,0 +1,199 @@
+using UnityEngine;
+using CampusBusDriver.Core.Economy;
+using CampusBusDriver.Core.Progression;
+using CampusBusDriver.Runtime.Bus;
+
+namespace CampusBusDriver.Runtime.UI
+{
+    /// <summary>
+    /// Controlador de exhibición 3D del autobús en el garaje del menú principal (INT-05, ECO-12).
+    /// Rota suavemente la plataforma de exhibición en Play Mode y sincroniza en vivo las pinturas y accesorios equipados.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class GarageBusShowcaseController : MonoBehaviour
+    {
+        [Header("Showcase References")]
+        [Tooltip("Visualizador de cosméticos del autobús de exhibición. Se resuelve automáticamente si es nulo.")]
+        [SerializeField] private BusCosmeticsVisualizer _cosmeticsVisualizer;
+
+        [Tooltip("Transform raíz de la plataforma o vehículo que rota en el garaje.")]
+        [SerializeField] private Transform _showcaseRoot;
+
+        [Header("Rotation")]
+        [Tooltip("Velocidad angular de exhibición en grados por segundo durante Play Mode.")]
+        [SerializeField] private float _rotateSpeedDegreesPerSecond = 18f;
+
+        [Tooltip("Si está activo, el autobús gira suavemente mientras es visible en Play Mode.")]
+        [SerializeField] private bool _rotateInPlayMode = true;
+
+        private CareerState _boundCareer;
+        private IPlayerCosmeticLoadout _boundLoadout;
+
+        /// <summary>Visualizador de cosméticos enlazado al autobús de exhibición.</summary>
+        public BusCosmeticsVisualizer CosmeticsVisualizer => _cosmeticsVisualizer;
+
+        /// <summary>Transform raíz que rota durante la exhibición.</summary>
+        public Transform ShowcaseRoot => _showcaseRoot;
+
+        /// <summary>Velocidad de rotación en grados por segundo.</summary>
+        public float RotateSpeedDegreesPerSecond
+        {
+            get => _rotateSpeedDegreesPerSecond;
+            set => _rotateSpeedDegreesPerSecond = value;
+        }
+
+        /// <summary>Indica si la rotación automática en Play Mode está habilitada.</summary>
+        public bool RotateInPlayMode
+        {
+            get => _rotateInPlayMode;
+            set => _rotateInPlayMode = value;
+        }
+
+        /// <summary>Carrera actualmente enlazada a la vista 3D.</summary>
+        public CareerState BoundCareer => _boundCareer;
+
+        /// <summary>Equipamiento cosmético actualmente enlazado a la vista 3D.</summary>
+        public IPlayerCosmeticLoadout BoundLoadout => _boundLoadout;
+
+        private void Awake()
+        {
+            ResolveReferences();
+        }
+
+        private void Update()
+        {
+            if (!Application.isPlaying || !_rotateInPlayMode || _showcaseRoot == null)
+            {
+                return;
+            }
+
+            if (!_showcaseRoot.gameObject.activeInHierarchy)
+            {
+                return;
+            }
+
+            if (Mathf.Approximately(_rotateSpeedDegreesPerSecond, 0f))
+            {
+                return;
+            }
+
+            _showcaseRoot.Rotate(Vector3.up, _rotateSpeedDegreesPerSecond * Time.unscaledDeltaTime, Space.Self);
+        }
+
+        private void OnDestroy()
+        {
+            UnbindAll();
+        }
+
+        /// <summary>
+        /// Configura manualmente las referencias visuales y velocidad de giro (útil en builders o tests).
+        /// </summary>
+        public void Configure(
+            BusCosmeticsVisualizer cosmeticsVisualizer,
+            Transform showcaseRoot = null,
+            float rotateSpeedDegreesPerSecond = 18f)
+        {
+            _cosmeticsVisualizer = cosmeticsVisualizer;
+            _showcaseRoot = showcaseRoot != null ? showcaseRoot : transform;
+            _rotateSpeedDegreesPerSecond = rotateSpeedDegreesPerSecond;
+            ResolveReferences();
+            RefreshVisuals();
+        }
+
+        /// <summary>
+        /// Enlaza una carrera activa y suscribe los cambios reactivos para refrescar la vista 3D en vivo.
+        /// </summary>
+        public void BindCareer(CareerState career)
+        {
+            UnbindAll();
+            ResolveReferences();
+
+            _boundCareer = career;
+            if (_boundCareer != null)
+            {
+                _boundCareer.CareerUpdated += HandleCareerUpdated;
+                _boundLoadout = _boundCareer.Economy != null ? _boundCareer.Economy.Cosmetics : null;
+                if (_boundLoadout != null)
+                {
+                    _boundLoadout.LoadoutChanged += HandleLoadoutChanged;
+                }
+            }
+
+            RefreshVisuals();
+        }
+
+        /// <summary>
+        /// Enlaza directamente un equipamiento cosmético para actualizar el autobús al cambiar pintura o accesorio.
+        /// </summary>
+        public void BindLoadout(IPlayerCosmeticLoadout loadout)
+        {
+            UnbindAll();
+            ResolveReferences();
+
+            _boundLoadout = loadout;
+            if (_boundLoadout != null)
+            {
+                _boundLoadout.LoadoutChanged += HandleLoadoutChanged;
+            }
+
+            RefreshVisuals();
+        }
+
+        /// <summary>
+        /// Fuerza la sincronización visual inmediata sobre <see cref="BusCosmeticsVisualizer"/>.
+        /// </summary>
+        public void RefreshVisuals()
+        {
+            ResolveReferences();
+            if (_cosmeticsVisualizer == null)
+            {
+                return;
+            }
+
+            IPlayerCosmeticLoadout loadout = _boundLoadout ?? _boundCareer?.Economy?.Cosmetics;
+            _cosmeticsVisualizer.ApplyLoadout(loadout);
+        }
+
+        private void ResolveReferences()
+        {
+            if (_showcaseRoot == null)
+            {
+                _showcaseRoot = transform;
+            }
+
+            if (_cosmeticsVisualizer == null)
+            {
+                _cosmeticsVisualizer = GetComponentInChildren<BusCosmeticsVisualizer>(includeInactive: true);
+                if (_cosmeticsVisualizer == null)
+                {
+                    _cosmeticsVisualizer = FindAnyObjectByType<BusCosmeticsVisualizer>();
+                }
+            }
+        }
+
+        private void UnbindAll()
+        {
+            if (_boundCareer != null)
+            {
+                _boundCareer.CareerUpdated -= HandleCareerUpdated;
+                _boundCareer = null;
+            }
+
+            if (_boundLoadout != null)
+            {
+                _boundLoadout.LoadoutChanged -= HandleLoadoutChanged;
+                _boundLoadout = null;
+            }
+        }
+
+        private void HandleCareerUpdated(CareerSnapshot _)
+        {
+            RefreshVisuals();
+        }
+
+        private void HandleLoadoutChanged(CosmeticLoadoutSnapshot _)
+        {
+            RefreshVisuals();
+        }
+    }
+}

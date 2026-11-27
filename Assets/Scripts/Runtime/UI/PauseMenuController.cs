@@ -16,6 +16,9 @@ namespace CampusBusDriver.Runtime.UI
     [DisallowMultipleComponent]
     public class PauseMenuController : MonoBehaviour
     {
+        [Header("Theme")]
+        [SerializeField] private CampusUiThemeAsset _theme;
+
         [Header("System References")]
         [Tooltip("Controlador de sesión de jornada. Se resuelve automáticamente si es nulo.")]
         [SerializeField] private ShiftSessionController _sessionController;
@@ -41,6 +44,9 @@ namespace CampusBusDriver.Runtime.UI
 
         [Tooltip("Botón para abandonar voluntariamente el turno.")]
         [SerializeField] private Button _abandonButton;
+
+        /// <summary>Tema visual resuelto para el menú de pausa.</summary>
+        public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
 
         /// <summary>Indica si el juego se encuentra actualmente en pausa.</summary>
         public bool IsPaused { get; private set; }
@@ -71,6 +77,8 @@ namespace CampusBusDriver.Runtime.UI
 
         private void Awake()
         {
+            _theme = CampusUiThemeAsset.Resolve(_theme);
+
             if (_sessionController == null)
             {
                 _sessionController = FindAnyObjectByType<ShiftSessionController>();

@@ -10,6 +10,7 @@ namespace CampusBusDriver.Core.Reputation
     {
         private readonly ReputationTuning _reputationTuning;
         private readonly IncidentTuning _incidentTuning;
+        private readonly StressTuning _stressTuning;
 
         /// <summary>
         /// Crea el motor a partir de la configuración completa de gameplay.
@@ -23,19 +24,32 @@ namespace CampusBusDriver.Core.Reputation
 
             _reputationTuning = tuning.Reputation;
             _incidentTuning = tuning.Incidents;
+            _stressTuning = tuning.Stress;
         }
 
         /// <summary>
-        /// Crea el motor a partir de las secciones de reputación e incidentes.
+        /// Crea el motor a partir de las secciones de reputación e incidentes usando la configuración de estrés por defecto.
         /// </summary>
         public ReputationEngine(ReputationTuning reputationTuning, IncidentTuning incidentTuning)
+            : this(reputationTuning, incidentTuning, StressTuning.Default)
+        {
+        }
+
+        /// <summary>
+        /// Crea el motor a partir de las secciones de reputación, incidentes y estrés.
+        /// </summary>
+        public ReputationEngine(
+            ReputationTuning reputationTuning,
+            IncidentTuning incidentTuning,
+            StressTuning stressTuning)
         {
             _reputationTuning = reputationTuning;
             _incidentTuning = incidentTuning;
+            _stressTuning = stressTuning;
         }
 
         /// <summary>
-        /// Evalúa la jornada aplicando los componentes, el límite por jornada y el rango global.
+        /// Evalúa la jornada aplicando los cuatro componentes, el límite por jornada y el rango global (REP-04).
         /// </summary>
         public ReputationEvaluation Evaluate(double currentReputation, ReputationInputs inputs)
         {
@@ -55,8 +69,10 @@ namespace CampusBusDriver.Core.Reputation
                 _reputationTuning);
 
             double incident = IncidentReputationComponent.Calculate(inputs.Incidents, _incidentTuning);
+            double stress = StressReputationComponent.Calculate(inputs.RedZoneSeconds, _stressTuning);
+            double dailyEvent = DailyEventReputationComponent.Calculate(inputs.DailyEventReputationDelta);
 
-            double raw = passenger + incident;
+            double raw = passenger + incident + stress + dailyEvent;
 
             double clamped = Clamp(raw, _reputationTuning.MinShiftDelta, _reputationTuning.MaxShiftDelta);
 
@@ -68,6 +84,8 @@ namespace CampusBusDriver.Core.Reputation
             return new ReputationEvaluation(
                 passenger,
                 incident,
+                stress,
+                dailyEvent,
                 raw,
                 clamped,
                 previous,

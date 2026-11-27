@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
+using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 using CampusBusDriver.Core.Route;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
@@ -297,10 +299,19 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(mainCamera, Is.Not.Null, "El objeto con CameraFollow debe tener componente Camera.");
             Assert.That(mainCamera.farClipPlane, Is.GreaterThanOrEqualTo(2000f), "Camera.farClipPlane debe ser >= 2000f.");
 
-            Assert.That(FindInScene<DrivingHUDController>(), Is.Not.Null, "Falta DrivingHUDController en la escena.");
+            DrivingHUDController hud = FindInScene<DrivingHUDController>();
+            Assert.That(hud, Is.Not.Null, "Falta DrivingHUDController en la escena.");
+            Assert.That(hud.Theme, Is.Not.Null, "DrivingHUDController debe tener CampusUiThemeAsset resuelto.");
+            Assert.That(hud.SpeedometerText, Is.Not.Null, "DrivingHUDController debe tener SpeedometerText (TMP_Text) asignado.");
             Assert.That(FindInScene<PauseMenuController>(), Is.Not.Null, "Falta PauseMenuController en la escena.");
             Assert.That(FindInScene<ShiftSummaryUI>(), Is.Not.Null, "Falta ShiftSummaryUI en la escena.");
             Assert.That(FindInScene<StartShiftPromptUI>(), Is.Not.Null, "Falta StartShiftPromptUI en la escena.");
+
+            Canvas hudCanvas = FindInScene<Canvas>();
+            Assert.That(hudCanvas, Is.Not.Null, "Falta Canvas en la escena.");
+            Assert.That(hudCanvas.GetComponentsInChildren<TMP_Text>(true).Length, Is.GreaterThan(0), "El Canvas de CaceresCampusScene debe contener textos TMP_Text.");
+            Assert.That(hudCanvas.GetComponentsInChildren<Text>(true), Is.Empty, "El Canvas de CaceresCampusScene no debe contener textos legacy UnityEngine.UI.Text.");
+            Assert.That(hudCanvas.GetComponentsInChildren<InputField>(true), Is.Empty, "El Canvas de CaceresCampusScene no debe contener InputField legacy.");
         }
     }
 }

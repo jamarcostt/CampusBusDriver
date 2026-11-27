@@ -65,6 +65,7 @@ namespace CampusBusDriver.Runtime.Camera
         private bool _isMenuOpen = false;
         private bool _isRecentering = false;
         private float _recenterDuration = 1.0f;
+        private float _sensitivityMultiplier = 1f;
 
         /// <summary>Indica si un menú o panel de interfaz se encuentra actualmente abierto.</summary>
         public bool IsMenuOpen
@@ -150,6 +151,23 @@ namespace CampusBusDriver.Runtime.Camera
         {
             get => _mouseSensitivityY;
             set => _mouseSensitivityY = value;
+        }
+
+        /// <summary>Multiplicador global de sensibilidad de órbita en rango [0.25, 3.0].</summary>
+        public float SensitivityMultiplier => _sensitivityMultiplier;
+
+        /// <summary>
+        /// Aplica un multiplicador global de sensibilidad de órbita acotado al rango [0.25, 3.0].
+        /// </summary>
+        public void ApplySensitivityMultiplier(float multiplier)
+        {
+            if (float.IsNaN(multiplier) || float.IsInfinity(multiplier))
+            {
+                _sensitivityMultiplier = 1f;
+                return;
+            }
+
+            _sensitivityMultiplier = Mathf.Clamp(multiplier, 0.25f, 3.0f);
         }
 
         public float ZoomSensitivity
@@ -265,8 +283,8 @@ namespace CampusBusDriver.Runtime.Camera
             bool canOrbit = !_requireRightClickToOrbit || hasRightClick;
             if (canOrbit && hasMouseMovement)
             {
-                _yaw += delta.x * _mouseSensitivityX * 0.1f;
-                _pitch -= delta.y * _mouseSensitivityY * 0.1f;
+                _yaw += delta.x * _mouseSensitivityX * _sensitivityMultiplier * 0.1f;
+                _pitch -= delta.y * _mouseSensitivityY * _sensitivityMultiplier * 0.1f;
                 _pitch = Mathf.Clamp(_pitch, _minPitch, _maxPitch);
             }
 

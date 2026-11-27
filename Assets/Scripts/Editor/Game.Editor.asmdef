@@ -6,7 +6,9 @@
         "Runtime",
         "UnityEngine.UI",
         "Unity.TextMeshPro",
-        "UnityEditor.TestRunner"
+        "UnityEditor.TestRunner",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
     ],
     "includePlatforms": [
         "Editor"
