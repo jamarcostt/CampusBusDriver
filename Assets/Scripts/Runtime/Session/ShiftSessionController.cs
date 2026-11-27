@@ -1,14 +1,22 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using CampusBusDriver.Core.Economy;
+using CampusBusDriver.Core.Events;
+using CampusBusDriver.Core.Horn;
 using CampusBusDriver.Core.Incidents;
 using CampusBusDriver.Core.Passengers;
+using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Core.Route;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Stops;
+using CampusBusDriver.Core.Stress;
 using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Input;
+using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Stops;
 using CampusBusDriver.Runtime.Tuning;
 
@@ -36,6 +44,15 @@ namespace CampusBusDriver.Runtime.Session
         [Tooltip("Gestor de dinámica de masas y pasajeros. Se resuelve automáticamente si es nulo.")]
         [SerializeField] private BusOccupancyDynamics _occupancyDynamics;
 
+        [Tooltip("Lector de entrada para capturar eventos de claxon. Se resuelve automáticamente si es nulo.")]
+        [SerializeField] private BusInputReader _inputReader;
+
+        [Tooltip("Monitor de colisiones del autobús. Se resuelve automáticamente si es nulo.")]
+        [SerializeField] private BusCollisionMonitor _collisionMonitor;
+
+        [Tooltip("Visualizador de cosméticos del autobús. Se resuelve automáticamente si es nulo.")]
+        [SerializeField] private BusCosmeticsVisualizer _cosmeticsVisualizer;
+
         [Header("Shift Settings")]
         [Tooltip("Semilla determinista para la generación de pasajeros de la jornada.")]
         [SerializeField] private int _daySeed = 42;
@@ -46,14 +63,65 @@ namespace CampusBusDriver.Runtime.Session
         [Tooltip("Si es verdadero, inicia automáticamente la jornada en Start().")]
         [SerializeField] private bool _autoStartShift = true;
 
+        [Header("Upgrades (EST-05, ECO-10)")]
+        [Tooltip("Nivel de mejora de comodidad (0..5) que reduce las subidas de estrés.")]
+        [Range(0, 5)]
+        [SerializeField] private int _comfortUpgradeLevel;
+
+        [Tooltip("Nivel de mejora del claxon (0..5) que reduce su enfriamiento.")]
+        [Range(0, 5)]
+        [SerializeField] private int _hornUpgradeLevel;
+
+        [Header("Economy & Upgrades (ECO-01..ECO-12)")]
+        [Tooltip("Nivel de mejora de manejo bajo carga (0..5).")]
+        [Range(0, 5)]
+        [SerializeField] private int _handlingUpgradeLevel;
+
+        [Tooltip("Nivel de mejora de velocidad punta bajo carga (0..5).")]
+        [Range(0, 5)]
+        [SerializeField] private int _speedUpgradeLevel;
+
+        [Tooltip("Nivel de mejora de aceleración y par motor (0..5).")]
+        [Range(0, 5)]
+        [SerializeField] private int _accelerationUpgradeLevel;
+
+        [Tooltip("Nivel de mejora de flujo de puertas y pasajeros (0..5).")]
+        [Range(0, 5)]
+        [SerializeField] private int _doorsUpgradeLevel;
+
+        [Tooltip("Saldo inicial del monedero al crear un perfil económico por defecto.")]
+        [SerializeField] private double _initialWalletBalance;
+
+        [Tooltip("Identificador de pintura equipada por defecto al iniciar sin perfil externo.")]
+        [SerializeField] private string _equippedPaintId;
+
+        [Tooltip("Identificador de accesorio equipado por defecto al iniciar sin perfil externo.")]
+        [SerializeField] private string _equippedAccessoryId;
+
+        [Header("Daily Event (JUG-09, JUG-10)")]
+        [Tooltip("Identificador opcional de evento diario para forzar su selección en lugar del sorteo por semilla.")]
+        [SerializeField] private string _overrideDailyEventId;
+
+        [Header("Career Progression (JUG-05, GUA-01..03)")]
+        [Tooltip("Gestor opcional de carrera y persistencia. Se resuelve automáticamente si es nulo.")]
+        [SerializeField] private CareerManager _careerManager;
+
         private GameplayTuning _gameplayTuning;
+        private CareerState _boundCareer;
         private RouteDefinition _route;
+        private DailyEventDefinition _activeDailyEvent = DailyEventDefinition.None;
         private PassengerSpawnPlan _spawnPlan;
         private PassengerLedger _passengerLedger;
         private ShiftClock _shiftClock;
         private StopEvaluationService _stopEvaluationService;
         private IncidentLog _incidentLog;
         private ReputationEngine _reputationEngine;
+        private StressMeter _stressMeter;
+        private HornCooldown _hornCooldown;
+        private EconomyProfile _economyProfile;
+        private AppliedUpgradeModifiers _activeUpgradeModifiers;
+        private bool _hasInjectedEconomyProfile;
+        private bool _hasEarningsResult;
 
         private StopZoneTrigger _activeStopTrigger;
         private bool _isNearCurb;
@@ -74,6 +142,57 @@ namespace CampusBusDriver.Runtime.Session
 
         /// <summary>Registro de incidentes acumulados durante el turno.</summary>
         public IncidentLog Incidents => _incidentLog;
+
+        /// <summary>Medidor reactivo de estrés de la jornada.</summary>
+        public IStressMeter Stress => _stressMeter;
+
+        /// <summary>Controlador de enfriamiento del claxon.</summary>
+        public IHornCooldown Horn => _hornCooldown;
+
+        /// <summary>Nivel actual de estrés del conductor.</summary>
+        public double CurrentStress => _stressMeter != null ? _stressMeter.Value : 0.0;
+
+        /// <summary>Zona de umbral actual del estrés.</summary>
+        public StressThresholdZone CurrentStressZone => _stressMeter != null ? _stressMeter.Zone : StressThresholdZone.Green;
+
+        /// <summary>Segundos reales acumulados en zona roja de estrés durante el turno.</summary>
+        public double RedZoneStressSeconds => _stressMeter != null ? _stressMeter.RedZoneSeconds : 0.0;
+
+        /// <summary>Nivel de mejora de comodidad configurado.</summary>
+        public int ComfortUpgradeLevel => _comfortUpgradeLevel;
+
+        /// <summary>Nivel de mejora del claxon configurado.</summary>
+        public int HornUpgradeLevel => _hornUpgradeLevel;
+
+        /// <summary>Nivel de mejora de manejo configurado.</summary>
+        public int HandlingUpgradeLevel => _handlingUpgradeLevel;
+
+        /// <summary>Nivel de mejora de velocidad configurado.</summary>
+        public int SpeedUpgradeLevel => _speedUpgradeLevel;
+
+        /// <summary>Nivel de mejora de aceleración configurado.</summary>
+        public int AccelerationUpgradeLevel => _accelerationUpgradeLevel;
+
+        /// <summary>Nivel de mejora de puertas configurado.</summary>
+        public int DoorsUpgradeLevel => _doorsUpgradeLevel;
+
+        /// <summary>Identificador de la pintura actualmente equipada.</summary>
+        public string EquippedPaintId => _equippedPaintId;
+
+        /// <summary>Identificador del accesorio actualmente equipado.</summary>
+        public string EquippedAccessoryId => _equippedAccessoryId;
+
+        /// <summary>Perfil económico unificado del jugador (ECO-01..ECO-12).</summary>
+        public EconomyProfile EconomyProfile => _economyProfile;
+
+        /// <summary>Modificadores efectivos de mejoras aplicados a la jornada actual.</summary>
+        public AppliedUpgradeModifiers ActiveUpgradeModifiers => _activeUpgradeModifiers;
+
+        /// <summary>Último desglose de ingresos calculado al finalizar o abandonar el turno.</summary>
+        public ShiftEarningsResult LastEarningsResult { get; private set; }
+
+        /// <summary>Indica si ya se ha calculado un resultado de ingresos para la sesión.</summary>
+        public bool HasEarningsResult => _hasEarningsResult;
 
         /// <summary>Definición de la línea de autobús.</summary>
         public RouteDefinition Route => _route;
@@ -105,8 +224,25 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Perfil de tuning asignado.</summary>
         public TuningProfile TuningProfile => _tuningProfile;
 
+        /// <summary>Carrera activa enlazada a la sesión actual.</summary>
+        public CareerState BoundCareer => _boundCareer;
+
+        /// <summary>Gestor de carrera y persistencia enlazado.</summary>
+        public CareerManager CareerManager => _careerManager;
+
         /// <summary>Semilla determinista del día.</summary>
         public int DaySeed => _daySeed;
+
+        /// <summary>Evento diario activo de la jornada.</summary>
+        public DailyEventDefinition ActiveDailyEvent => _activeDailyEvent ?? DailyEventDefinition.None;
+
+        /// <summary>Límite efectivo de velocidad en km/h aplicando el ajuste del evento diario.</summary>
+        public double EffectiveSpeedingLimitKmh => _gameplayTuning != null
+            ? Math.Max(10.0, _gameplayTuning.Shift.SpeedingLimitKmh + ActiveDailyEvent.SpeedLimitOffsetKmh)
+            : 50.0;
+
+        /// <summary>Multiplicador de actividad peatonal del evento diario activo.</summary>
+        public double PedestrianActivityMultiplier => ActiveDailyEvent.PedestrianActivityMultiplier;
 
         /// <summary>Controlador de autobús enlazado.</summary>
         public BusController BusController => _busController;
@@ -116,6 +252,15 @@ namespace CampusBusDriver.Runtime.Session
 
         /// <summary>Componente de dinámica de ocupación enlazado.</summary>
         public BusOccupancyDynamics OccupancyDynamics => _occupancyDynamics;
+
+        /// <summary>Lector de entrada enlazado.</summary>
+        public BusInputReader InputReader => _inputReader;
+
+        /// <summary>Monitor de colisiones enlazado.</summary>
+        public BusCollisionMonitor CollisionMonitor => _collisionMonitor;
+
+        /// <summary>Visualizador de cosméticos enlazado.</summary>
+        public BusCosmeticsVisualizer CosmeticsVisualizer => _cosmeticsVisualizer;
 
         /// <summary>Evento emitido al comenzar formalmente la jornada.</summary>
         public event Action<ShiftClockSnapshot> OnShiftStarted;
@@ -134,6 +279,21 @@ namespace CampusBusDriver.Runtime.Session
 
         /// <summary>Evento emitido al cerrar la visita de una parada con sus veredictos.</summary>
         public event Action<StopVisitResult> OnStopVisitCompleted;
+
+        /// <summary>Evento emitido cuando cambia el estado de estrés del conductor.</summary>
+        public event Action<StressSnapshot> OnStressChanged;
+
+        /// <summary>Evento emitido cuando cambia el estado de enfriamiento del claxon.</summary>
+        public event Action<HornSnapshot> OnHornStateChanged;
+
+        /// <summary>Evento emitido cuando el claxon se activa con éxito durante el turno.</summary>
+        public event Action OnHornTriggered;
+
+        /// <summary>Evento emitido al resolverse el evento diario activo de la jornada.</summary>
+        public event Action<DailyEventDefinition> OnDailyEventSelected;
+
+        /// <summary>Evento emitido al calcularse los ingresos económicos al terminar o abandonar el turno.</summary>
+        public event Action<ShiftEarningsResult> OnShiftEarningsCalculated;
 
         private void Awake()
         {
@@ -155,16 +315,7 @@ namespace CampusBusDriver.Runtime.Session
 
         private void OnDestroy()
         {
-            if (_shiftClock != null)
-            {
-                _shiftClock.Updated -= HandleClockUpdated;
-                _shiftClock.ShiftEnded -= HandleClockFinished;
-            }
-
-            if (_doorController != null)
-            {
-                _doorController.OnDoorsStateChanged -= HandleDoorStateChanged;
-            }
+            UnsubscribeSubsystemEvents();
 
             for (int i = 0; i < _registeredTriggers.Count; i++)
             {
@@ -181,35 +332,129 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>
         /// Inicializa todos los subsistemas puros de Core y resuelve las referencias de escena.
         /// </summary>
-        public void Initialize(TuningProfile profile = null, int? seed = null, double? initialReputation = null)
+        public void Initialize(
+            TuningProfile profile = null,
+            int? seed = null,
+            double? initialReputation = null,
+            int? comfortUpgradeLevel = null,
+            int? hornUpgradeLevel = null,
+            string dailyEventId = null,
+            EconomyProfile economyProfile = null,
+            CareerState careerState = null)
         {
+            UnsubscribeSubsystemEvents();
+
             if (profile != null)
             {
                 _tuningProfile = profile;
             }
 
+            if (_careerManager == null)
+            {
+                _careerManager = FindAnyObjectByType<CareerManager>();
+            }
+
+            _boundCareer = careerState ?? (_careerManager != null ? _careerManager.ActiveCareer : null);
+
             if (seed.HasValue)
             {
                 _daySeed = seed.Value;
+            }
+            else if (_boundCareer != null)
+            {
+                _daySeed = _boundCareer.GetCurrentDaySeed();
             }
 
             if (initialReputation.HasValue)
             {
                 _initialReputation = initialReputation.Value;
             }
+            else if (_boundCareer != null)
+            {
+                _initialReputation = _boundCareer.CurrentReputation;
+            }
 
             _gameplayTuning = TuningProfile.ResolveTuning(_tuningProfile);
+
+            EconomyProfile effectiveEconomyProfile = economyProfile ?? _boundCareer?.Economy;
+            if (effectiveEconomyProfile != null)
+            {
+                _economyProfile = effectiveEconomyProfile;
+                _hasInjectedEconomyProfile = true;
+            }
+
+            if (_economyProfile != null && _hasInjectedEconomyProfile)
+            {
+                if (comfortUpgradeLevel.HasValue)
+                {
+                    _economyProfile.Upgrades.SetLevel(UpgradeCategory.Comfort, comfortUpgradeLevel.Value);
+                }
+
+                if (hornUpgradeLevel.HasValue)
+                {
+                    _economyProfile.Upgrades.SetLevel(UpgradeCategory.Horn, hornUpgradeLevel.Value);
+                }
+
+                SyncStateFromEconomyProfile();
+            }
+            else
+            {
+                if (comfortUpgradeLevel.HasValue)
+                {
+                    _comfortUpgradeLevel = comfortUpgradeLevel.Value;
+                }
+
+                if (hornUpgradeLevel.HasValue)
+                {
+                    _hornUpgradeLevel = hornUpgradeLevel.Value;
+                }
+
+                _handlingUpgradeLevel = Mathf.Clamp(_handlingUpgradeLevel, 0, _gameplayTuning.Economy.MaxUpgradeLevel);
+                _speedUpgradeLevel = Mathf.Clamp(_speedUpgradeLevel, 0, _gameplayTuning.Economy.MaxUpgradeLevel);
+                _accelerationUpgradeLevel = Mathf.Clamp(_accelerationUpgradeLevel, 0, _gameplayTuning.Economy.MaxUpgradeLevel);
+                _doorsUpgradeLevel = Mathf.Clamp(_doorsUpgradeLevel, 0, _gameplayTuning.Economy.MaxUpgradeLevel);
+                _comfortUpgradeLevel = Mathf.Clamp(_comfortUpgradeLevel, 0, _gameplayTuning.Stress.MaxComfortLevel);
+                _hornUpgradeLevel = Mathf.Clamp(_hornUpgradeLevel, 0, _gameplayTuning.Horn.MaxHornUpgradeLevel);
+
+                _economyProfile = BuildDefaultEconomyProfile();
+                SyncStateFromEconomyProfile();
+            }
+
+            _activeUpgradeModifiers = _economyProfile.GetAppliedModifiers();
+            LastEarningsResult = default;
+            _hasEarningsResult = false;
+
+            if (dailyEventId != null)
+            {
+                _overrideDailyEventId = dailyEventId;
+            }
+
+            DailyEventCatalog catalog = DailyEventCatalog.CreateDefault();
+            string requestedEventId = dailyEventId ?? _overrideDailyEventId;
+            if (!string.IsNullOrWhiteSpace(requestedEventId) &&
+                catalog.TryGetById(requestedEventId, out DailyEventDefinition overriddenEvent))
+            {
+                _activeDailyEvent = overriddenEvent;
+            }
+            else
+            {
+                _activeDailyEvent = catalog.SelectForDay(_daySeed);
+            }
+
             _route = RouteDefinition.CreateLineaCampus();
-            _spawnPlan = PassengerSpawnPlanner.Create(_route, _gameplayTuning.Passengers, _daySeed);
+            _spawnPlan = PassengerSpawnPlanner.Create(
+                _route,
+                _gameplayTuning.Passengers,
+                _daySeed,
+                ActiveDailyEvent.PassengerDemandMultiplier);
             _passengerLedger = new PassengerLedger(_spawnPlan, _gameplayTuning.Passengers);
             _shiftClock = new ShiftClock(_gameplayTuning.Shift);
             _stopEvaluationService = new StopEvaluationService(_gameplayTuning.Stops);
             _incidentLog = new IncidentLog();
             _reputationEngine = new ReputationEngine(_gameplayTuning);
+            _stressMeter = new StressMeter(_gameplayTuning.Stress, _activeUpgradeModifiers.ComfortLevel);
+            _hornCooldown = new HornCooldown(_gameplayTuning.Horn, _activeUpgradeModifiers.HornLevel);
             CurrentReputation = _initialReputation;
-
-            _shiftClock.Updated += HandleClockUpdated;
-            _shiftClock.ShiftEnded += HandleClockFinished;
 
             if (_busController == null)
             {
@@ -226,12 +471,57 @@ namespace CampusBusDriver.Runtime.Session
                 _occupancyDynamics = FindAnyObjectByType<BusOccupancyDynamics>();
             }
 
-            if (_doorController != null)
+            if (_inputReader == null)
             {
-                _doorController.OnDoorsStateChanged += HandleDoorStateChanged;
+                if (_busController != null)
+                {
+                    _inputReader = _busController.InputReader != null
+                        ? _busController.InputReader
+                        : _busController.GetComponent<BusInputReader>();
+                }
+
+                if (_inputReader == null)
+                {
+                    _inputReader = FindAnyObjectByType<BusInputReader>();
+                }
             }
 
+            if (_collisionMonitor == null)
+            {
+                if (_busController != null)
+                {
+                    _collisionMonitor = _busController.GetComponent<BusCollisionMonitor>();
+                }
+
+                if (_collisionMonitor == null)
+                {
+                    _collisionMonitor = FindAnyObjectByType<BusCollisionMonitor>();
+                }
+            }
+
+            if (_cosmeticsVisualizer == null)
+            {
+                if (_busController != null)
+                {
+                    _cosmeticsVisualizer = _busController.GetComponent<BusCosmeticsVisualizer>();
+                }
+
+                if (_cosmeticsVisualizer == null)
+                {
+                    _cosmeticsVisualizer = FindAnyObjectByType<BusCosmeticsVisualizer>();
+                }
+            }
+
+            ApplyUpgradesAndCosmeticsToScene();
+            if (_careerManager != null)
+            {
+                _careerManager.ApplySettingsToScene(_inputReader, FindAnyObjectByType<CameraFollow>());
+            }
+
+            SubscribeSubsystemEvents();
+
             _isInitialized = true;
+            OnDailyEventSelected?.Invoke(ActiveDailyEvent);
         }
 
         /// <summary>
@@ -252,7 +542,8 @@ namespace CampusBusDriver.Runtime.Session
         }
 
         /// <summary>
-        /// Aplica la penalización por abandonar el turno voluntariamente (REP-10).
+        /// Aplica la penalización por abandonar el turno voluntariamente (REP-10)
+        /// y liquida los ingresos a 0 € (ECO-03).
         /// </summary>
         public void AbandonShift()
         {
@@ -260,6 +551,85 @@ namespace CampusBusDriver.Runtime.Session
             {
                 CurrentReputation = _reputationEngine.ApplyAbandonPenalty(CurrentReputation);
             }
+
+            if (_economyProfile != null && _shiftClock != null && _passengerLedger != null)
+            {
+                ShiftEarningsInputs earningsInputs = ShiftEarningsInputs.FromScheduleAndSummary(
+                    _shiftClock.Schedule,
+                    CurrentReputation,
+                    _passengerLedger.GetSummary(),
+                    isAbandoned: true);
+                LastEarningsResult = _economyProfile.ApplyShiftEarnings(earningsInputs);
+                _hasEarningsResult = true;
+                OnShiftEarningsCalculated?.Invoke(LastEarningsResult);
+            }
+
+            if (_boundCareer != null)
+            {
+                int transported = _passengerLedger != null ? _passengerLedger.TotalTransported : 0;
+                int objective = _passengerLedger != null ? _passengerLedger.Objective : 0;
+                int incidentsCount = _incidentLog != null ? _incidentLog.Tally.TotalIncidents : 0;
+
+                _boundCareer.RecordAbandonedShift(
+                    CurrentReputation,
+                    ActiveDailyEvent,
+                    transported,
+                    objective,
+                    incidentsCount);
+
+                if (_careerManager != null && ReferenceEquals(_careerManager.ActiveCareer, _boundCareer))
+                {
+                    _careerManager.SaveActiveCareer();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Intenta accionar el claxon durante el turno activo, aplicando su cooldown y subida de estrés.
+        /// </summary>
+        public bool TryTriggerHorn()
+        {
+            if (!IsShiftActive || _hornCooldown == null)
+            {
+                return false;
+            }
+
+            if (!_hornCooldown.TryHonk())
+            {
+                return false;
+            }
+
+            _stressMeter?.ApplyHorn();
+            OnHornTriggered?.Invoke();
+            return true;
+        }
+
+        /// <summary>
+        /// Registra una colisión vehicular en el historial de incidentes y aplica el estrés correspondiente.
+        /// </summary>
+        public void RecordCollision(string details = "Colisión vehicular")
+        {
+            if (!IsShiftActive)
+            {
+                return;
+            }
+
+            _incidentLog?.Record(IncidentKind.Collision, CurrentStopIndex, details);
+            _stressMeter?.ApplyCollision();
+        }
+
+        /// <summary>
+        /// Registra un atropello de peatón en el historial de incidentes y aplica el estrés correspondiente.
+        /// </summary>
+        public void RecordPedestrianRunOver(string details = "Atropello de peatón")
+        {
+            if (!IsShiftActive)
+            {
+                return;
+            }
+
+            _incidentLog?.Record(IncidentKind.PedestrianRunOver, CurrentStopIndex, details);
+            _stressMeter?.ApplyPedestrianRunOver();
         }
 
         /// <summary>
@@ -267,7 +637,7 @@ namespace CampusBusDriver.Runtime.Session
         /// </summary>
         public void RegisterAllStopTriggers()
         {
-            StopZoneTrigger[] triggers = FindObjectsByType<StopZoneTrigger>(FindObjectsSortMode.None);
+            StopZoneTrigger[] triggers = FindObjectsByType<StopZoneTrigger>();
             for (int i = 0; i < triggers.Length; i++)
             {
                 RegisterStopTrigger(triggers[i]);
@@ -390,13 +760,17 @@ namespace CampusBusDriver.Runtime.Session
             }
 
             int stopIndex = _activeStopTrigger.StopIndex;
+            float doorFlowMultiplier = _isInitialized && _activeUpgradeModifiers.DoorFlowDurationMultiplier > 0.0
+                ? (float)_activeUpgradeModifiers.DoorFlowDurationMultiplier
+                : 1f;
+
             float alightingInterval = (float)(_gameplayTuning != null && _gameplayTuning.Passengers.AlightingSecondsPerPassenger > 0.0
                 ? _gameplayTuning.Passengers.AlightingSecondsPerPassenger
-                : 0.8f);
+                : 0.8f) * doorFlowMultiplier;
 
             float boardingInterval = (float)(_gameplayTuning != null && _gameplayTuning.Passengers.BoardingSecondsPerPassenger > 0.0
                 ? _gameplayTuning.Passengers.BoardingSecondsPerPassenger
-                : 1.0f);
+                : 1.0f) * doorFlowMultiplier;
 
             // 1. Cola de bajada de pasajeros (puerta trasera)
             if (_passengerLedger.OnBoardForStop(stopIndex) > 0)
@@ -455,6 +829,7 @@ namespace CampusBusDriver.Runtime.Session
             }
 
             _shiftClock.Advance(Time.deltaTime);
+            _hornCooldown?.Advance(Time.deltaTime);
 
             if (_activeStopTrigger != null && _stopEvaluationService != null && _stopEvaluationService.IsTracking)
             {
@@ -468,11 +843,13 @@ namespace CampusBusDriver.Runtime.Session
 
             UpdatePassengerExchange(Time.deltaTime);
 
+            bool isSpeeding = false;
             if (_busController != null && _gameplayTuning != null)
             {
                 double speedKmh = _busController.CurrentSpeedKmh;
-                if (speedKmh > _gameplayTuning.Shift.SpeedingLimitKmh)
+                if (speedKmh > EffectiveSpeedingLimitKmh)
                 {
+                    isSpeeding = true;
                     _speedingTimer += Time.deltaTime;
                     if (_speedingTimer >= _gameplayTuning.Shift.SpeedingEpisodeSeconds)
                     {
@@ -485,6 +862,8 @@ namespace CampusBusDriver.Runtime.Session
                     _speedingTimer = 0f;
                 }
             }
+
+            _stressMeter?.Advance(Time.deltaTime, isSpeeding);
         }
 
         private void HandleDoorStateChanged(bool areDoorsOpen)
@@ -564,6 +943,10 @@ namespace CampusBusDriver.Runtime.Session
 
                 StopVisitResult visitResult = _stopEvaluationService.ExitStop();
                 _incidentLog.RecordStopVisit(visitResult);
+                if (visitResult.IsGood)
+                {
+                    _stressMeter?.ApplyGoodStop();
+                }
                 OnStopVisitCompleted?.Invoke(visitResult);
             }
 
@@ -584,11 +967,100 @@ namespace CampusBusDriver.Runtime.Session
             var inputs = new ReputationInputs(
                 _passengerLedger.TotalTransported,
                 _passengerLedger.Objective,
-                _incidentLog.Tally);
+                _incidentLog.Tally,
+                RedZoneStressSeconds,
+                ActiveDailyEvent.ReputationDelta);
 
             FinalEvaluation = _reputationEngine.Evaluate(CurrentReputation, inputs);
             CurrentReputation = FinalEvaluation.NewReputation;
+
+            if (_economyProfile != null && _shiftClock != null && _passengerLedger != null)
+            {
+                ShiftEarningsInputs earningsInputs = ShiftEarningsInputs.FromScheduleAndSummary(
+                    _shiftClock.Schedule,
+                    CurrentReputation,
+                    _passengerLedger.GetSummary(),
+                    isAbandoned: false);
+                LastEarningsResult = _economyProfile.ApplyShiftEarnings(earningsInputs);
+                _hasEarningsResult = true;
+                OnShiftEarningsCalculated?.Invoke(LastEarningsResult);
+            }
+
+            if (_boundCareer != null)
+            {
+                _boundCareer.RecordCompletedShift(
+                    FinalEvaluation,
+                    LastEarningsResult,
+                    ActiveDailyEvent,
+                    _passengerLedger.TotalTransported,
+                    _passengerLedger.Objective,
+                    _incidentLog.Tally.TotalIncidents,
+                    applyEarningsToWallet: !ReferenceEquals(_boundCareer.Economy, _economyProfile));
+
+                if (_careerManager != null && ReferenceEquals(_careerManager.ActiveCareer, _boundCareer))
+                {
+                    _careerManager.SaveActiveCareer();
+                }
+            }
+
             OnShiftFinished?.Invoke(FinalEvaluation);
+        }
+
+        /// <summary>
+        /// Permite enlazar manualmente el perfil económico (ECO-01..ECO-12) y sincronizar mejoras y cosméticos.
+        /// </summary>
+        public void SetEconomyProfile(EconomyProfile economyProfile)
+        {
+            if (_economyProfile != null)
+            {
+                _economyProfile.ProfileChanged -= HandleEconomyProfileChanged;
+            }
+
+            _economyProfile = economyProfile;
+            _hasInjectedEconomyProfile = economyProfile != null;
+
+            if (_economyProfile == null)
+            {
+                return;
+            }
+
+            SyncStateFromEconomyProfile();
+            _activeUpgradeModifiers = _economyProfile.GetAppliedModifiers();
+
+            if (_isInitialized)
+            {
+                if (!IsShiftActive && !IsShiftFinished && _gameplayTuning != null)
+                {
+                    if (_stressMeter != null)
+                    {
+                        _stressMeter.StressChanged -= HandleStressChanged;
+                    }
+                    if (_hornCooldown != null)
+                    {
+                        _hornCooldown.StateChanged -= HandleHornStateChanged;
+                    }
+
+                    _stressMeter = new StressMeter(_gameplayTuning.Stress, _activeUpgradeModifiers.ComfortLevel);
+                    _hornCooldown = new HornCooldown(_gameplayTuning.Horn, _activeUpgradeModifiers.HornLevel);
+                    _stressMeter.StressChanged += HandleStressChanged;
+                    _hornCooldown.StateChanged += HandleHornStateChanged;
+                }
+
+                ApplyUpgradesAndCosmeticsToScene();
+                _economyProfile.ProfileChanged += HandleEconomyProfileChanged;
+            }
+        }
+
+        /// <summary>
+        /// Permite enlazar el visualizador de cosméticos del autobús manualmente.
+        /// </summary>
+        public void SetCosmeticsVisualizer(BusCosmeticsVisualizer visualizer)
+        {
+            _cosmeticsVisualizer = visualizer;
+            if (_isInitialized && _cosmeticsVisualizer != null && _economyProfile != null)
+            {
+                _cosmeticsVisualizer.ApplyLoadout(_economyProfile.Cosmetics);
+            }
         }
 
         /// <summary>
@@ -597,6 +1069,10 @@ namespace CampusBusDriver.Runtime.Session
         public void SetBusController(BusController controller)
         {
             _busController = controller;
+            if (_isInitialized)
+            {
+                ApplyUpgradesAndCosmeticsToScene();
+            }
         }
 
         /// <summary>
@@ -623,6 +1099,234 @@ namespace CampusBusDriver.Runtime.Session
         public void SetOccupancyDynamics(BusOccupancyDynamics dynamics)
         {
             _occupancyDynamics = dynamics;
+            if (_isInitialized && _occupancyDynamics != null)
+            {
+                _occupancyDynamics.SetUpgradeModifiers(_activeUpgradeModifiers);
+            }
+        }
+
+        /// <summary>
+        /// Permite enlazar el BusInputReader manualmente gestionando sus suscripciones.
+        /// </summary>
+        public void SetInputReader(BusInputReader inputReader)
+        {
+            if (_inputReader != null)
+            {
+                _inputReader.OnHornTriggered -= HandleInputHornTriggered;
+            }
+
+            _inputReader = inputReader;
+
+            if (_inputReader != null)
+            {
+                _inputReader.OnHornTriggered += HandleInputHornTriggered;
+            }
+        }
+
+        /// <summary>
+        /// Permite enlazar el BusCollisionMonitor manualmente gestionando sus suscripciones.
+        /// </summary>
+        public void SetCollisionMonitor(BusCollisionMonitor collisionMonitor)
+        {
+            if (_collisionMonitor != null)
+            {
+                _collisionMonitor.OnObstacleCollision -= HandleObstacleCollision;
+            }
+
+            _collisionMonitor = collisionMonitor;
+
+            if (_collisionMonitor != null)
+            {
+                _collisionMonitor.OnObstacleCollision += HandleObstacleCollision;
+            }
+        }
+
+        private void SubscribeSubsystemEvents()
+        {
+            if (_shiftClock != null)
+            {
+                _shiftClock.Updated += HandleClockUpdated;
+                _shiftClock.ShiftEnded += HandleClockFinished;
+            }
+
+            if (_stressMeter != null)
+            {
+                _stressMeter.StressChanged += HandleStressChanged;
+            }
+
+            if (_hornCooldown != null)
+            {
+                _hornCooldown.StateChanged += HandleHornStateChanged;
+            }
+
+            if (_doorController != null)
+            {
+                _doorController.OnDoorsStateChanged += HandleDoorStateChanged;
+            }
+
+            if (_inputReader != null)
+            {
+                _inputReader.OnHornTriggered += HandleInputHornTriggered;
+            }
+
+            if (_collisionMonitor != null)
+            {
+                _collisionMonitor.OnObstacleCollision += HandleObstacleCollision;
+            }
+
+            if (_economyProfile != null)
+            {
+                _economyProfile.ProfileChanged += HandleEconomyProfileChanged;
+            }
+        }
+
+        private void UnsubscribeSubsystemEvents()
+        {
+            if (_shiftClock != null)
+            {
+                _shiftClock.Updated -= HandleClockUpdated;
+                _shiftClock.ShiftEnded -= HandleClockFinished;
+            }
+
+            if (_stressMeter != null)
+            {
+                _stressMeter.StressChanged -= HandleStressChanged;
+            }
+
+            if (_hornCooldown != null)
+            {
+                _hornCooldown.StateChanged -= HandleHornStateChanged;
+            }
+
+            if (_doorController != null)
+            {
+                _doorController.OnDoorsStateChanged -= HandleDoorStateChanged;
+            }
+
+            if (_inputReader != null)
+            {
+                _inputReader.OnHornTriggered -= HandleInputHornTriggered;
+            }
+
+            if (_collisionMonitor != null)
+            {
+                _collisionMonitor.OnObstacleCollision -= HandleObstacleCollision;
+            }
+
+            if (_economyProfile != null)
+            {
+                _economyProfile.ProfileChanged -= HandleEconomyProfileChanged;
+            }
+        }
+
+        private EconomyProfile BuildDefaultEconomyProfile()
+        {
+            var profile = new EconomyProfile(_gameplayTuning);
+            if (_initialWalletBalance > 0.0)
+            {
+                profile.Wallet.RestoreState(_initialWalletBalance);
+            }
+
+            profile.Upgrades.RestoreLevels(new Dictionary<UpgradeCategory, int>
+            {
+                { UpgradeCategory.Handling, _handlingUpgradeLevel },
+                { UpgradeCategory.Speed, _speedUpgradeLevel },
+                { UpgradeCategory.Acceleration, _accelerationUpgradeLevel },
+                { UpgradeCategory.Doors, _doorsUpgradeLevel },
+                { UpgradeCategory.Comfort, _comfortUpgradeLevel },
+                { UpgradeCategory.Horn, _hornUpgradeLevel }
+            });
+
+            var ownedCosmetics = new List<string>();
+            var equippedCosmetics = new Dictionary<CosmeticCategory, string>();
+
+            if (!string.IsNullOrWhiteSpace(_equippedPaintId) &&
+                profile.Cosmetics.Catalog.TryGetById(_equippedPaintId, out CosmeticItemDefinition paintDef) &&
+                paintDef.Category == CosmeticCategory.BusPaint)
+            {
+                ownedCosmetics.Add(paintDef.Id);
+                equippedCosmetics[CosmeticCategory.BusPaint] = paintDef.Id;
+            }
+
+            if (!string.IsNullOrWhiteSpace(_equippedAccessoryId) &&
+                profile.Cosmetics.Catalog.TryGetById(_equippedAccessoryId, out CosmeticItemDefinition accDef) &&
+                accDef.Category == CosmeticCategory.BusAccessory)
+            {
+                ownedCosmetics.Add(accDef.Id);
+                equippedCosmetics[CosmeticCategory.BusAccessory] = accDef.Id;
+            }
+
+            if (ownedCosmetics.Count > 0)
+            {
+                profile.Cosmetics.RestoreState(ownedCosmetics, equippedCosmetics);
+            }
+
+            return profile;
+        }
+
+        private void SyncStateFromEconomyProfile()
+        {
+            if (_economyProfile == null)
+            {
+                return;
+            }
+
+            _handlingUpgradeLevel = _economyProfile.Upgrades.GetLevel(UpgradeCategory.Handling);
+            _speedUpgradeLevel = _economyProfile.Upgrades.GetLevel(UpgradeCategory.Speed);
+            _accelerationUpgradeLevel = _economyProfile.Upgrades.GetLevel(UpgradeCategory.Acceleration);
+            _doorsUpgradeLevel = _economyProfile.Upgrades.GetLevel(UpgradeCategory.Doors);
+            _comfortUpgradeLevel = _economyProfile.Upgrades.GetLevel(UpgradeCategory.Comfort);
+            _hornUpgradeLevel = _economyProfile.Upgrades.GetLevel(UpgradeCategory.Horn);
+            _equippedPaintId = _economyProfile.Cosmetics.GetEquippedId(CosmeticCategory.BusPaint);
+            _equippedAccessoryId = _economyProfile.Cosmetics.GetEquippedId(CosmeticCategory.BusAccessory);
+        }
+
+        private void ApplyUpgradesAndCosmeticsToScene()
+        {
+            if (_occupancyDynamics != null)
+            {
+                _occupancyDynamics.SetUpgradeModifiers(_activeUpgradeModifiers);
+            }
+            else if (_busController != null)
+            {
+                _busController.ApplyUpgradeModifiers(
+                    (float)_activeUpgradeModifiers.GetSteeringResponsivenessMultiplier(0.0),
+                    (float)_activeUpgradeModifiers.GetTopSpeedMultiplier(0.0),
+                    (float)_activeUpgradeModifiers.AccelerationMultiplier);
+            }
+
+            if (_cosmeticsVisualizer != null && _economyProfile != null)
+            {
+                _cosmeticsVisualizer.ApplyLoadout(_economyProfile.Cosmetics);
+            }
+        }
+
+        private void HandleEconomyProfileChanged(EconomyProfileSnapshot _)
+        {
+            if (_economyProfile == null)
+            {
+                return;
+            }
+
+            SyncStateFromEconomyProfile();
+            _activeUpgradeModifiers = _economyProfile.GetAppliedModifiers();
+            ApplyUpgradesAndCosmeticsToScene();
+        }
+
+        private void HandleStressChanged(StressSnapshot snapshot) => OnStressChanged?.Invoke(snapshot);
+
+        private void HandleHornStateChanged(HornSnapshot snapshot) => OnHornStateChanged?.Invoke(snapshot);
+
+        private void HandleInputHornTriggered() => TryTriggerHorn();
+
+        private void HandleObstacleCollision(string details) => RecordCollision(details);
+
+        /// <summary>
+        /// Permite enlazar el CareerManager manualmente.
+        /// </summary>
+        public void SetCareerManager(CareerManager careerManager)
+        {
+            _careerManager = careerManager;
         }
 
         /// <summary>
@@ -631,6 +1335,14 @@ namespace CampusBusDriver.Runtime.Session
         public void SetTuningProfile(TuningProfile profile)
         {
             _tuningProfile = profile;
+        }
+
+        /// <summary>
+        /// Permite configurar manualmente el identificador de evento diario forzado.
+        /// </summary>
+        public void SetDailyEventOverride(string dailyEventId)
+        {
+            _overrideDailyEventId = dailyEventId;
         }
 
         /// <summary>
