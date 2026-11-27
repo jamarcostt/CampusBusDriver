@@ -21,6 +21,12 @@ namespace CampusBusDriver.Runtime.Input
         [Tooltip("Tecla asignada para el freno de mano.")]
         [SerializeField] private Key _handbrakeKey = Key.Space;
 
+        [Tooltip("Tecla asignada para activar el claxon.")]
+        [SerializeField] private Key _hornKey = Key.H;
+
+        [Tooltip("Si está activo, invierte el sentido horizontal de la dirección leída del hardware.")]
+        [SerializeField] private bool _invertSteering;
+
         /// <summary>Aceleración en rango [0, 1].</summary>
         public float ThrottleInput { get; private set; }
 
@@ -54,8 +60,25 @@ namespace CampusBusDriver.Runtime.Input
             set => _handbrakeKey = value;
         }
 
+        /// <summary>Tecla asignada para activar el claxon.</summary>
+        public Key HornKey
+        {
+            get => _hornKey;
+            set => _hornKey = value;
+        }
+
+        /// <summary>Indica si se invierte el sentido de la dirección leída del hardware.</summary>
+        public bool InvertSteering
+        {
+            get => _invertSteering;
+            set => _invertSteering = value;
+        }
+
         /// <summary>Evento emitido al accionar el comando de apertura/cierre de puertas.</summary>
         public event Action OnToggleDoorsTriggered;
+
+        /// <summary>Evento emitido al accionar el claxon.</summary>
+        public event Action OnHornTriggered;
 
         private void Update()
         {
@@ -74,6 +97,7 @@ namespace CampusBusDriver.Runtime.Input
             float steer = 0f;
             bool handbrake = false;
             bool toggleDoors = false;
+            bool hornPressed = false;
 
             Keyboard keyboard = Keyboard.current;
             if (keyboard != null)
@@ -112,6 +136,12 @@ namespace CampusBusDriver.Runtime.Input
                 if (keyboard.eKey.wasPressedThisFrame || (_doorKey != Key.None && keyboard[_doorKey].wasPressedThisFrame))
                 {
                     toggleDoors = true;
+                }
+
+                // Claxon (H por defecto o tecla configurada)
+                if (keyboard.hKey.wasPressedThisFrame || (_hornKey != Key.None && keyboard[_hornKey].wasPressedThisFrame))
+                {
+                    hornPressed = true;
                 }
             }
 
@@ -154,6 +184,17 @@ namespace CampusBusDriver.Runtime.Input
                 {
                     toggleDoors = true;
                 }
+
+                // Claxon (Botón Este)
+                if (gamepad.buttonEast.wasPressedThisFrame)
+                {
+                    hornPressed = true;
+                }
+            }
+
+            if (_invertSteering)
+            {
+                steer = -steer;
             }
 
             ThrottleInput = Mathf.Clamp01(throttle);
@@ -164,6 +205,11 @@ namespace CampusBusDriver.Runtime.Input
             if (toggleDoors)
             {
                 TriggerToggleDoors();
+            }
+
+            if (hornPressed)
+            {
+                TriggerHorn();
             }
         }
 
@@ -184,6 +230,14 @@ namespace CampusBusDriver.Runtime.Input
         public void TriggerToggleDoors()
         {
             OnToggleDoorsTriggered?.Invoke();
+        }
+
+        /// <summary>
+        /// Dispara manualmente el evento del claxon.
+        /// </summary>
+        public void TriggerHorn()
+        {
+            OnHornTriggered?.Invoke();
         }
     }
 }

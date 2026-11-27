@@ -1,0 +1,165 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 01b3b5426d5c749459690cfefe7890e3, type: 3}
+  m_Name: CampusUiTheme
+  m_EditorClassIdentifier: Runtime::CampusBusDriver.Runtime.UI.CampusUiThemeAsset
+  surfaceBase: {r: 0.10980392, g: 0.101960786, b: 0.09411765, a: 1}
+  surfaceElevated: {r: 0.15294118, g: 0.14117648, b: 0.1254902, a: 1}
+  borderGranite: {r: 0.27450982, g: 0.2509804, b: 0.21960784, a: 1}
+  paperSurface: {r: 0.92941177, g: 0.9019608, b: 0.8392157, a: 1}
+  paperBorder: {r: 0.78039217, g: 0.73333335, b: 0.63529414, a: 1}
+  inkDark: {r: 0.1254902, g: 0.11372549, b: 0.09803922, a: 1}
+  inkMuted: {r: 0.37254903, g: 0.34117648, b: 0.29803923, a: 1}
+  busGreen: {r: 0.13725491, g: 0.41960785, b: 0.2627451, a: 1}
+  busGreenSoft: {r: 0.30588236, g: 0.6039216, b: 0.43137255, a: 1}
+  signalAmber: {r: 0.9607843, g: 0.6509804, b: 0.13725491, a: 1}
+  ledHousingDark: {r: 0.07058824, g: 0.06666667, b: 0.05882353, a: 1}
+  ochreAccent: {r: 0.78431374, g: 0.5411765, b: 0.21176471, a: 1}
+  alertRed: {r: 0.7882353, g: 0.23137255, b: 0.23137255, a: 1}
+  textOnDark: {r: 0.95686275, g: 0.9372549, b: 0.9019608, a: 1}
+  textMutedOnDark: {r: 0.70980394, g: 0.67058825, b: 0.627451, a: 1}
+  offDutyGrey: {r: 0.43137255, g: 0.40392157, b: 0.37254903, a: 1}
+  buttonNeutral: {r: 0.20392157, g: 0.18431373, b: 0.16470589, a: 1}
+  buttonSecondary: {r: 0.54901963, g: 0.36862746, b: 0.12156863, a: 1}
+  buttonDisabledBackground: {r: 0.16470589, g: 0.14901961, b: 0.13333334, a: 0.72156864}
+  buttonDisabledForeground: {r: 0.4862745, g: 0.45490196, b: 0.41960785, a: 1}
+  progressTrackBackground: {r: 0.08627451, g: 0.078431375, b: 0.07058824, a: 1}
+  modalOverlay: {r: 0.06, g: 0.055, b: 0.05, a: 0.78}
+  modalHeaderOverlay: {r: 0, g: 0, b: 0, a: 0.22}
+  calendarCurrentBackground: {r: 0.12941177, g: 0.23921569, b: 0.18039216, a: 1}
+  calendarCurrentAccent: {r: 0.9607843, g: 0.6509804, b: 0.13725491, a: 1}
+  calendarCompletedBackground: {r: 0.11764706, g: 0.18039216, b: 0.14509805, a: 1}
+  calendarCompletedText: {r: 0.30588236, g: 0.6039216, b: 0.43137255, a: 1}
+  calendarFutureNormalBackground: {r: 0.15294118, g: 0.14117648, b: 0.1254902, a: 1}
+  calendarFutureNormalText: {r: 0.95686275, g: 0.9372549, b: 0.9019608, a: 1}
+  calendarFutureAdverseBackground: {r: 0.21960784, g: 0.12941177, b: 0.12941177, a: 1}
+  calendarFutureAdverseText: {r: 0.7882353, g: 0.23137255, b: 0.23137255, a: 1}
+  calendarWeekendBackground: {r: 0.1254902, g: 0.11372549, b: 0.101960786, a: 1}
+  calendarWeekendText: {r: 0.43137255, g: 0.40392157, b: 0.37254903, a: 1}
+  calendarLockedBackground: {r: 0.10980392, g: 0.101960786, b: 0.09411765, a: 1}
+  calendarLockedText: {r: 0.43137255, g: 0.40392157, b: 0.37254903, a: 1}
+  headingBoldFont: {fileID: 11400000, guid: 74911a0b275d39a42be27ad3c07de0f4, type: 2}
+  headingSemiBoldFont: {fileID: 11400000, guid: 9affeb9ed9582fa4a937a7bdaa8af46d, type: 2}
+  bodyRegularFont: {fileID: 11400000, guid: 8df4763eddb705144ac61f59ef1c15b5, type: 2}
+  bodyMediumFont: {fileID: 11400000, guid: ef9af46adda662a429052811be644d5e, type: 2}
+  ledMatrixFont: {fileID: 11400000, guid: 22bbb876a63eb1a4282d8be4641723f4, type: 2}
+  minTextSize: 18
+  titleSize: 34
+  sectionHeaderSize: 24
+  labelSize: 20
+  bodySize: 18
+  dataSize: 22
+  ledSize: 24
+  panelPadding: 20
+  cardPadding: 16
+  sectionSpacing: 14
+  elementSpacing: 10
+  borderThickness: 2
+  panelCornerRadius: 4
+  buttonCornerRadius: 2
+  hardShadowColor: {r: 0.03, g: 0.025, b: 0.02, a: 0.8}
+  hardShadowOffset: {x: 4, y: -4}
+  panelSkin: {fileID: 21300000, guid: a9dddd4958a3f634781c511716bce100, type: 3}
+  cardSkin: {fileID: 21300000, guid: 823f527902839d64b90ff29c477ec362, type: 3}
+  paperSkin: {fileID: 21300000, guid: f1183ab79a490d744a3f26c4a069fd00, type: 3}
+  buttonSkin: {fileID: 21300000, guid: bfa9b7a818c361a478ed1e8256b4a26f, type: 3}
+  outlineButtonSkin: {fileID: 21300000, guid: 49af6b0e0bf9cfc4a958bf32560b5737, type: 3}
+  pillSkin: {fileID: 21300000, guid: 94b96c8a4a906644f8e96e86cdd92b53, type: 3}
+  ledHousingSkin: {fileID: 21300000, guid: 365d3d7f81b065a42860b87d1312c96e, type: 3}
+  sealRingSprite: {fileID: 21300000, guid: 75d33841a11fa4b4aa5b72a7d350ad24, type: 3}
+  ledDotPatternSprite: {fileID: 21300000, guid: 7f624631fa0878a4c8eef43a42d59f20, type: 3}
+  hoverTransitionSeconds: 0.1
+  pressTransitionSeconds: 0.06
+  screenTransitionSeconds: 0.22
+  hoverScale: 1.03
+  pressScale: 0.97
+  hoverCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 2
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 1
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  screenTransitionCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 1
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  gaugeNeedleCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 2.4
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 0.75
+      value: 1.03
+      inSlope: 0.2
+      outSlope: 0.2
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 1
+      value: 1
+      inSlope: -0.3
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4

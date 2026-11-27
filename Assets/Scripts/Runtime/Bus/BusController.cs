@@ -57,6 +57,9 @@ namespace CampusBusDriver.Runtime.Bus
 
         private Rigidbody _rigidbody;
         private AutomaticTransmission _transmission;
+        private float _steeringMultiplier = 1f;
+        private float _topSpeedMultiplier = 1f;
+        private float _accelerationMultiplier = 1f;
 
         /// <summary>Velocidad lineal actual del autobús expresada en km/h (Unity 6 linearVelocity).</summary>
         public float CurrentSpeedKmh => GetRigidbody() != null ? _rigidbody.linearVelocity.magnitude * 3.6f : 0f;
@@ -110,6 +113,24 @@ namespace CampusBusDriver.Runtime.Bus
         public float HandbrakeTorque => _handbrakeTorque;
         public float MaxSteerAngle => _maxSteerAngle;
         public float MaxSpeedKmh => _maxSpeedKmh;
+
+        /// <summary>Multiplicador efectivo aplicado al ángulo máximo de dirección (ECO-05).</summary>
+        public float SteeringMultiplier => _steeringMultiplier;
+
+        /// <summary>Multiplicador efectivo aplicado a la velocidad máxima (ECO-06).</summary>
+        public float TopSpeedMultiplier => _topSpeedMultiplier;
+
+        /// <summary>Multiplicador efectivo aplicado al par de aceleración del motor (ECO-07).</summary>
+        public float AccelerationMultiplier => _accelerationMultiplier;
+
+        /// <summary>Ángulo máximo de dirección efectivo tras aplicar mejoras y carga.</summary>
+        public float EffectiveMaxSteerAngle => _maxSteerAngle * _steeringMultiplier;
+
+        /// <summary>Velocidad máxima efectiva en km/h tras aplicar mejoras y carga.</summary>
+        public float EffectiveMaxSpeedKmh => _maxSpeedKmh * _topSpeedMultiplier;
+
+        /// <summary>Torque máximo efectivo del motor en Nm tras aplicar mejoras.</summary>
+        public float EffectiveMotorTorque => _motorTorque * _accelerationMultiplier;
 
         private void Awake()
         {
@@ -168,7 +189,7 @@ namespace CampusBusDriver.Runtime.Bus
         private void ApplySteering()
         {
             float steerInput = _inputReader != null ? _inputReader.SteerInput : 0f;
-            float targetSteerAngle = steerInput * _maxSteerAngle;
+            float targetSteerAngle = steerInput * EffectiveMaxSteerAngle;
 
             if (_frontLeftWheel != null)
             {
@@ -193,7 +214,7 @@ namespace CampusBusDriver.Runtime.Bus
             bool handbrake = _inputReader != null && _inputReader.HandbrakeInput;
 
             // Clamp de velocidad máxima hacia adelante
-            if (CurrentSpeedKmh >= _maxSpeedKmh && throttle > 0f)
+            if (CurrentSpeedKmh >= EffectiveMaxSpeedKmh && throttle > 0f)
             {
                 throttle = 0f;
             }
@@ -297,7 +318,7 @@ namespace CampusBusDriver.Runtime.Bus
 
                     float gearScale = GetGearTorqueScale(_transmission.CurrentGearIndex);
                     float powerRetention = _transmission.IsShifting ? _transmission.Tuning.ShiftPowerRetention : 1.0f;
-                    motorTorque = throttle * _motorTorque * gearScale * powerRetention;
+                    motorTorque = throttle * EffectiveMotorTorque * gearScale * powerRetention;
                 }
             }
             else
@@ -349,6 +370,29 @@ namespace CampusBusDriver.Runtime.Bus
                 case -1: return 1.00f;
                 default: return 1.00f;
             }
+        }
+
+        /// <summary>
+        /// Aplica multiplicadores físicos de mejoras mecánicas manteniendo límites mínimos seguros (>= 0.1f).
+        /// </summary>
+        public void ApplyUpgradeModifiers(
+            float steeringMultiplier,
+            float topSpeedMultiplier,
+            float accelerationMultiplier)
+        {
+            _steeringMultiplier = SanitizeModifier(steeringMultiplier);
+            _topSpeedMultiplier = SanitizeModifier(topSpeedMultiplier);
+            _accelerationMultiplier = SanitizeModifier(accelerationMultiplier);
+        }
+
+        private static float SanitizeModifier(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value))
+            {
+                return 1f;
+            }
+
+            return Mathf.Max(0.1f, value);
         }
 
         /// <summary>

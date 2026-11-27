@@ -34,11 +34,30 @@ namespace CampusBusDriver.Core.Passengers
         /// <summary>
         /// Crea un plan determinista para el mismo <paramref name="seed"/>, ruta y configuración.
         /// </summary>
-        public static PassengerSpawnPlan Create(RouteDefinition route, PassengerTuning tuning, int seed)
+        public static PassengerSpawnPlan Create(RouteDefinition route, PassengerTuning tuning, int seed) =>
+            Create(route, tuning, seed, 1.0);
+
+        /// <summary>
+        /// Crea un plan determinista escalando la demanda por parada mediante <paramref name="demandMultiplier"/> (JUG-10).
+        /// </summary>
+        public static PassengerSpawnPlan Create(
+            RouteDefinition route,
+            PassengerTuning tuning,
+            int seed,
+            double demandMultiplier)
         {
             if (route is null)
             {
                 throw new ArgumentNullException(nameof(route));
+            }
+
+            if (double.IsNaN(demandMultiplier) ||
+                double.IsInfinity(demandMultiplier) ||
+                demandMultiplier <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(demandMultiplier),
+                    "El multiplicador de demanda debe ser finito y mayor que cero.");
             }
 
             var rng = new Random(seed);
@@ -46,22 +65,44 @@ namespace CampusBusDriver.Core.Passengers
 
             for (int i = 0; i < route.StopCount; i++)
             {
-                int count = rng.Next(tuning.MinPassengersPerStop, tuning.MaxPassengersPerStop + 1);
+                int baseCount = rng.Next(tuning.MinPassengersPerStop, tuning.MaxPassengersPerStop + 1);
+                int count = Math.Max(0, (int)Math.Round(baseCount * demandMultiplier));
+                int baseToKeep = Math.Min(count, baseCount);
 
-                for (int passenger = 0; passenger < count; passenger++)
+                // Se consumen siempre baseCount destinos de rng para no desplazar la lectura de paradas posteriores.
+                for (int passenger = 0; passenger < baseCount; passenger++)
                 {
-                    int destination = rng.Next(0, route.StopCount - 1);
-                    if (destination >= i)
+                    int destination = NextDestination(rng, i, route.StopCount);
+                    if (passenger < baseToKeep)
                     {
-                        destination++;
+                        passengers.Add(new PassengerDestination(i, destination));
                     }
+                }
 
-                    passengers.Add(new PassengerDestination(i, destination));
+                if (count > baseCount)
+                {
+                    var extraRng = new Random(unchecked((seed * 397) ^ ((i + 1) * 7919)));
+                    for (int passenger = baseCount; passenger < count; passenger++)
+                    {
+                        int destination = NextDestination(extraRng, i, route.StopCount);
+                        passengers.Add(new PassengerDestination(i, destination));
+                    }
                 }
             }
 
             int objective = CalculateObjective(passengers.Count, tuning.ObjectiveRatio);
             return new PassengerSpawnPlan(seed, objective, passengers, route.StopCount);
+        }
+
+        private static int NextDestination(Random rng, int originStopIndex, int stopCount)
+        {
+            int destination = rng.Next(0, stopCount - 1);
+            if (destination >= originStopIndex)
+            {
+                destination++;
+            }
+
+            return destination;
         }
     }
 }
