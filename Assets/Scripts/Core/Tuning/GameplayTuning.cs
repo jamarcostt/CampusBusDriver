@@ -20,20 +20,41 @@ namespace CampusBusDriver.Core.Tuning
         /// <summary>Configuración de las paradas.</summary>
         public StopTuning Stops { get; }
 
+        /// <summary>Configuración del sistema de estrés.</summary>
+        public StressTuning Stress { get; }
+
+        /// <summary>Configuración del sistema de claxon.</summary>
+        public HornTuning Horn { get; }
+
+        /// <summary>Configuración de peatones en cruces y pasajeros caminando.</summary>
+        public PedestrianTuning Pedestrians { get; }
+
+        /// <summary>Configuración del sistema económico y mejoras.</summary>
+        public EconomyTuning Economy { get; }
+
         /// <summary>
-        /// Crea el agregado de configuración usando los valores de parada por defecto.
+        /// Crea el agregado de configuración usando los valores de parada, estrés, claxon, peatones y economía por defecto.
         /// </summary>
         public GameplayTuning(
             ReputationTuning reputation,
             IncidentTuning incidents,
             PassengerTuning passengers,
             ShiftTuning shift)
-            : this(reputation, incidents, passengers, shift, StopTuning.Default)
+            : this(
+                reputation,
+                incidents,
+                passengers,
+                shift,
+                StopTuning.Default,
+                StressTuning.Default,
+                HornTuning.Default,
+                PedestrianTuning.Default,
+                EconomyTuning.Default)
         {
         }
 
         /// <summary>
-        /// Crea el agregado de configuración a partir de sus cinco secciones.
+        /// Crea el agregado de configuración usando los valores de estrés, claxon, peatones y economía por defecto.
         /// </summary>
         public GameplayTuning(
             ReputationTuning reputation,
@@ -41,6 +62,81 @@ namespace CampusBusDriver.Core.Tuning
             PassengerTuning passengers,
             ShiftTuning shift,
             StopTuning stops)
+            : this(
+                reputation,
+                incidents,
+                passengers,
+                shift,
+                stops,
+                StressTuning.Default,
+                HornTuning.Default,
+                PedestrianTuning.Default,
+                EconomyTuning.Default)
+        {
+        }
+
+        /// <summary>
+        /// Crea el agregado de configuración usando los valores de peatones y economía por defecto.
+        /// </summary>
+        public GameplayTuning(
+            ReputationTuning reputation,
+            IncidentTuning incidents,
+            PassengerTuning passengers,
+            ShiftTuning shift,
+            StopTuning stops,
+            StressTuning stress,
+            HornTuning horn)
+            : this(
+                reputation,
+                incidents,
+                passengers,
+                shift,
+                stops,
+                stress,
+                horn,
+                PedestrianTuning.Default,
+                EconomyTuning.Default)
+        {
+        }
+
+        /// <summary>
+        /// Crea el agregado de configuración usando los valores de economía por defecto.
+        /// </summary>
+        public GameplayTuning(
+            ReputationTuning reputation,
+            IncidentTuning incidents,
+            PassengerTuning passengers,
+            ShiftTuning shift,
+            StopTuning stops,
+            StressTuning stress,
+            HornTuning horn,
+            PedestrianTuning pedestrians)
+            : this(
+                reputation,
+                incidents,
+                passengers,
+                shift,
+                stops,
+                stress,
+                horn,
+                pedestrians,
+                EconomyTuning.Default)
+        {
+        }
+
+        /// <summary>
+        /// Crea el agregado de configuración a partir de todas sus secciones.
+        /// </summary>
+        public GameplayTuning(
+            ReputationTuning reputation,
+            IncidentTuning incidents,
+            PassengerTuning passengers,
+            ShiftTuning shift,
+            StopTuning stops,
+            StressTuning stress,
+            HornTuning horn,
+            PedestrianTuning pedestrians,
+            EconomyTuning economy)
         {
             // Todas las secciones son tipos valor, por lo que no pueden ser nulas.
             Reputation = reputation;
@@ -48,6 +144,10 @@ namespace CampusBusDriver.Core.Tuning
             Passengers = passengers;
             Shift = shift;
             Stops = stops;
+            Stress = stress;
+            Horn = horn;
+            Pedestrians = pedestrians;
+            Economy = economy;
         }
 
         /// <summary>Valores por defecto definidos en la especificación.</summary>
@@ -56,6 +156,10 @@ namespace CampusBusDriver.Core.Tuning
             incidents: IncidentTuning.Default,
             passengers: PassengerTuning.Default,
             shift: ShiftTuning.Default,
-            stops: StopTuning.Default);
+            stops: StopTuning.Default,
+            stress: StressTuning.Default,
+            horn: HornTuning.Default,
+            pedestrians: PedestrianTuning.Default,
+            economy: EconomyTuning.Default);
     }
 }

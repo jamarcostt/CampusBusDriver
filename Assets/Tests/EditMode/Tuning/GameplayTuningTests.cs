@@ -51,6 +51,31 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
             Assert.That(tuning.Shift.GameMinutesPerRealSecond, Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(tuning.Shift.SpeedingLimitKmh, Is.EqualTo(90.0).Within(Tolerance));
             Assert.That(tuning.Shift.SpeedingEpisodeSeconds, Is.EqualTo(3.0).Within(Tolerance));
+
+            Assert.That(tuning.Stress.MinStress, Is.EqualTo(0.0).Within(Tolerance));
+            Assert.That(tuning.Stress.MaxStress, Is.EqualTo(100.0).Within(Tolerance));
+            Assert.That(tuning.Stress.YellowThreshold, Is.EqualTo(50.0).Within(Tolerance));
+            Assert.That(tuning.Stress.RedThreshold, Is.EqualTo(80.0).Within(Tolerance));
+            Assert.That(tuning.Stress.HornIncrease, Is.EqualTo(5.0).Within(Tolerance));
+            Assert.That(tuning.Stress.SpeedingIncreasePerSecond, Is.EqualTo(1.5).Within(Tolerance));
+            Assert.That(tuning.Stress.CollisionIncrease, Is.EqualTo(15.0).Within(Tolerance));
+            Assert.That(tuning.Stress.PedestrianRunOverIncrease, Is.EqualTo(40.0).Within(Tolerance));
+            Assert.That(tuning.Stress.ComfortReductionPerLevel, Is.EqualTo(0.10).Within(Tolerance));
+            Assert.That(tuning.Stress.MaxComfortLevel, Is.EqualTo(5));
+            Assert.That(tuning.Stress.GoodStopReduction, Is.EqualTo(8.0).Within(Tolerance));
+            Assert.That(tuning.Stress.CleanTimeReductionPerSecond, Is.EqualTo(0.5).Within(Tolerance));
+            Assert.That(tuning.Stress.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.05).Within(Tolerance));
+
+            Assert.That(tuning.Horn.BaseCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(tuning.Horn.CooldownReductionPerLevel, Is.EqualTo(0.35).Within(Tolerance));
+            Assert.That(tuning.Horn.MinCooldownSeconds, Is.EqualTo(0.75).Within(Tolerance));
+            Assert.That(tuning.Horn.MaxHornUpgradeLevel, Is.EqualTo(5));
+
+            Assert.That(tuning.Pedestrians.CrossingSpeedMetersPerSecond, Is.EqualTo(1.4).Within(Tolerance));
+            Assert.That(tuning.Pedestrians.WaitAtCurbSeconds, Is.EqualTo(1.5).Within(Tolerance));
+            Assert.That(tuning.Pedestrians.MinRunOverSpeedKmh, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(tuning.Pedestrians.RunOverCooldownSeconds, Is.EqualTo(2.0).Within(Tolerance));
+            Assert.That(tuning.Pedestrians.PassengerWalkSpeedMetersPerSecond, Is.EqualTo(1.6).Within(Tolerance));
         }
 
         [Test]
@@ -213,7 +238,7 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
         }
 
         [Test]
-        public void FourArgumentGameplayTuning_UsesDefaultStops()
+        public void FourArgumentGameplayTuning_UsesDefaultStopsStressAndHorn()
         {
             var tuning = new GameplayTuning(
                 ReputationTuning.Default,
@@ -223,6 +248,190 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
 
             Assert.That(tuning.Stops.StoppedSpeedThresholdKmh, Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(tuning.Stops.CurbToleranceMeters, Is.EqualTo(1.5).Within(Tolerance));
+            Assert.That(tuning.Stress.RedThreshold, Is.EqualTo(80.0).Within(Tolerance));
+            Assert.That(tuning.Horn.BaseCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
+        }
+
+        [Test]
+        public void StressTuningDefault_MatchesSpecificationValues()
+        {
+            StressTuning stress = StressTuning.Default;
+
+            Assert.That(stress.MinStress, Is.EqualTo(0.0).Within(Tolerance));
+            Assert.That(stress.MaxStress, Is.EqualTo(100.0).Within(Tolerance));
+            Assert.That(stress.YellowThreshold, Is.EqualTo(50.0).Within(Tolerance));
+            Assert.That(stress.RedThreshold, Is.EqualTo(80.0).Within(Tolerance));
+            Assert.That(stress.HornIncrease, Is.EqualTo(5.0).Within(Tolerance));
+            Assert.That(stress.SpeedingIncreasePerSecond, Is.EqualTo(1.5).Within(Tolerance));
+            Assert.That(stress.CollisionIncrease, Is.EqualTo(15.0).Within(Tolerance));
+            Assert.That(stress.PedestrianRunOverIncrease, Is.EqualTo(40.0).Within(Tolerance));
+            Assert.That(stress.ComfortReductionPerLevel, Is.EqualTo(0.10).Within(Tolerance));
+            Assert.That(stress.MaxComfortLevel, Is.EqualTo(5));
+            Assert.That(stress.GoodStopReduction, Is.EqualTo(8.0).Within(Tolerance));
+            Assert.That(stress.CleanTimeReductionPerSecond, Is.EqualTo(0.5).Within(Tolerance));
+            Assert.That(stress.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.05).Within(Tolerance));
+        }
+
+        [Test]
+        public void HornTuningDefault_MatchesSpecificationAndEffectiveCooldown()
+        {
+            HornTuning horn = HornTuning.Default;
+
+            Assert.That(horn.BaseCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(horn.CooldownReductionPerLevel, Is.EqualTo(0.35).Within(Tolerance));
+            Assert.That(horn.MinCooldownSeconds, Is.EqualTo(0.75).Within(Tolerance));
+            Assert.That(horn.MaxHornUpgradeLevel, Is.EqualTo(5));
+
+            Assert.That(horn.GetEffectiveCooldownSeconds(0), Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(horn.GetEffectiveCooldownSeconds(2), Is.EqualTo(2.3).Within(Tolerance));
+            Assert.That(horn.GetEffectiveCooldownSeconds(5), Is.EqualTo(1.25).Within(Tolerance));
+            Assert.That(horn.GetEffectiveCooldownSeconds(99), Is.EqualTo(1.25).Within(Tolerance));
+            Assert.That(horn.GetEffectiveCooldownSeconds(-1), Is.EqualTo(3.0).Within(Tolerance));
+        }
+
+        [Test]
+        public void InvalidStressTuning_Throws()
+        {
+            Assert.Throws<ArgumentException>(() => new StressTuning(
+                minStress: 100.0,
+                maxStress: 100.0,
+                yellowThreshold: 50.0,
+                redThreshold: 80.0,
+                hornIncrease: 5.0,
+                speedingIncreasePerSecond: 1.5,
+                collisionIncrease: 15.0,
+                pedestrianRunOverIncrease: 40.0,
+                comfortReductionPerLevel: 0.10,
+                maxComfortLevel: 5,
+                goodStopReduction: 8.0,
+                cleanTimeReductionPerSecond: 0.5,
+                redZoneReputationPenaltyPerSecond: 0.05));
+
+            Assert.Throws<ArgumentException>(() => new StressTuning(
+                minStress: 0.0,
+                maxStress: 100.0,
+                yellowThreshold: 85.0,
+                redThreshold: 80.0,
+                hornIncrease: 5.0,
+                speedingIncreasePerSecond: 1.5,
+                collisionIncrease: 15.0,
+                pedestrianRunOverIncrease: 40.0,
+                comfortReductionPerLevel: 0.10,
+                maxComfortLevel: 5,
+                goodStopReduction: 8.0,
+                cleanTimeReductionPerSecond: 0.5,
+                redZoneReputationPenaltyPerSecond: 0.05));
+
+            Assert.Throws<ArgumentException>(() => new StressTuning(
+                minStress: 0.0,
+                maxStress: 100.0,
+                yellowThreshold: 50.0,
+                redThreshold: 80.0,
+                hornIncrease: 5.0,
+                speedingIncreasePerSecond: 1.5,
+                collisionIncrease: 15.0,
+                pedestrianRunOverIncrease: 40.0,
+                comfortReductionPerLevel: 0.25,
+                maxComfortLevel: 5,
+                goodStopReduction: 8.0,
+                cleanTimeReductionPerSecond: 0.5,
+                redZoneReputationPenaltyPerSecond: 0.05));
+        }
+
+        [Test]
+        public void InvalidHornTuning_Throws()
+        {
+            Assert.Throws<ArgumentException>(() => new HornTuning(0.0, 0.35, 0.75, 5));
+            Assert.Throws<ArgumentException>(() => new HornTuning(3.0, -0.1, 0.75, 5));
+            Assert.Throws<ArgumentException>(() => new HornTuning(3.0, 0.35, 4.0, 5));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new HornTuning(3.0, 0.35, 0.75, -1));
+        }
+
+        [Test]
+        public void CustomStressAndHornTuning_ArePreservedInGameplayTuning()
+        {
+            var customStress = new StressTuning(
+                minStress: 0.0,
+                maxStress: 100.0,
+                yellowThreshold: 40.0,
+                redThreshold: 75.0,
+                hornIncrease: 6.0,
+                speedingIncreasePerSecond: 2.0,
+                collisionIncrease: 20.0,
+                pedestrianRunOverIncrease: 50.0,
+                comfortReductionPerLevel: 0.10,
+                maxComfortLevel: 5,
+                goodStopReduction: 10.0,
+                cleanTimeReductionPerSecond: 1.0,
+                redZoneReputationPenaltyPerSecond: 0.1);
+
+            var customHorn = new HornTuning(4.0, 0.5, 1.0, 4);
+
+            var custom = new GameplayTuning(
+                ReputationTuning.Default,
+                IncidentTuning.Default,
+                PassengerTuning.Default,
+                ShiftTuning.Default,
+                StopTuning.Default,
+                customStress,
+                customHorn);
+
+            Assert.That(custom.Stress.YellowThreshold, Is.EqualTo(40.0).Within(Tolerance));
+            Assert.That(custom.Horn.BaseCooldownSeconds, Is.EqualTo(4.0).Within(Tolerance));
+            Assert.That(GameplayTuning.Default.Stress.YellowThreshold, Is.EqualTo(50.0).Within(Tolerance));
+            Assert.That(GameplayTuning.Default.Horn.BaseCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
+        }
+
+        [Test]
+        public void PedestrianTuningDefault_MatchesSpecificationValues()
+        {
+            PedestrianTuning pedestrians = PedestrianTuning.Default;
+
+            Assert.That(pedestrians.CrossingSpeedMetersPerSecond, Is.EqualTo(1.4).Within(Tolerance));
+            Assert.That(pedestrians.WaitAtCurbSeconds, Is.EqualTo(1.5).Within(Tolerance));
+            Assert.That(pedestrians.MinRunOverSpeedKmh, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(pedestrians.RunOverCooldownSeconds, Is.EqualTo(2.0).Within(Tolerance));
+            Assert.That(pedestrians.PassengerWalkSpeedMetersPerSecond, Is.EqualTo(1.6).Within(Tolerance));
+        }
+
+        [Test]
+        public void InvalidPedestrianTuning_Throws()
+        {
+            Assert.Throws<ArgumentException>(() => new PedestrianTuning(0.0, 1.5, 3.0, 2.0, 1.6));
+            Assert.Throws<ArgumentException>(() => new PedestrianTuning(-1.0, 1.5, 3.0, 2.0, 1.6));
+            Assert.Throws<ArgumentException>(() => new PedestrianTuning(1.4, -0.1, 3.0, 2.0, 1.6));
+            Assert.Throws<ArgumentException>(() => new PedestrianTuning(1.4, 1.5, -0.1, 2.0, 1.6));
+            Assert.Throws<ArgumentException>(() => new PedestrianTuning(1.4, 1.5, 3.0, -0.1, 1.6));
+            Assert.Throws<ArgumentException>(() => new PedestrianTuning(1.4, 1.5, 3.0, 2.0, 0.0));
+            Assert.Throws<ArgumentException>(() => new PedestrianTuning(1.4, 1.5, 3.0, 2.0, double.NaN));
+        }
+
+        [Test]
+        public void CustomPedestrianTuning_IsPreservedInGameplayTuning()
+        {
+            var customPedestrians = new PedestrianTuning(
+                crossingSpeedMetersPerSecond: 1.8,
+                waitAtCurbSeconds: 2.5,
+                minRunOverSpeedKmh: 5.0,
+                runOverCooldownSeconds: 3.0,
+                passengerWalkSpeedMetersPerSecond: 2.0);
+
+            var custom = new GameplayTuning(
+                ReputationTuning.Default,
+                IncidentTuning.Default,
+                PassengerTuning.Default,
+                ShiftTuning.Default,
+                StopTuning.Default,
+                StressTuning.Default,
+                HornTuning.Default,
+                customPedestrians);
+
+            Assert.That(custom.Pedestrians.CrossingSpeedMetersPerSecond, Is.EqualTo(1.8).Within(Tolerance));
+            Assert.That(custom.Pedestrians.WaitAtCurbSeconds, Is.EqualTo(2.5).Within(Tolerance));
+            Assert.That(custom.Pedestrians.MinRunOverSpeedKmh, Is.EqualTo(5.0).Within(Tolerance));
+            Assert.That(custom.Pedestrians.RunOverCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(custom.Pedestrians.PassengerWalkSpeedMetersPerSecond, Is.EqualTo(2.0).Within(Tolerance));
+            Assert.That(GameplayTuning.Default.Pedestrians.CrossingSpeedMetersPerSecond, Is.EqualTo(1.4).Within(Tolerance));
         }
     }
 }

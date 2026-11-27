@@ -110,6 +110,121 @@ namespace CampusBusDriver.Runtime.Tuning
         [Tooltip("Distancia máxima en metros a la acera para considerar parada válida.")]
         [SerializeField] private double _curbToleranceMeters = 1.5;
 
+        [Header("Stress Tuning (EST-01..EST-07)")]
+        [Tooltip("Valor mínimo de estrés permitido.")]
+        [SerializeField] private double _minStress = 0.0;
+
+        [Tooltip("Valor máximo de estrés permitido.")]
+        [SerializeField] private double _maxStress = 100.0;
+
+        [Tooltip("Umbral de entrada a zona amarilla (EST-03).")]
+        [SerializeField] private double _yellowThreshold = 50.0;
+
+        [Tooltip("Umbral de entrada a zona roja (EST-03).")]
+        [SerializeField] private double _redThreshold = 80.0;
+
+        [Tooltip("Subida base de estrés por uso del claxon (EST-05).")]
+        [SerializeField] private double _hornIncrease = 5.0;
+
+        [Tooltip("Subida base de estrés por segundo real con exceso de velocidad (EST-05).")]
+        [SerializeField] private double _speedingIncreasePerSecond = 1.5;
+
+        [Tooltip("Subida base de estrés por colisión (EST-05).")]
+        [SerializeField] private double _collisionIncrease = 15.0;
+
+        [Tooltip("Subida base de estrés por atropello de peatón (EST-05).")]
+        [SerializeField] private double _pedestrianRunOverIncrease = 40.0;
+
+        [Tooltip("Fracción de reducción de subidas por cada nivel de Comodidad (EST-05).")]
+        [SerializeField] private double _comfortReductionPerLevel = 0.10;
+
+        [Tooltip("Nivel máximo de la mejora de Comodidad (EST-05).")]
+        [SerializeField] private int _maxComfortLevel = 5;
+
+        [Tooltip("Reducción de estrés por parada bien hecha (EST-06).")]
+        [SerializeField] private double _goodStopReduction = 8.0;
+
+        [Tooltip("Reducción de estrés por segundo real sin eventos de subida ni exceso de velocidad (EST-06).")]
+        [SerializeField] private double _cleanTimeReductionPerSecond = 0.5;
+
+        [Tooltip("Penalización de reputación por segundo real en zona roja (REP-07).")]
+        [SerializeField] private double _redZoneReputationPenaltyPerSecond = 0.05;
+
+        [Header("Horn Tuning (JUG-03, ECO-10)")]
+        [Tooltip("Tiempo de enfriamiento base del claxon en segundos reales (JUG-03).")]
+        [SerializeField] private double _baseCooldownSeconds = 3.0;
+
+        [Tooltip("Reducción de enfriamiento por cada nivel de mejora del claxon (ECO-10).")]
+        [SerializeField] private double _cooldownReductionPerLevel = 0.35;
+
+        [Tooltip("Límite inferior del tiempo de enfriamiento del claxon en segundos reales.")]
+        [SerializeField] private double _minCooldownSeconds = 0.75;
+
+        [Tooltip("Nivel máximo de mejora del claxon (ECO-10).")]
+        [SerializeField] private int _maxHornUpgradeLevel = 5;
+
+        [Header("Pedestrian & NPC Tuning (JUG-15, JUG-16)")]
+        [Tooltip("Velocidad de cruce de peatones en pasos de cebra en m/s (JUG-16).")]
+        [SerializeField] private double _crossingSpeedMetersPerSecond = 1.4;
+
+        [Tooltip("Tiempo de espera en el bordillo antes de iniciar el cruce en segundos reales (JUG-16).")]
+        [SerializeField] private double _waitAtCurbSeconds = 1.5;
+
+        [Tooltip("Velocidad mínima del autobús en km/h para registrar un atropello (JUG-16).")]
+        [SerializeField] private double _minRunOverSpeedKmh = 3.0;
+
+        [Tooltip("Tiempo de recuperación tras un atropello en segundos reales (JUG-16).")]
+        [SerializeField] private double _runOverCooldownSeconds = 2.0;
+
+        [Tooltip("Velocidad de desplazamiento de pasajeros en paradas en m/s (JUG-15).")]
+        [SerializeField] private double _passengerWalkSpeedMetersPerSecond = 1.6;
+
+        [Header("Economy & Upgrades (ECO-01..ECO-11)")]
+        [Tooltip("Saldo inicial al comenzar una partida nueva.")]
+        [SerializeField] private double _initialBalance = 0.0;
+
+        [Tooltip("Pago base por cada hora de jornada completada (ECO-01).")]
+        [SerializeField] private double _hourlyBasePay = 25.0;
+
+        [Tooltip("Multiplicador de pago en la reputación mínima (ECO-01).")]
+        [SerializeField] private double _minReputationPayMultiplier = 0.5;
+
+        [Tooltip("Multiplicador de pago en la reputación máxima (ECO-01).")]
+        [SerializeField] private double _maxReputationPayMultiplier = 1.5;
+
+        [Tooltip("Bono económico por cada pasajero transportado sobre el objetivo (ECO-02).")]
+        [SerializeField] private double _bonusPerExtraPassenger = 2.0;
+
+        [Tooltip("Nivel máximo de las mejoras del autobús (ECO-04).")]
+        [SerializeField] private int _maxUpgradeLevel = 5;
+
+        [Tooltip("Coste del nivel 1 de cada mejora (ECO-11).")]
+        [SerializeField] private double _levelOneUpgradeCost = 200.0;
+
+        [Tooltip("Factor multiplicador de coste por cada nivel adicional (ECO-11).")]
+        [SerializeField] private double _upgradeCostGrowthFactor = 1.7;
+
+        [Tooltip("Penalización máxima en respuesta direccional a plena carga (ECO-05).")]
+        [SerializeField] private double _maxLoadHandlingPenalty = 0.25;
+
+        [Tooltip("Fracción de reducción de la penalización de manejo por nivel (ECO-05).")]
+        [SerializeField] private double _handlingLoadPenaltyReductionPerLevel = 0.20;
+
+        [Tooltip("Penalización máxima de velocidad a plena carga (ECO-06).")]
+        [SerializeField] private double _maxLoadSpeedPenalty = 0.20;
+
+        [Tooltip("Fracción de reducción de la penalización de velocidad por nivel (ECO-06).")]
+        [SerializeField] private double _speedLoadPenaltyReductionPerLevel = 0.20;
+
+        [Tooltip("Incremento porcentual de aceleración por nivel de mejora (ECO-07).")]
+        [SerializeField] private double _accelerationBonusPerLevel = 0.08;
+
+        [Tooltip("Reducción porcentual de duración en apertura/cierre y flujo de puertas por nivel (ECO-08).")]
+        [SerializeField] private double _doorDurationReductionPerLevel = 0.10;
+
+        [Tooltip("Límite inferior del multiplicador de duración de puertas (ECO-08).")]
+        [SerializeField] private double _minDoorDurationMultiplier = 0.40;
+
         // Propiedades públicas de solo lectura
         public double ShortfallPenaltyPoints => _shortfallPenaltyPoints;
         public double ObjectiveMetBaseBonus => _objectiveMetBaseBonus;
@@ -146,6 +261,47 @@ namespace CampusBusDriver.Runtime.Tuning
 
         public double StoppedSpeedThresholdKmh => _stoppedSpeedThresholdKmh;
         public double CurbToleranceMeters => _curbToleranceMeters;
+
+        public double MinStress => _minStress;
+        public double MaxStress => _maxStress;
+        public double YellowThreshold => _yellowThreshold;
+        public double RedThreshold => _redThreshold;
+        public double HornIncrease => _hornIncrease;
+        public double SpeedingIncreasePerSecond => _speedingIncreasePerSecond;
+        public double CollisionIncrease => _collisionIncrease;
+        public double PedestrianRunOverIncrease => _pedestrianRunOverIncrease;
+        public double ComfortReductionPerLevel => _comfortReductionPerLevel;
+        public int MaxComfortLevel => _maxComfortLevel;
+        public double GoodStopReduction => _goodStopReduction;
+        public double CleanTimeReductionPerSecond => _cleanTimeReductionPerSecond;
+        public double RedZoneReputationPenaltyPerSecond => _redZoneReputationPenaltyPerSecond;
+
+        public double BaseCooldownSeconds => _baseCooldownSeconds;
+        public double CooldownReductionPerLevel => _cooldownReductionPerLevel;
+        public double MinCooldownSeconds => _minCooldownSeconds;
+        public int MaxHornUpgradeLevel => _maxHornUpgradeLevel;
+
+        public double CrossingSpeedMetersPerSecond => _crossingSpeedMetersPerSecond;
+        public double WaitAtCurbSeconds => _waitAtCurbSeconds;
+        public double MinRunOverSpeedKmh => _minRunOverSpeedKmh;
+        public double RunOverCooldownSeconds => _runOverCooldownSeconds;
+        public double PassengerWalkSpeedMetersPerSecond => _passengerWalkSpeedMetersPerSecond;
+
+        public double InitialBalance => _initialBalance;
+        public double HourlyBasePay => _hourlyBasePay;
+        public double MinReputationPayMultiplier => _minReputationPayMultiplier;
+        public double MaxReputationPayMultiplier => _maxReputationPayMultiplier;
+        public double BonusPerExtraPassenger => _bonusPerExtraPassenger;
+        public int MaxUpgradeLevel => _maxUpgradeLevel;
+        public double LevelOneUpgradeCost => _levelOneUpgradeCost;
+        public double UpgradeCostGrowthFactor => _upgradeCostGrowthFactor;
+        public double MaxLoadHandlingPenalty => _maxLoadHandlingPenalty;
+        public double HandlingLoadPenaltyReductionPerLevel => _handlingLoadPenaltyReductionPerLevel;
+        public double MaxLoadSpeedPenalty => _maxLoadSpeedPenalty;
+        public double SpeedLoadPenaltyReductionPerLevel => _speedLoadPenaltyReductionPerLevel;
+        public double AccelerationBonusPerLevel => _accelerationBonusPerLevel;
+        public double DoorDurationReductionPerLevel => _doorDurationReductionPerLevel;
+        public double MinDoorDurationMultiplier => _minDoorDurationMultiplier;
 
         /// <summary>
         /// Proyecta los parámetros del perfil a una instancia pura de <see cref="GameplayTuning"/> de Core.
@@ -191,7 +347,52 @@ namespace CampusBusDriver.Runtime.Tuning
                 _stoppedSpeedThresholdKmh,
                 _curbToleranceMeters);
 
-            return new GameplayTuning(reputation, incidents, passengers, shift, stops);
+            var stress = new StressTuning(
+                _minStress,
+                _maxStress,
+                _yellowThreshold,
+                _redThreshold,
+                _hornIncrease,
+                _speedingIncreasePerSecond,
+                _collisionIncrease,
+                _pedestrianRunOverIncrease,
+                _comfortReductionPerLevel,
+                _maxComfortLevel,
+                _goodStopReduction,
+                _cleanTimeReductionPerSecond,
+                _redZoneReputationPenaltyPerSecond);
+
+            var horn = new HornTuning(
+                _baseCooldownSeconds,
+                _cooldownReductionPerLevel,
+                _minCooldownSeconds,
+                _maxHornUpgradeLevel);
+
+            var pedestrians = new PedestrianTuning(
+                _crossingSpeedMetersPerSecond,
+                _waitAtCurbSeconds,
+                _minRunOverSpeedKmh,
+                _runOverCooldownSeconds,
+                _passengerWalkSpeedMetersPerSecond);
+
+            var economy = new EconomyTuning(
+                _initialBalance,
+                _hourlyBasePay,
+                _minReputationPayMultiplier,
+                _maxReputationPayMultiplier,
+                _bonusPerExtraPassenger,
+                _maxUpgradeLevel,
+                _levelOneUpgradeCost,
+                _upgradeCostGrowthFactor,
+                _maxLoadHandlingPenalty,
+                _handlingLoadPenaltyReductionPerLevel,
+                _maxLoadSpeedPenalty,
+                _speedLoadPenaltyReductionPerLevel,
+                _accelerationBonusPerLevel,
+                _doorDurationReductionPerLevel,
+                _minDoorDurationMultiplier);
+
+            return new GameplayTuning(reputation, incidents, passengers, shift, stops, stress, horn, pedestrians, economy);
         }
 
         /// <summary>
