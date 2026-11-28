@@ -904,8 +904,7 @@ namespace CampusBusDriver.Editor.Scaffolding
         }
 
         /// <summary>
-        /// Captura una vista panorámica en la escena de Cáceres activa sin guardar cambios en disco
-        /// y verifica el cambio temporal entre calidad Mobile y PC.
+        /// Captura una vista panorámica en la escena de Cáceres activa sin guardar cambios en disco.
         /// </summary>
         public static string CaptureCaceresOverviewAndVerifyQuality()
         {
@@ -935,7 +934,6 @@ namespace CampusBusDriver.Editor.Scaffolding
                 cam.transform.position = focus + viewDir;
                 cam.transform.LookAt(focus + bus.transform.forward * 12f + new Vector3(0f, 3.2f, 0f));
 
-                int mobileIdx = Array.FindIndex(QualitySettings.names, n => n.IndexOf("Mobile", StringComparison.OrdinalIgnoreCase) >= 0);
                 int pcIdx = Array.FindIndex(QualitySettings.names, n => n.IndexOf("PC", StringComparison.OrdinalIgnoreCase) >= 0);
 
                 if (pcIdx >= 0)
@@ -944,13 +942,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 }
                 EditorCaptureUtility.CaptureGameView("_Capturas/Fase2_Caceres_Panoramica_PC.png");
 
-                if (mobileIdx >= 0)
-                {
-                    QualitySettings.SetQualityLevel(mobileIdx, applyExpensiveChanges: true);
-                }
-                EditorCaptureUtility.CaptureGameView("_Capturas/Fase2_Caceres_Panoramica_Mobile.png");
-
-                return $"captured_pc={pcIdx}_mobile={mobileIdx}";
+                return $"captured_pc={pcIdx}";
             }
             finally
             {
