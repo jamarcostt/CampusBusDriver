@@ -44,6 +44,20 @@ crash*dump*.dmp
 .vscode/
 .vsconfig
 
+# Material de referencia y fuente fuera del proyecto Unity (no versionar)
+_Referencia/
+_Source/
+_Capturas/
+menu_principal.png
+
+# Assets duplicados/fuera de uso (no versionados)
+Assets/_Recovery/
+Assets/Fonts/
+Assets/Textures/
+Assets/_Recovery.meta
+Assets/Fonts.meta
+Assets/Textures.meta
+
 # OS generated files
 .DS_Store
 .DS_Store?
