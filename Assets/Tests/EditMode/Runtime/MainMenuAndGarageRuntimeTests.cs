@@ -20,6 +20,7 @@ using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Persistence;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
 using Object = UnityEngine.Object;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
@@ -39,6 +40,12 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         private const string CardRoundedSkinPath = "Assets/UI/Textures/Tex_Card_9Slice.png";
         private const string LockIconPath = "Assets/UI/Icons/lock.png";
         private const string ClockIconPath = "Assets/UI/Icons/clock.png";
+        private const string PlusIconPath = "Assets/UI/Icons/plus.png";
+        private const string EventIconFreeTransitPath = "Assets/UI/Icons/Events/megaphone.png";
+        private const string EventIconCampusExamsPath = "Assets/UI/Icons/Events/graduation-cap.png";
+        private const string EventIconRoadWorksPath = "Assets/UI/Icons/Events/traffic-cone.png";
+        private const string EventIconFestivalPath = "Assets/UI/Icons/Events/confetti.png";
+        private const string EventIconRainyDayPath = "Assets/UI/Icons/Events/cloud-rain.png";
         private const string BodyFontSdfPath = "Assets/UI/Fonts/SDF/Barlow-Regular SDF.asset";
         private const double Tolerance = 1e-6;
         private const float FloatTolerance = 1e-4f;
@@ -181,6 +188,121 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(actual.g, Is.EqualTo(expected.G).Within(FloatTolerance));
             Assert.That(actual.b, Is.EqualTo(expected.B).Within(FloatTolerance));
             Assert.That(actual.a, Is.EqualTo(expected.A).Within(FloatTolerance));
+        }
+
+        private static void AssertColorMatchesUnityColor(Color actual, Color expected)
+        {
+            Assert.That(actual.r, Is.EqualTo(expected.r).Within(FloatTolerance));
+            Assert.That(actual.g, Is.EqualTo(expected.g).Within(FloatTolerance));
+            Assert.That(actual.b, Is.EqualTo(expected.b).Within(FloatTolerance));
+            Assert.That(actual.a, Is.EqualTo(expected.a).Within(FloatTolerance));
+        }
+
+        private Image CreateImageObject(string name, Transform parent = null)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            if (parent != null)
+            {
+                go.transform.SetParent(parent, false);
+            }
+            else
+            {
+                _createdObjects.Add(go);
+            }
+
+            return go.GetComponent<Image>();
+        }
+
+        private EventStampWidget CreateEventStampWidget(
+            string name,
+            CampusUiThemeAsset theme,
+            out Image background,
+            out Image iconImage,
+            out TMP_Text labelText)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(EventStampWidget));
+            _createdObjects.Add(go);
+
+            background = go.GetComponent<Image>();
+            iconImage = CreateImageObject(name + "_Icon", go.transform);
+
+            var labelGo = new GameObject(name + "_Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            labelGo.transform.SetParent(go.transform, false);
+            labelText = labelGo.GetComponent<TextMeshProUGUI>();
+
+            var widget = go.GetComponent<EventStampWidget>();
+            widget.ConfigureReferences(theme, background, iconImage, labelText);
+            return widget;
+        }
+
+        private static Button FindButtonByTextInCanvas(Canvas canvas, string expectedLabel)
+        {
+            Button[] buttons = canvas.GetComponentsInChildren<Button>(true);
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                TMP_Text[] texts = buttons[i].GetComponentsInChildren<TMP_Text>(true);
+                for (int j = 0; j < texts.Length; j++)
+                {
+                    if (string.Equals(texts[j].text?.Trim(), expectedLabel, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return buttons[i];
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private MainMenuUIController CreateStartFlowMenuController(
+            CareerManager careerManager,
+            out GameObject startPanel,
+            out GameObject headerPanel,
+            out GameObject profilesPanel,
+            out GameObject hubPanel,
+            out GameObject shopPanel,
+            out GameObject customizePanel,
+            out GameObject statsPanel,
+            out GameObject calendarPanel,
+            out GameObject settingsPanel,
+            out GameObject deleteConfirmModal)
+        {
+            var menuGo = new GameObject("MainMenuUIController");
+            _createdObjects.Add(menuGo);
+            var mainMenu = menuGo.AddComponent<MainMenuUIController>();
+
+            startPanel = CreatePanelObject("Panel_StartScreen");
+            headerPanel = CreatePanelObject("Panel_Header");
+            profilesPanel = CreatePanelObject("Panel_ProfilesScreen");
+            hubPanel = CreatePanelObject("Panel_GameHub");
+            shopPanel = CreatePanelObject("Panel_UpgradesModal");
+            customizePanel = CreatePanelObject("Panel_CustomizeModal");
+            statsPanel = CreatePanelObject("Panel_StatsModal");
+            calendarPanel = CreatePanelObject("Panel_AnnualCalendarModal");
+            settingsPanel = CreatePanelObject("Panel_SettingsModal");
+            deleteConfirmModal = CreatePanelObject("Modal_DeleteConfirm");
+            deleteConfirmModal.SetActive(false);
+
+            var serialized = new SerializedObject(mainMenu);
+            serialized.FindProperty("_headerPanel").objectReferenceValue = headerPanel;
+            SerializedProperty deleteModalProp = serialized.FindProperty("_deleteConfirmModal");
+            if (deleteModalProp != null)
+            {
+                deleteModalProp.objectReferenceValue = deleteConfirmModal;
+            }
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            mainMenu.SetReferences(careerManager);
+            mainMenu.SetSectionPanels(
+                profilesPanel,
+                hubPanel,
+                shopPanel,
+                statsPanel,
+                calendarPanel,
+                settingsPanel);
+            mainMenu.SetCustomizePanel(customizePanel);
+            mainMenu.SetStartPanel(startPanel);
+
+            return mainMenu;
         }
 
         [Test]
@@ -675,7 +797,18 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(File.Exists(CardRoundedSkinPath), Is.True, $"Debe existir el skin 9-Slice '{CardRoundedSkinPath}'.");
             Assert.That(File.Exists(LockIconPath), Is.True, $"Debe existir el icono Phosphor '{LockIconPath}'.");
             Assert.That(File.Exists(ClockIconPath), Is.True, $"Debe existir el icono Phosphor '{ClockIconPath}'.");
+            Assert.That(File.Exists(PlusIconPath), Is.True, $"Debe existir el icono Phosphor '{PlusIconPath}'.");
+            Assert.That(File.Exists(EventIconFreeTransitPath), Is.True, $"Debe existir el icono de evento '{EventIconFreeTransitPath}'.");
+            Assert.That(File.Exists(EventIconCampusExamsPath), Is.True, $"Debe existir el icono de evento '{EventIconCampusExamsPath}'.");
+            Assert.That(File.Exists(EventIconRoadWorksPath), Is.True, $"Debe existir el icono de evento '{EventIconRoadWorksPath}'.");
+            Assert.That(File.Exists(EventIconFestivalPath), Is.True, $"Debe existir el icono de evento '{EventIconFestivalPath}'.");
+            Assert.That(File.Exists(EventIconRainyDayPath), Is.True, $"Debe existir el icono de evento '{EventIconRainyDayPath}'.");
             Assert.That(File.Exists(BodyFontSdfPath), Is.True, $"Debe existir la fuente SDF '{BodyFontSdfPath}'.");
+
+            Assert.That(
+                AssetDatabase.LoadAssetAtPath<Sprite>(PlusIconPath),
+                Is.Not.Null,
+                $"'{PlusIconPath}' debe estar importado como Sprite.");
 
             CampusUiThemeAsset themeAsset = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(ThemeAssetPath);
             Assert.That(themeAsset, Is.Not.Null, $"No se pudo cargar CampusUiThemeAsset desde '{ThemeAssetPath}'.");
@@ -753,6 +886,28 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 FindInScene<EventSystem>(mainMenuScene),
                 Is.Not.Null,
                 "Falta EventSystem en MainMenuScene.");
+            GameObject startScreenPanel = FindGameObjectInScene(mainMenuScene, "Panel_StartScreen");
+            Assert.That(startScreenPanel, Is.Not.Null, "Falta Panel_StartScreen en MainMenuScene.");
+            Assert.That(
+                mainMenu.StartPanel,
+                Is.EqualTo(startScreenPanel),
+                "MainMenuUIController.StartPanel debe apuntar a Panel_StartScreen.");
+            Assert.That(
+                FindGameObjectInScene(mainMenuScene, "Panel_ProfilesScreen"),
+                Is.Not.Null,
+                "Falta Panel_ProfilesScreen en MainMenuScene.");
+            Assert.That(
+                FindGameObjectInScene(mainMenuScene, "Panel_GameHub"),
+                Is.Not.Null,
+                "Falta Panel_GameHub en MainMenuScene.");
+            Assert.That(
+                FindGameObjectInScene(mainMenuScene, "Card_ActionCustomize"),
+                Is.Not.Null,
+                "Falta Card_ActionCustomize en MainMenuScene.");
+            Assert.That(
+                FindGameObjectInScene(mainMenuScene, "Card_ActionUpgrades"),
+                Is.Not.Null,
+                "Falta Card_ActionUpgrades en MainMenuScene.");
             Assert.That(
                 FindGameObjectInScene(mainMenuScene, "Card_WeeklyCalendar"),
                 Is.Not.Null,
@@ -773,6 +928,27 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 FindGameObjectInScene(mainMenuScene, "Panel_UpgradesModal"),
                 Is.Not.Null,
                 "Falta Panel_UpgradesModal en MainMenuScene.");
+            Assert.That(
+                FindButtonByTextInCanvas(canvas, "Ver año completo"),
+                Is.Not.Null,
+                "Debe existir el botón 'Ver año completo' en MainMenuScene.");
+
+            bool hasDragZone = false;
+            MonoBehaviour[] canvasBehaviours = canvas.GetComponentsInChildren<MonoBehaviour>(true);
+            for (int i = 0; i < canvasBehaviours.Length; i++)
+            {
+                if (canvasBehaviours[i] != null &&
+                    string.Equals(canvasBehaviours[i].GetType().Name, "BusShowcaseDragZone", StringComparison.Ordinal))
+                {
+                    hasDragZone = true;
+                    break;
+                }
+            }
+
+            Assert.That(
+                hasDragZone,
+                Is.True,
+                "MainMenuScene debe incluir BusShowcaseDragZone sobre la zona interactiva del autobús.");
 
             Scene caceresScene = OpenSceneAdditiveForInspection(CaceresScenePath);
             GameObject campusBus = FindGameObjectInScene(caceresScene, "CampusBus");
@@ -781,6 +957,542 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 campusBus.GetComponent<BusCosmeticsVisualizer>(),
                 Is.Not.Null,
                 "'CampusBus' en CaceresCampusScene debe disponer de BusCosmeticsVisualizer.");
+        }
+
+        [Test]
+        public void MainMenuUIController_StartFlow_StartToProfilesToHub_AndManualShowcaseRotation()
+        {
+            CareerManager careerManager = CreateCareerManager();
+            MainMenuUIController mainMenu = CreateStartFlowMenuController(
+                careerManager,
+                out GameObject startPanel,
+                out GameObject headerPanel,
+                out GameObject profilesPanel,
+                out GameObject hubPanel,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _);
+
+            Assert.That(mainMenu.StartPanel, Is.SameAs(startPanel));
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Start));
+            Assert.That(startPanel.activeSelf, Is.True);
+            Assert.That(profilesPanel.activeSelf, Is.False);
+            Assert.That(hubPanel.activeSelf, Is.False);
+            Assert.That(headerPanel.activeSelf, Is.False);
+
+            // 1. Inicio -> Partidas
+            mainMenu.OpenProfilesFromStart();
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Profiles));
+            Assert.That(startPanel.activeSelf, Is.False);
+            Assert.That(profilesPanel.activeSelf, Is.True);
+            Assert.That(hubPanel.activeSelf, Is.False);
+            Assert.That(headerPanel.activeSelf, Is.False);
+
+            // 2. Partidas -> Garaje (creación y selección)
+            CareerState created = mainMenu.CreateAndSelectProfile("Marta Cáceres");
+            Assert.That(created, Is.Not.Null);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+            Assert.That(startPanel.activeSelf, Is.False);
+            Assert.That(profilesPanel.activeSelf, Is.False);
+            Assert.That(hubPanel.activeSelf, Is.True);
+            Assert.That(headerPanel.activeSelf, Is.True);
+
+            mainMenu.ExitToProfiles();
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Profiles));
+            Assert.That(profilesPanel.activeSelf, Is.True);
+            Assert.That(headerPanel.activeSelf, Is.False);
+
+            Assert.That(mainMenu.SelectProfile(created.ProfileId), Is.True);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+            Assert.That(hubPanel.activeSelf, Is.True);
+            Assert.That(headerPanel.activeSelf, Is.True);
+
+            // 3. Rotación manual del showcase 3D en el garaje
+            var busGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            _createdObjects.Add(busGo);
+            var visualizer = busGo.AddComponent<BusCosmeticsVisualizer>();
+            visualizer.ConfigureVisuals(new Renderer[] { busGo.GetComponent<MeshRenderer>() });
+
+            var showcaseGo = new GameObject("ShowcaseController");
+            _createdObjects.Add(showcaseGo);
+            var showcase = showcaseGo.AddComponent<GarageBusShowcaseController>();
+            showcase.Configure(visualizer, busGo.transform, 18f);
+
+            float initialYaw = busGo.transform.eulerAngles.y;
+            showcase.RotateManual(45f);
+            float deltaYaw = Mathf.DeltaAngle(initialYaw, busGo.transform.eulerAngles.y);
+            Assert.That(deltaYaw, Is.EqualTo(45f).Within(0.01f));
+        }
+
+        [Test]
+        public void MainMenuUIController_HandleBackAction_NavigatesBackFromAllSecondaryScreensAndModals()
+        {
+            CareerManager careerManager = CreateCareerManager();
+            MainMenuUIController mainMenu = CreateStartFlowMenuController(
+                careerManager,
+                out GameObject startPanel,
+                out GameObject headerPanel,
+                out GameObject profilesPanel,
+                out GameObject hubPanel,
+                out GameObject shopPanel,
+                out GameObject customizePanel,
+                out GameObject statsPanel,
+                out GameObject calendarPanel,
+                out GameObject settingsPanel,
+                out GameObject deleteConfirmModal);
+
+            // Desde Start, HandleBackAction no navega más atrás y devuelve false
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Start));
+            Assert.That(mainMenu.HandleBackAction(), Is.False);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Start));
+
+            // Start -> Profiles -> Settings -> Profiles -> Start
+            mainMenu.OpenProfilesFromStart();
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Profiles));
+
+            mainMenu.ShowSection(MainMenuSection.Settings);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Settings));
+            Assert.That(settingsPanel.activeSelf, Is.True);
+            Assert.That(mainMenu.HandleBackAction(), Is.True);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Profiles));
+            Assert.That(profilesPanel.activeSelf, Is.True);
+
+            Assert.That(mainMenu.HandleBackAction(), Is.True);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Start));
+            Assert.That(startPanel.activeSelf, Is.True);
+
+            // Profiles -> Hub y regreso desde Shop / Customize / Stats / Calendar / Settings
+            mainMenu.OpenProfilesFromStart();
+            CareerState career = mainMenu.CreateAndSelectProfile("Carlos Vía");
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+
+            mainMenu.ShowSection(MainMenuSection.Shop);
+            Assert.That(shopPanel.activeSelf, Is.True);
+            Assert.That(mainMenu.HandleBackAction(), Is.True);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+            Assert.That(hubPanel.activeSelf, Is.True);
+
+            mainMenu.ShowSection(MainMenuSection.Customize);
+            Assert.That(customizePanel.activeSelf, Is.True);
+            Assert.That(mainMenu.HandleBackAction(), Is.True);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+
+            mainMenu.ShowSection(MainMenuSection.Stats);
+            Assert.That(statsPanel.activeSelf, Is.True);
+            Assert.That(mainMenu.HandleBackAction(), Is.True);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+
+            mainMenu.OpenAnnualCalendar();
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Calendar));
+            Assert.That(calendarPanel.activeSelf, Is.True);
+            Assert.That(mainMenu.HandleBackAction(), Is.True);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+
+            mainMenu.ShowSection(MainMenuSection.Settings);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Settings));
+            Assert.That(mainMenu.HandleBackAction(), Is.True);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+
+            // Hub -> Profiles mediante HandleBackAction
+            Assert.That(mainMenu.HandleBackAction(), Is.True);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Profiles));
+            Assert.That(careerManager.HasActiveCareer, Is.False);
+            Assert.That(headerPanel.activeSelf, Is.False);
+            Assert.That(careerManager.Repository.ProfileExists(career.ProfileId), Is.True);
+
+            // Con modal de confirmación abierto, HandleBackAction solo cierra el modal sin salir ni borrar
+            mainMenu.RequestDeleteProfile(career.ProfileId);
+            Assert.That(mainMenu.IsDeleteConfirmationOpen, Is.True);
+            Assert.That(deleteConfirmModal.activeSelf, Is.True);
+
+            Assert.That(mainMenu.HandleBackAction(), Is.True);
+            Assert.That(mainMenu.IsDeleteConfirmationOpen, Is.False);
+            Assert.That(deleteConfirmModal.activeSelf, Is.False);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Profiles));
+            Assert.That(careerManager.Repository.ProfileExists(career.ProfileId), Is.True);
+        }
+
+        [Test]
+        public void MainMenuUIController_DeleteProfileConfirmation_CancelPreservesAndConfirmDeletes()
+        {
+            CareerManager careerManager = CreateCareerManager();
+            MainMenuUIController mainMenu = CreateStartFlowMenuController(
+                careerManager,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject deleteConfirmModal);
+
+            mainMenu.OpenProfilesFromStart();
+            CareerState career = mainMenu.CreateAndSelectProfile("Pedro Cáceres");
+            mainMenu.ExitToProfiles();
+
+            Assert.That(careerManager.ListProfiles().Count, Is.EqualTo(1));
+            Assert.That(mainMenu.IsDeleteConfirmationOpen, Is.False);
+
+            // 1. Solicitar borrado abre confirmación sin eliminar todavía el archivo
+            mainMenu.RequestDeleteProfile(career.ProfileId);
+            Assert.That(mainMenu.IsDeleteConfirmationOpen, Is.True);
+            Assert.That(deleteConfirmModal.activeSelf, Is.True);
+            Assert.That(careerManager.Repository.ProfileExists(career.ProfileId), Is.True);
+            Assert.That(careerManager.ListProfiles().Count, Is.EqualTo(1));
+
+            // 2. Cancelar cierra confirmación manteniendo el perfil intacto
+            mainMenu.CancelDeleteProfile();
+            Assert.That(mainMenu.IsDeleteConfirmationOpen, Is.False);
+            Assert.That(deleteConfirmModal.activeSelf, Is.False);
+            Assert.That(careerManager.Repository.ProfileExists(career.ProfileId), Is.True);
+            Assert.That(careerManager.ListProfiles().Count, Is.EqualTo(1));
+
+            // 3. Solicitar y confirmar borrado elimina el perfil de disco
+            mainMenu.RequestDeleteProfile(career.ProfileId);
+            Assert.That(mainMenu.IsDeleteConfirmationOpen, Is.True);
+
+            mainMenu.ConfirmDeleteProfile();
+            Assert.That(mainMenu.IsDeleteConfirmationOpen, Is.False);
+            Assert.That(deleteConfirmModal.activeSelf, Is.False);
+            Assert.That(careerManager.Repository.ProfileExists(career.ProfileId), Is.False);
+            Assert.That(careerManager.ListProfiles().Count, Is.EqualTo(0));
+            Assert.That(careerManager.HasActiveCareer, Is.False);
+        }
+
+        [Test]
+        public void MainMenuScene_HasNoDriverAvatarElements_AndKeepsActiveBusShowcase()
+        {
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+
+            GameObject[] roots = mainMenuScene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                Transform[] transforms = roots[i].GetComponentsInChildren<Transform>(true);
+                for (int j = 0; j < transforms.Length; j++)
+                {
+                    string goName = transforms[j].name;
+                    Assert.That(
+                        goName.IndexOf("Avatar", StringComparison.OrdinalIgnoreCase),
+                        Is.LessThan(0),
+                        $"MainMenuScene no debe contener elementos de avatar ('{goName}').");
+                    Assert.That(
+                        goName.IndexOf("DriverModel", StringComparison.OrdinalIgnoreCase),
+                        Is.LessThan(0),
+                        $"MainMenuScene no debe contener modelos de conductor ('{goName}').");
+                    Assert.That(
+                        goName.IndexOf("DriverCharacter", StringComparison.OrdinalIgnoreCase),
+                        Is.LessThan(0),
+                        $"MainMenuScene no debe contener personajes de conductor ('{goName}').");
+                }
+
+                Animator[] animators = roots[i].GetComponentsInChildren<Animator>(true);
+                for (int j = 0; j < animators.Length; j++)
+                {
+                    bool inCanvas = animators[j].GetComponentInParent<Canvas>(true) != null;
+                    Assert.That(
+                        inCanvas && !animators[j].isHuman,
+                        Is.True,
+                        $"No debe haber personajes ni avatares animados en el garaje 3D ('{animators[j].name}').");
+                }
+            }
+
+            GarageBusShowcaseController showcase = FindInScene<GarageBusShowcaseController>(mainMenuScene);
+            Assert.That(showcase, Is.Not.Null, "Falta GarageBusShowcaseController en MainMenuScene.");
+            Assert.That(showcase.enabled, Is.True, "GarageBusShowcaseController debe estar habilitado.");
+            Assert.That(showcase.gameObject.activeInHierarchy, Is.True, "El GameObject de GarageBusShowcaseController debe estar activo.");
+            Assert.That(showcase.ShowcaseRoot, Is.Not.Null, "ShowcaseRoot debe estar enlazado.");
+            Assert.That(showcase.ShowcaseRoot.gameObject.activeInHierarchy, Is.True, "El autobús 3D del garaje debe estar activo.");
+            Assert.That(showcase.CosmeticsVisualizer, Is.Not.Null, "BusCosmeticsVisualizer debe estar enlazado en el garaje.");
+        }
+
+        [Test]
+        public void MainMenuScene_GarageActionCardsAndNavigation_AreWiredToCustomizeUpgradesAndAnnualCalendar()
+        {
+            Assert.That(File.Exists(PlusIconPath), Is.True, $"Debe existir '{PlusIconPath}'.");
+            Sprite plusSprite = AssetDatabase.LoadAssetAtPath<Sprite>(PlusIconPath);
+            Assert.That(plusSprite, Is.Not.Null, $"'{PlusIconPath}' debe estar importado como Sprite.");
+
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+            MainMenuUIController mainMenu = FindInScene<MainMenuUIController>(mainMenuScene);
+            Canvas canvas = FindInScene<Canvas>(mainMenuScene);
+            Assert.That(mainMenu, Is.Not.Null);
+            Assert.That(canvas, Is.Not.Null);
+
+            GameObject startScreenPanel = FindGameObjectInScene(mainMenuScene, "Panel_StartScreen");
+            GameObject profilesScreenPanel = FindGameObjectInScene(mainMenuScene, "Panel_ProfilesScreen");
+            GameObject gameHubPanel = FindGameObjectInScene(mainMenuScene, "Panel_GameHub");
+            GameObject annualCalendarPanel = FindGameObjectInScene(mainMenuScene, "Panel_AnnualCalendarModal");
+            GameObject customizeModalPanel = FindGameObjectInScene(mainMenuScene, "Panel_CustomizeModal");
+            GameObject upgradesModalPanel = FindGameObjectInScene(mainMenuScene, "Panel_UpgradesModal");
+            GameObject nextShiftBrief = FindGameObjectInScene(mainMenuScene, "Card_NextShiftBrief");
+            GameObject weeklyCalendar = FindGameObjectInScene(mainMenuScene, "Card_WeeklyCalendar");
+            GameObject actionCustomizeCard = FindGameObjectInScene(mainMenuScene, "Card_ActionCustomize");
+            GameObject actionUpgradesCard = FindGameObjectInScene(mainMenuScene, "Card_ActionUpgrades");
+
+            Assert.That(startScreenPanel, Is.Not.Null, "Falta Panel_StartScreen.");
+            Assert.That(profilesScreenPanel, Is.Not.Null, "Falta Panel_ProfilesScreen.");
+            Assert.That(gameHubPanel, Is.Not.Null, "Falta Panel_GameHub.");
+            Assert.That(annualCalendarPanel, Is.Not.Null, "Falta Panel_AnnualCalendarModal.");
+            Assert.That(customizeModalPanel, Is.Not.Null, "Falta Panel_CustomizeModal.");
+            Assert.That(upgradesModalPanel, Is.Not.Null, "Falta Panel_UpgradesModal.");
+            Assert.That(nextShiftBrief, Is.Not.Null, "Falta Card_NextShiftBrief.");
+            Assert.That(weeklyCalendar, Is.Not.Null, "Falta Card_WeeklyCalendar.");
+            Assert.That(actionCustomizeCard, Is.Not.Null, "Falta Card_ActionCustomize.");
+            Assert.That(actionUpgradesCard, Is.Not.Null, "Falta Card_ActionUpgrades.");
+
+            Button customizeButton = actionCustomizeCard.GetComponent<Button>() ?? actionCustomizeCard.GetComponentInChildren<Button>(true);
+            Button upgradesButton = actionUpgradesCard.GetComponent<Button>() ?? actionUpgradesCard.GetComponentInChildren<Button>(true);
+            Button annualCalendarButton = FindButtonByTextInCanvas(canvas, "Ver año completo");
+
+            Assert.That(customizeButton, Is.Not.Null, "Card_ActionCustomize debe tener un componente Button enlazado.");
+            Assert.That(upgradesButton, Is.Not.Null, "Card_ActionUpgrades debe tener un componente Button enlazado.");
+            Assert.That(annualCalendarButton, Is.Not.Null, "Debe existir el botón 'Ver año completo' en el Hub.");
+
+            CareerManager tempCareerManager = CreateCareerManager("SceneNavCareerManager");
+            mainMenu.SetReferences(tempCareerManager);
+            mainMenu.CreateAndSelectProfile("Inspector Cáceres");
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+
+            customizeButton.onClick.Invoke();
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Customize));
+            Assert.That(customizeModalPanel.activeSelf, Is.True);
+
+            Assert.That(mainMenu.HandleBackAction(), Is.True);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+
+            upgradesButton.onClick.Invoke();
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Shop));
+            Assert.That(upgradesModalPanel.activeSelf, Is.True);
+
+            Assert.That(mainMenu.HandleBackAction(), Is.True);
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+
+            annualCalendarButton.onClick.Invoke();
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Calendar));
+            Assert.That(annualCalendarPanel.activeSelf, Is.True);
+        }
+
+        [Test]
+        public void EventStampWidget_MapsEventNaturesToThemeColorsIconsAndVisibility()
+        {
+            CampusUiThemeAsset theme = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(ThemeAssetPath)
+                                       ?? CampusUiThemeAsset.Default;
+            DailyEventCatalog catalog = DailyEventCatalog.CreateDefault();
+
+            Sprite megaphoneSprite = AssetDatabase.LoadAssetAtPath<Sprite>(EventIconFreeTransitPath);
+            Sprite examsSprite = AssetDatabase.LoadAssetAtPath<Sprite>(EventIconCampusExamsPath);
+            Sprite worksSprite = AssetDatabase.LoadAssetAtPath<Sprite>(EventIconRoadWorksPath);
+            Sprite festivalSprite = AssetDatabase.LoadAssetAtPath<Sprite>(EventIconFestivalPath);
+            Sprite rainSprite = AssetDatabase.LoadAssetAtPath<Sprite>(EventIconRainyDayPath);
+
+            Assert.That(megaphoneSprite, Is.Not.Null);
+            Assert.That(examsSprite, Is.Not.Null);
+            Assert.That(worksSprite, Is.Not.Null);
+            Assert.That(festivalSprite, Is.Not.Null);
+            Assert.That(rainSprite, Is.Not.Null);
+
+            EventStampWidget widget = CreateEventStampWidget(
+                "TestEventStampWidget",
+                theme,
+                out Image background,
+                out Image iconImage,
+                out TMP_Text labelText);
+
+            var expectedByEventId = new (string Id, string Label, DailyEventNature Nature, Color ExpectedColor, Sprite Icon)[]
+            {
+                ("FREE_TRANSIT", "GRATIS", DailyEventNature.Bonus, theme.BusGreenSoft, megaphoneSprite),
+                ("CAMPUS_EXAMS", "EXÁMENES", DailyEventNature.Neutral, theme.SignalAmber, examsSprite),
+                ("ROAD_WORKS", "OBRAS", DailyEventNature.Adverse, theme.AlertRed, worksSprite),
+                ("UNIVERSITY_FESTIVAL", "FIESTA", DailyEventNature.Bonus, theme.BusGreenSoft, festivalSprite),
+                ("RAINY_DAY", "LLUVIA", DailyEventNature.Adverse, theme.AlertRed, rainSprite)
+            };
+
+            for (int i = 0; i < expectedByEventId.Length; i++)
+            {
+                var entry = expectedByEventId[i];
+                DailyEventStamp stamp = DailyEventStampMapper.Map(catalog.GetById(entry.Id));
+                widget.ApplyStamp(stamp, theme, entry.Icon);
+
+                Assert.That(widget.gameObject.activeSelf, Is.True, $"El sello '{entry.Id}' debe activar el widget.");
+                Assert.That(widget.CurrentStamp.ShortLabel, Is.EqualTo(entry.Label));
+                Assert.That(widget.CurrentStamp.Nature, Is.EqualTo(entry.Nature));
+                AssertColorMatchesUnityColor(widget.StampColor, entry.ExpectedColor);
+                AssertColorMatchesUnityColor(background.color, entry.ExpectedColor);
+                Assert.That(iconImage.sprite, Is.SameAs(entry.Icon));
+                Assert.That(labelText.text, Is.EqualTo(entry.Label));
+            }
+
+            // Jornada sin evento debe ocultar el widget
+            widget.ApplyStamp(DailyEventStamp.None, theme, null);
+            Assert.That(widget.gameObject.activeSelf, Is.False);
+            Assert.That(widget.CurrentStamp.HasEvent, Is.False);
+
+            // Verificar integración con MainMenuUIController.SetAnnualEventStamps en las 35 celdas anuales
+            const int AnnualGridCellCount = 35;
+            CareerManager careerManager = CreateCareerManager();
+            MainMenuUIController mainMenu = CreateStartFlowMenuController(
+                careerManager,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _,
+                out GameObject _);
+
+            var annualStamps = new EventStampWidget[AnnualGridCellCount];
+            for (int i = 0; i < AnnualGridCellCount; i++)
+            {
+                annualStamps[i] = CreateEventStampWidget(
+                    $"AnnualStamp_{i}",
+                    theme,
+                    out Image _,
+                    out Image _,
+                    out TMP_Text _);
+            }
+
+            mainMenu.SetAnnualEventStamps(annualStamps);
+            mainMenu.OpenProfilesFromStart();
+            CareerState career = mainMenu.CreateAndSelectProfile("Sellos Anuales");
+            mainMenu.OpenAnnualCalendar();
+            mainMenu.SelectAnnualMonth(6);
+
+            AnnualMonthView juneView = AnnualCalendarSchedule.BuildMonth(career.Calendar, career.BaseSeed, 6);
+            for (int i = 0; i < juneView.Cells.Count; i++)
+            {
+                AnnualDayCell cell = juneView.Cells[i];
+                Assert.That(annualStamps[i].CurrentStamp.HasEvent, Is.EqualTo(cell.EventStamp.HasEvent));
+                Assert.That(annualStamps[i].gameObject.activeSelf, Is.EqualTo(cell.EventStamp.HasEvent));
+                if (cell.EventStamp.HasEvent)
+                {
+                    Assert.That(annualStamps[i].CurrentStamp.ShortLabel, Is.EqualTo(cell.EventStamp.ShortLabel));
+                }
+            }
+        }
+
+        [Test]
+        public void MainMenuScene_EventStampsAndTypography_IconsAssignedAndNoTextBelow18PxAt1080p()
+        {
+            var expectedEventIconPaths = new[]
+            {
+                EventIconFreeTransitPath,
+                EventIconCampusExamsPath,
+                EventIconRoadWorksPath,
+                EventIconFestivalPath,
+                EventIconRainyDayPath
+            };
+
+            var expectedEventSprites = new HashSet<Sprite>();
+            for (int i = 0; i < expectedEventIconPaths.Length; i++)
+            {
+                Assert.That(File.Exists(expectedEventIconPaths[i]), Is.True, $"Debe existir '{expectedEventIconPaths[i]}'.");
+                Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(expectedEventIconPaths[i]);
+                Assert.That(sprite, Is.Not.Null, $"'{expectedEventIconPaths[i]}' debe estar importado como Sprite.");
+                expectedEventSprites.Add(sprite);
+            }
+
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+            MainMenuUIController mainMenu = FindInScene<MainMenuUIController>(mainMenuScene);
+            Canvas canvas = FindInScene<Canvas>(mainMenuScene);
+            Assert.That(mainMenu, Is.Not.Null);
+            Assert.That(canvas, Is.Not.Null);
+
+            CanvasScaler scaler = canvas.GetComponent<CanvasScaler>();
+            if (scaler != null && scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize)
+            {
+                Assert.That(
+                    scaler.referenceResolution.y,
+                    Is.GreaterThanOrEqualTo(1080f),
+                    "El CanvasScaler de MainMenuScene debe tener resolución de referencia 1080p o superior.");
+            }
+
+            // Ningún texto TMP_Text en MainMenuScene puede estar por debajo de 18f a 1080p
+            TMP_Text[] allTexts = canvas.GetComponentsInChildren<TMP_Text>(true);
+            Assert.That(allTexts.Length, Is.GreaterThan(0));
+            for (int i = 0; i < allTexts.Length; i++)
+            {
+                TMP_Text text = allTexts[i];
+                Assert.That(
+                    text.fontSize,
+                    Is.GreaterThanOrEqualTo(18f),
+                    $"El texto '{text.gameObject.name}' tiene fontSize {text.fontSize:0.##} (< 18f a 1080p).");
+                if (text.enableAutoSizing)
+                {
+                    Assert.That(
+                        text.fontSizeMin,
+                        Is.GreaterThanOrEqualTo(18f),
+                        $"El texto auto-ajustable '{text.gameObject.name}' tiene fontSizeMin {text.fontSizeMin:0.##} (< 18f a 1080p).");
+                }
+            }
+
+            // Verificar sellos EventStampWidget y asignación real de iconos Events/*.png sin nulls
+            GameObject annualModal = FindGameObjectInScene(mainMenuScene, "Panel_AnnualCalendarModal");
+            Assert.That(annualModal, Is.Not.Null, "Falta Panel_AnnualCalendarModal.");
+
+            EventStampWidget[] annualStamps = annualModal.GetComponentsInChildren<EventStampWidget>(true);
+            Assert.That(
+                annualStamps.Length,
+                Is.GreaterThanOrEqualTo(35),
+                "Panel_AnnualCalendarModal debe contener los 35 EventStampWidget de la cuadrícula mensual.");
+
+            CareerManager tempCareerManager = CreateCareerManager("SceneEventStampsCareerManager");
+            mainMenu.SetReferences(tempCareerManager);
+            mainMenu.CreateAndSelectProfile("Eventos Cáceres");
+            mainMenu.OpenAnnualCalendar();
+
+            var observedEventSprites = new HashSet<Sprite>();
+            for (int month = 1; month <= AnnualCalendarSchedule.MonthCount; month++)
+            {
+                mainMenu.SelectAnnualMonth(month);
+                for (int i = 0; i < annualStamps.Length; i++)
+                {
+                    EventStampWidget stampWidget = annualStamps[i];
+                    if (!stampWidget.CurrentStamp.HasEvent)
+                    {
+                        Assert.That(
+                            stampWidget.gameObject.activeSelf,
+                            Is.False,
+                            $"El sello '{stampWidget.name}' sin evento debe ocultarse.");
+                        continue;
+                    }
+
+                    Assert.That(
+                        stampWidget.gameObject.activeSelf,
+                        Is.True,
+                        $"El sello '{stampWidget.name}' con evento '{stampWidget.CurrentStamp.ShortLabel}' debe estar activo.");
+
+                    Image[] childImages = stampWidget.GetComponentsInChildren<Image>(true);
+                    Sprite assignedIcon = null;
+                    for (int imgIndex = 0; imgIndex < childImages.Length; imgIndex++)
+                    {
+                        if (childImages[imgIndex].sprite != null && expectedEventSprites.Contains(childImages[imgIndex].sprite))
+                        {
+                            assignedIcon = childImages[imgIndex].sprite;
+                            break;
+                        }
+                    }
+
+                    Assert.That(
+                        assignedIcon,
+                        Is.Not.Null,
+                        $"El sello '{stampWidget.name}' para '{stampWidget.CurrentStamp.ShortLabel}' debe tener asignado un icono Sprite de Events/*.png sin nulls.");
+                    observedEventSprites.Add(assignedIcon);
+                }
+            }
+
+            Assert.That(
+                observedEventSprites.Count,
+                Is.EqualTo(expectedEventSprites.Count),
+                "Todos los iconos de Events/*.png deben aparecer asignados sin nulls en los eventos del calendario anual.");
         }
     }
 }

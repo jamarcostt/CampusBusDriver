@@ -101,6 +101,19 @@ namespace CampusBusDriver.Runtime.UI
         }
 
         /// <summary>
+        /// Aplica un giro manual inmediato sobre la plataforma de exhibición.
+        /// </summary>
+        public void RotateManual(float deltaDegreesYaw)
+        {
+            if (_showcaseRoot == null)
+            {
+                return;
+            }
+
+            _showcaseRoot.Rotate(Vector3.up, deltaDegreesYaw, Space.Self);
+        }
+
+        /// <summary>
         /// Enlaza una carrera activa y suscribe los cambios reactivos para refrescar la vista 3D en vivo.
         /// </summary>
         public void BindCareer(CareerState career)
