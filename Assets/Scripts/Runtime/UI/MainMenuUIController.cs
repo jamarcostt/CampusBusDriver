@@ -86,6 +86,7 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private string _gameplaySceneName = "CaceresCampusScene";
 
         [SerializeField] private GameObject _headerPanel;
+        [SerializeField] private CanvasGroup _headerCanvasGroup;
         [SerializeField] private Button _navProfilesButton;
         [SerializeField] private Button _navHubButton;
         [SerializeField] private Button _navShopButton;
@@ -466,6 +467,7 @@ namespace CampusBusDriver.Runtime.UI
                               section != MainMenuSection.Start &&
                               hasActiveCareer;
             SetPanelActive(_headerPanel, showHeader);
+            ApplyHeaderVisualState(section);
             SetPanelActive(_startPanel, section == MainMenuSection.Start);
 
             SetPanelActive(_profilesPanel, section == MainMenuSection.Profiles);
@@ -486,6 +488,27 @@ namespace CampusBusDriver.Runtime.UI
 
             RefreshAllUI();
             OnSectionChanged?.Invoke(section);
+        }
+
+        /// <summary>
+        /// Mantiene la barra global activa para la navegación y los tests, pero la oculta
+        /// visualmente en las pantallas que usan su propia cabecera de panel derecho.
+        /// </summary>
+        private void ApplyHeaderVisualState(MainMenuSection section)
+        {
+            if (_headerCanvasGroup == null)
+            {
+                return;
+            }
+
+            bool hideBehindRightPanel = section == MainMenuSection.Shop ||
+                                        section == MainMenuSection.Customize ||
+                                        section == MainMenuSection.Stats ||
+                                        section == MainMenuSection.Settings;
+
+            _headerCanvasGroup.alpha = hideBehindRightPanel ? 0f : 1f;
+            _headerCanvasGroup.blocksRaycasts = !hideBehindRightPanel;
+            _headerCanvasGroup.interactable = !hideBehindRightPanel;
         }
 
         /// <summary>
@@ -2591,27 +2614,29 @@ namespace CampusBusDriver.Runtime.UI
                     bool owned = economy.Cosmetics.IsOwned(item.Id);
                     string equippedId = economy.Cosmetics.GetEquippedId(item.Category);
                     bool equipped = string.Equals(equippedId, item.Id, StringComparison.Ordinal);
-
-                    string tmpBtnLabel = equipped
-                        ? $"{item.DisplayName} [EQUIPADO]"
-                        : (owned
-                            ? $"{item.DisplayName} [Equipar]"
-                            : string.Format(CultureInfo.InvariantCulture, "{0} ({1:F0} €)", item.DisplayName, item.Price));
+                    bool canAfford = economy.Wallet.CanAfford(item.Price);
 
                     string cardBtnLabel = equipped
                         ? "EQUIPADO"
                         : (owned
-                            ? "Equipar"
+                            ? "EQUIPAR"
                             : string.Format(CultureInfo.InvariantCulture, "{0:F0} €", item.Price));
 
                     if (_cosmeticLabels != null && i < _cosmeticLabels.Length && _cosmeticLabels[i] != null)
                     {
-                        _cosmeticLabels[i].text = tmpBtnLabel;
+                        _cosmeticLabels[i].text = item.DisplayName;
                     }
 
                     if (_cosmeticButtonLabels != null && i < _cosmeticButtonLabels.Length && _cosmeticButtonLabels[i] != null)
                     {
-                        _cosmeticButtonLabels[i].text = cardBtnLabel;
+                        TMP_Text buttonLabel = _cosmeticButtonLabels[i];
+                        buttonLabel.text = cardBtnLabel;
+                        buttonLabel.overflowMode = TextOverflowModes.Overflow;
+                        buttonLabel.color = equipped
+                            ? theme.TextOnDark
+                            : (owned
+                                ? theme.InkDark
+                                : (canAfford ? theme.SignalAmber : theme.ButtonDisabledForeground));
                     }
 
                     if (_paintSwatchPrimaryImages != null && i < _paintSwatchPrimaryImages.Length && _paintSwatchPrimaryImages[i] != null)
@@ -2626,7 +2651,20 @@ namespace CampusBusDriver.Runtime.UI
 
                     if (_cosmeticButtons != null && i < _cosmeticButtons.Length && _cosmeticButtons[i] != null)
                     {
-                        _cosmeticButtons[i].interactable = !equipped && (owned || economy.Wallet.CanAfford(item.Price));
+                        Button cosmeticButton = _cosmeticButtons[i];
+                        ButtonRole role = equipped
+                            ? ButtonRole.Primary
+                            : (owned ? ButtonRole.Secondary : ButtonRole.Neutral);
+                        CampusUiTheme.ApplyButtonRole(cosmeticButton, role, theme);
+
+                        if (equipped)
+                        {
+                            ColorBlock colors = cosmeticButton.colors;
+                            colors.disabledColor = theme.BusGreen;
+                            cosmeticButton.colors = colors;
+                        }
+
+                        cosmeticButton.interactable = !equipped && (owned || canAfford);
                     }
                 }
             }
