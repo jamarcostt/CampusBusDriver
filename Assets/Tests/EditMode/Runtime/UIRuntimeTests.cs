@@ -1,10 +1,12 @@
 using System.Collections.Generic;
+using System.Globalization;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Incidents;
 using CampusBusDriver.Core.Passengers;
+using CampusBusDriver.Core.Powertrain;
 using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Core.Route;
 using CampusBusDriver.Core.Shift;
@@ -13,6 +15,7 @@ using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.Stops;
 using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
 {
@@ -66,6 +69,24 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             return go;
         }
 
+        private Image CreateImageObject(string name)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            _createdObjects.Add(go);
+            return go.GetComponent<Image>();
+        }
+
+        private LedDotMatrixDisplay CreateLedDisplayObject(string name)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(LedDotMatrixDisplay));
+            _createdObjects.Add(go);
+            var displayText = CreateTextObject(name + "_Text");
+            displayText.transform.SetParent(go.transform, false);
+            var led = go.GetComponent<LedDotMatrixDisplay>();
+            led.ConfigureReferences(null, displayText);
+            return led;
+        }
+
         private (ShiftSessionController session, BusController bus, BusDoorController door) CreateSimulationRig()
         {
             var busGo = new GameObject("TestBus", typeof(BoxCollider), typeof(Rigidbody));
@@ -102,7 +123,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
             hud.SetReferences(session, bus, door, speedText, clockText, occupancyText, doorsText, nextStopText);
 
-            Assert.That(hud.SpeedometerText.text, Does.Contain("0 km/h").And.Contain("RPM"));
+            Assert.That(hud.SpeedometerText.text, Does.Contain("0 km/h").And.Contain("[N]").And.Not.Contain("RPM"));
             Assert.That(hud.ClockText.text, Does.Contain("09:00"));
             Assert.That(hud.ClockText.text, Does.Contain("Restante:"));
             Assert.That(hud.OccupancyText.text, Does.Contain("Pasajeros: 0 / 40"));
@@ -393,7 +414,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
             hud.SetReferences(null, null, null, speedText, clockText, occupancyText, doorsText, nextStopText);
 
-            Assert.That(hud.SpeedometerText.text, Does.Contain("0 km/h").And.Contain("RPM"));
+            Assert.That(hud.SpeedometerText.text, Does.Contain("0 km/h").And.Contain("[N]").And.Not.Contain("RPM"));
             Assert.That(hud.ClockText.text, Is.EqualTo("--:-- | Restante: --"));
             Assert.That(hud.OccupancyText.text, Is.EqualTo("Pasajeros: 0 / 40"));
             Assert.That(hud.DoorsStateText.text, Is.EqualTo("Puertas: CERRADAS"));
@@ -453,6 +474,238 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             pauseController.TogglePause();
             Assert.That(pauseController.IsPaused, Is.True);
             Assert.That(pausePanel.activeSelf, Is.True);
+        }
+
+        [Test]
+        public void DrivingHUDController_SetHudVisualReferences_FormatsSpeedometerArcClockLedAndDoors()
+        {
+            var (session, bus, door) = CreateSimulationRig();
+            session.StartShift();
+
+            var hudGo = new GameObject("HUD");
+            _createdObjects.Add(hudGo);
+            var hud = hudGo.AddComponent<DrivingHUDController>();
+
+            var clockText = CreateTextObject("ClockText");
+            var speedValueText = CreateTextObject("SpeedValueText");
+            var speedUnitText = CreateTextObject("SpeedUnitText");
+            var gearText = CreateTextObject("GearText");
+            var speedArcFill = CreateImageObject("SpeedArcFill");
+            speedArcFill.type = Image.Type.Filled;
+            var remainingClockText = CreateTextObject("RemainingClockText");
+            var nextStopHeaderText = CreateTextObject("NextStopHeaderText");
+            var nextStopLedDisplay = CreateLedDisplayObject("NextStopLedDisplay");
+            var doorIndicatorLight = CreateImageObject("DoorIndicatorLight");
+
+            hud.SetReferences(session, bus, door, null, clockText, null, null, null);
+            hud.SetHudVisualReferences(
+                speedValueText,
+                speedUnitText,
+                gearText,
+                speedArcFill,
+                remainingClockText,
+                nextStopHeaderText,
+                nextStopLedDisplay,
+                doorIndicatorLight);
+
+            Assert.That(DrivingHUDController.SpeedArcStartFill, Is.EqualTo(1f / 6f).Within(1e-5f));
+            Assert.That(DrivingHUDController.SpeedArcEndFill, Is.EqualTo(5f / 6f).Within(1e-5f));
+
+            Assert.That(hud.SpeedValueText, Is.SameAs(speedValueText));
+            Assert.That(hud.SpeedUnitText, Is.SameAs(speedUnitText));
+            Assert.That(hud.GearText, Is.SameAs(gearText));
+            Assert.That(hud.SpeedArcFill, Is.SameAs(speedArcFill));
+            Assert.That(hud.RemainingClockText, Is.SameAs(remainingClockText));
+            Assert.That(hud.NextStopHeaderText, Is.SameAs(nextStopHeaderText));
+            Assert.That(hud.NextStopLedDisplay, Is.SameAs(nextStopLedDisplay));
+            Assert.That(hud.DoorIndicatorLight, Is.SameAs(doorIndicatorLight));
+
+            // Velocímetro sin RPM + arco en reposo
+            Assert.That(hud.SpeedValueText.text, Is.EqualTo("0").And.Not.Contain("RPM"));
+            Assert.That(hud.SpeedUnitText.text, Is.EqualTo("KM/H"));
+            Assert.That(hud.GearText.text, Is.EqualTo("N"));
+            Assert.That(
+                hud.SpeedArcFill.fillAmount,
+                Is.InRange(DrivingHUDController.SpeedArcStartFill, DrivingHUDController.SpeedArcEndFill));
+            Assert.That(hud.SpeedArcFill.fillAmount, Is.EqualTo(DrivingHUDController.SpeedArcStartFill).Within(1e-4f));
+
+            // Reloj principal ("HH:mm") y tiempo restante separado ("Restan X h YY min" / "Restan YY min")
+            Assert.That(hud.ClockText.text, Is.EqualTo("09:00"));
+            Assert.That(hud.RemainingClockText.text, Is.EqualTo("Restan 3 h 00 min"));
+
+            session.Clock.Advance(12.0);
+            Assert.That(hud.ClockText.text, Is.EqualTo("09:12"));
+            Assert.That(hud.RemainingClockText.text, Is.EqualTo("Restan 2 h 48 min"));
+
+            session.Clock.Advance(123.0);
+            Assert.That(hud.ClockText.text, Is.EqualTo("11:15"));
+            Assert.That(hud.RemainingClockText.text, Is.EqualTo("Restan 45 min"));
+
+            // Display LED de próxima parada en mayúsculas
+            var esCulture = CultureInfo.GetCultureInfo("es-ES");
+            Assert.That(hud.NextStopHeaderText.text, Is.EqualTo("PRÓXIMA PARADA"));
+            Assert.That(hud.NextStopLedDisplay.CurrentText, Does.Contain("LC-01").And.Contain("CÁNOVAS"));
+            Assert.That(hud.NextStopLedDisplay.CurrentText, Is.EqualTo(hud.NextStopLedDisplay.CurrentText.ToUpper(esCulture)));
+
+            var stopGo = new GameObject("StopZone", typeof(BoxCollider));
+            _createdObjects.Add(stopGo);
+            var trigger = stopGo.AddComponent<StopZoneTrigger>();
+            trigger.Configure(0, "LC-01", "Cánovas", stopGo.transform);
+            session.RegisterStopTrigger(trigger);
+            trigger.SimulateEnter(bus);
+            hud.RefreshAll();
+
+            Assert.That(hud.NextStopHeaderText.text, Is.EqualTo("EN PARADA"));
+            Assert.That(hud.NextStopLedDisplay.CurrentText, Does.Contain("LC-01").And.Contain("CÁNOVAS"));
+            Assert.That(hud.NextStopLedDisplay.CurrentText, Is.EqualTo(hud.NextStopLedDisplay.CurrentText.ToUpper(esCulture)));
+
+            // Luz indicadora de puertas: colores distintos entre cerradas y abiertas
+            Color closedColor = hud.DoorIndicatorLight.color;
+            Assert.That(closedColor, Is.EqualTo(hud.Theme.BusGreenSoft));
+
+            door.OpenDoors();
+            Color openColor = hud.DoorIndicatorLight.color;
+            Assert.That(openColor, Is.EqualTo(hud.Theme.SignalAmber));
+            Assert.That(openColor, Is.Not.EqualTo(closedColor));
+
+            door.CloseDoors();
+            Assert.That(hud.DoorIndicatorLight.color, Is.EqualTo(closedColor));
+        }
+
+        [Test]
+        public void DrivingHUDController_VisualSpeedAndGear_UpdatesArcFillAndCompactGears()
+        {
+            var (session, bus, door) = CreateSimulationRig();
+
+            var hudGo = new GameObject("HUD");
+            _createdObjects.Add(hudGo);
+            var hud = hudGo.AddComponent<DrivingHUDController>();
+
+            var speedValueText = CreateTextObject("SpeedValueText");
+            var speedUnitText = CreateTextObject("SpeedUnitText");
+            var gearText = CreateTextObject("GearText");
+            var speedArcFill = CreateImageObject("SpeedArcFill");
+            speedArcFill.type = Image.Type.Filled;
+
+            hud.SetReferences(session, bus, door, null, null, null, null, null);
+            hud.SetHudVisualReferences(
+                speedValueText,
+                speedUnitText,
+                gearText,
+                speedArcFill,
+                null,
+                null,
+                null,
+                null);
+
+            // Drive (D1 -> "1") a 54 km/h (15 m/s)
+            bus.Transmission.SetMode(TransmissionMode.Drive);
+            bus.Rigidbody.linearVelocity = new Vector3(0f, 0f, 15f);
+            hud.RefreshAll();
+
+            float expectedT = Mathf.Clamp01(54f / bus.EffectiveMaxSpeedKmh);
+            float expectedFill = Mathf.Lerp(
+                DrivingHUDController.SpeedArcStartFill,
+                DrivingHUDController.SpeedArcEndFill,
+                expectedT);
+
+            Assert.That(hud.GearText.text, Is.EqualTo("1"));
+            Assert.That(hud.SpeedValueText.text, Is.EqualTo("54").And.Not.Contain("RPM"));
+            Assert.That(
+                hud.SpeedArcFill.fillAmount,
+                Is.InRange(DrivingHUDController.SpeedArcStartFill, DrivingHUDController.SpeedArcEndFill));
+            Assert.That(hud.SpeedArcFill.fillAmount, Is.EqualTo(expectedFill).Within(1e-3f));
+
+            // Reverse ("R") a 18 km/h (-5 m/s)
+            bus.Transmission.SetMode(TransmissionMode.Reverse);
+            bus.Rigidbody.linearVelocity = new Vector3(0f, 0f, -5f);
+            hud.RefreshAll();
+
+            Assert.That(hud.GearText.text, Is.EqualTo("R"));
+            Assert.That(hud.SpeedValueText.text, Is.EqualTo("18"));
+
+            // Clamping por encima de velocidad máxima -> SpeedArcEndFill
+            bus.Transmission.SetMode(TransmissionMode.Drive);
+            bus.Rigidbody.linearVelocity = new Vector3(0f, 0f, 40f);
+            hud.RefreshAll();
+
+            Assert.That(hud.SpeedArcFill.fillAmount, Is.EqualTo(DrivingHUDController.SpeedArcEndFill).Within(1e-4f));
+        }
+
+        [Test]
+        public void DrivingHUDController_VisualWidgetsWithoutControllers_FormatsFallbackGracefully()
+        {
+            var hudGo = new GameObject("HUD");
+            _createdObjects.Add(hudGo);
+            var hud = hudGo.AddComponent<DrivingHUDController>();
+
+            var clockText = CreateTextObject("ClockText");
+            var speedValueText = CreateTextObject("SpeedValueText");
+            var speedUnitText = CreateTextObject("SpeedUnitText");
+            var gearText = CreateTextObject("GearText");
+            var speedArcFill = CreateImageObject("SpeedArcFill");
+            speedArcFill.type = Image.Type.Filled;
+            var remainingClockText = CreateTextObject("RemainingClockText");
+            var nextStopHeaderText = CreateTextObject("NextStopHeaderText");
+            var nextStopLedDisplay = CreateLedDisplayObject("NextStopLedDisplay");
+            var doorIndicatorLight = CreateImageObject("DoorIndicatorLight");
+
+            hud.SetReferences(null, null, null, null, clockText, null, null, null);
+            hud.SetHudVisualReferences(
+                speedValueText,
+                speedUnitText,
+                gearText,
+                speedArcFill,
+                remainingClockText,
+                nextStopHeaderText,
+                nextStopLedDisplay,
+                doorIndicatorLight);
+
+            var esCulture = CultureInfo.GetCultureInfo("es-ES");
+            Assert.That(hud.SpeedValueText.text, Is.EqualTo("0").And.Not.Contain("RPM"));
+            Assert.That(hud.SpeedUnitText.text, Is.EqualTo("KM/H"));
+            Assert.That(hud.GearText.text, Is.EqualTo("N"));
+            Assert.That(hud.SpeedArcFill.fillAmount, Is.EqualTo(DrivingHUDController.SpeedArcStartFill).Within(1e-4f));
+            Assert.That(hud.ClockText.text, Is.EqualTo("--:--"));
+            Assert.That(hud.RemainingClockText.text, Is.Not.Null.And.Not.Empty);
+            Assert.That(hud.NextStopHeaderText.text, Is.Not.Null.And.Not.Empty);
+            Assert.That(hud.NextStopLedDisplay.CurrentText, Is.Not.Null.And.Not.Empty);
+            Assert.That(hud.NextStopLedDisplay.CurrentText, Is.EqualTo(hud.NextStopLedDisplay.CurrentText.ToUpper(esCulture)));
+            Assert.That(hud.DoorIndicatorLight.color, Is.EqualTo(hud.Theme.BusGreenSoft));
+        }
+
+        [Test]
+        public void StartShiftPromptUI_MinimalistWithoutDailyEventText_StartsShiftWithoutExceptions()
+        {
+            var (session, _, _) = CreateSimulationRig();
+
+            var promptGo = new GameObject("PromptUI");
+            _createdObjects.Add(promptGo);
+            var promptUI = promptGo.AddComponent<StartShiftPromptUI>();
+
+            var panel = CreatePanelObject("PromptPanel");
+            var lineText = CreateTextObject("LineText");
+            var startBtn = CreateButtonObject("StartBtn");
+
+            Assert.DoesNotThrow(() =>
+            {
+                promptUI.SetReferences(session, panel, lineText, startBtn);
+                promptUI.RefreshDailyEventDisplay();
+            });
+
+            Assert.That(promptUI.DailyEventText, Is.Null);
+            Assert.That(promptUI.PromptText, Is.SameAs(lineText));
+            Assert.That(promptUI.StartButton, Is.SameAs(startBtn));
+            Assert.That(lineText.text, Does.Contain("LÍNEA CAMPUS"));
+            Assert.That(promptUI.HasStarted, Is.False);
+            Assert.That(panel.activeSelf, Is.True);
+            Assert.That(session.IsShiftActive, Is.False);
+
+            Assert.DoesNotThrow(() => startBtn.onClick.Invoke());
+
+            Assert.That(promptUI.HasStarted, Is.True);
+            Assert.That(panel.activeSelf, Is.False);
+            Assert.That(session.IsShiftActive, Is.True);
         }
     }
 }

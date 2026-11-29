@@ -11,17 +11,20 @@ using CampusBusDriver.Core.Stops;
 using CampusBusDriver.Core.Stress;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Session;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Runtime.UI
 {
     /// <summary>
-    /// Controlador del HUD de conducción principal (INT-10).
-    /// Muestra en tiempo real velocímetro, timer/reloj de jornada, pasajeros a bordo,
-    /// aforo máximo, próxima parada en ruta y estado de las puertas.
+    /// Controlador del HUD de conducción principal (INT-10, JUG-27).
+    /// Muestra en tiempo real velocímetro radial sin tacómetro, marcha, reloj de jornada,
+    /// pasajeros a bordo, próxima parada en matriz LED, estado de puertas, estrés y claxon.
     /// </summary>
     [DisallowMultipleComponent]
     public class DrivingHUDController : MonoBehaviour
     {
+        public const float SpeedArcStartFill = 1f / 6f;
+        public const float SpeedArcEndFill = 5f / 6f;
         [Header("Theme")]
         [SerializeField] private CampusUiThemeAsset _theme;
 
@@ -63,6 +66,31 @@ namespace CampusBusDriver.Runtime.UI
 
         [Tooltip("Imagen opcional de progreso de enfriamiento del claxon.")]
         [SerializeField] private Image _hornCooldownFill;
+
+        [Header("Visual HUD Bindings (JUG-27)")]
+        [Tooltip("Valor numérico principal de velocidad en km/h.")]
+        [SerializeField] private TMP_Text _speedValueText;
+
+        [Tooltip("Etiqueta fija de unidad ('KM/H').")]
+        [SerializeField] private TMP_Text _speedUnitText;
+
+        [Tooltip("Indicador compacto de marcha ('R', 'N', '1'..'5').")]
+        [SerializeField] private TMP_Text _gearText;
+
+        [Tooltip("Imagen radial (Radial360) del arco de velocidad.")]
+        [SerializeField] private Image _speedArcFill;
+
+        [Tooltip("Texto secundario con el tiempo restante de la jornada.")]
+        [SerializeField] private TMP_Text _remainingClockText;
+
+        [Tooltip("Cabecera del display LED de parada ('PRÓXIMA PARADA' / 'EN PARADA').")]
+        [SerializeField] private TMP_Text _nextStopHeaderText;
+
+        [Tooltip("Componente LED matricial de próxima parada.")]
+        [SerializeField] private LedDotMatrixDisplay _nextStopLedDisplay;
+
+        [Tooltip("Luz indicadora circular del estado de puertas.")]
+        [SerializeField] private Image _doorIndicatorLight;
 
         private int _lastCompletedStopIndex = -1;
         private int _boardedThisStop;
@@ -113,6 +141,30 @@ namespace CampusBusDriver.Runtime.UI
 
         /// <summary>Imagen de progreso de enfriamiento del claxon.</summary>
         public Image HornCooldownFill => _hornCooldownFill;
+
+        /// <summary>Texto numérico principal de velocidad.</summary>
+        public TMP_Text SpeedValueText => _speedValueText;
+
+        /// <summary>Texto de unidad del velocímetro.</summary>
+        public TMP_Text SpeedUnitText => _speedUnitText;
+
+        /// <summary>Texto compacto de marcha.</summary>
+        public TMP_Text GearText => _gearText;
+
+        /// <summary>Imagen radial del arco del velocímetro.</summary>
+        public Image SpeedArcFill => _speedArcFill;
+
+        /// <summary>Texto secundario del tiempo restante de turno.</summary>
+        public TMP_Text RemainingClockText => _remainingClockText;
+
+        /// <summary>Cabecera del cartel LED de parada.</summary>
+        public TMP_Text NextStopHeaderText => _nextStopHeaderText;
+
+        /// <summary>Display LED matricial de próxima parada.</summary>
+        public LedDotMatrixDisplay NextStopLedDisplay => _nextStopLedDisplay;
+
+        /// <summary>Luz indicadora de estado de puertas.</summary>
+        public Image DoorIndicatorLight => _doorIndicatorLight;
 
         /// <summary>Último índice de parada completada.</summary>
         public int LastCompletedStopIndex => _lastCompletedStopIndex;
@@ -195,6 +247,31 @@ namespace CampusBusDriver.Runtime.UI
 
             UpdateStressFromSession();
             UpdateHornFromSession();
+        }
+
+        /// <summary>
+        /// Configura manualmente los elementos visuales del HUD rediseñado (JUG-27).
+        /// </summary>
+        public void SetHudVisualReferences(
+            TMP_Text speedValueText,
+            TMP_Text speedUnitText,
+            TMP_Text gearText,
+            Image speedArcFill,
+            TMP_Text remainingClockText,
+            TMP_Text nextStopHeaderText,
+            LedDotMatrixDisplay nextStopLedDisplay,
+            Image doorIndicatorLight)
+        {
+            _speedValueText = speedValueText;
+            _speedUnitText = speedUnitText;
+            _gearText = gearText;
+            _speedArcFill = speedArcFill;
+            _remainingClockText = remainingClockText;
+            _nextStopHeaderText = nextStopHeaderText;
+            _nextStopLedDisplay = nextStopLedDisplay;
+            _doorIndicatorLight = doorIndicatorLight;
+
+            RefreshAll();
         }
 
         /// <summary>
@@ -336,29 +413,60 @@ namespace CampusBusDriver.Runtime.UI
 
         private void UpdateSpeedometer()
         {
-            if (_speedometerText == null)
+            int speed = _busController != null ? Mathf.RoundToInt(_busController.CurrentSpeedKmh) : 0;
+            int gearIndex = _busController != null ? _busController.CurrentGear : 0;
+            string compactGear = gearIndex < 0
+                ? "R"
+                : (gearIndex == 0 ? "N" : gearIndex.ToString(CultureInfo.InvariantCulture));
+
+            if (_speedValueText != null)
             {
-                return;
+                _speedValueText.text = speed.ToString(CultureInfo.InvariantCulture);
             }
 
-            int speed = _busController != null ? Mathf.RoundToInt(_busController.CurrentSpeedKmh) : 0;
-            string gear = _busController != null ? _busController.CurrentGearName : "N";
-            int rpm = _busController != null ? Mathf.RoundToInt(_busController.CurrentRpm) : 800;
-            _speedometerText.text = $"{speed} km/h  [{gear}]  {rpm} RPM";
+            if (_speedUnitText != null)
+            {
+                _speedUnitText.text = "KM/H";
+            }
+
+            if (_gearText != null)
+            {
+                _gearText.text = compactGear;
+            }
+
+            if (_speedArcFill != null)
+            {
+                float maxSpeed = _busController != null && _busController.EffectiveMaxSpeedKmh > 0f
+                    ? _busController.EffectiveMaxSpeedKmh
+                    : 60f;
+                float t = Mathf.Clamp01(speed / maxSpeed);
+                _speedArcFill.fillAmount = Mathf.Lerp(SpeedArcStartFill, SpeedArcEndFill, t);
+            }
+
+            if (_speedometerText != null && _speedometerText != _speedValueText)
+            {
+                _speedometerText.text = $"{speed} km/h  [{compactGear}]";
+            }
         }
 
         private void UpdateClock()
         {
-            if (_clockText == null)
-            {
-                return;
-            }
-
             if (_sessionController != null && _sessionController.Clock != null)
             {
                 FormatClock(_sessionController.Clock.Snapshot);
+                return;
             }
-            else
+
+            if (_remainingClockText != null)
+            {
+                if (_clockText != null)
+                {
+                    _clockText.text = "--:--";
+                }
+
+                _remainingClockText.text = "Restan -- min";
+            }
+            else if (_clockText != null)
             {
                 _clockText.text = "--:-- | Restante: --";
             }
@@ -366,15 +474,25 @@ namespace CampusBusDriver.Runtime.UI
 
         private void FormatClock(ShiftClockSnapshot snapshot)
         {
-            if (_clockText == null)
-            {
-                return;
-            }
+            int remaining = Mathf.Max(0, Mathf.RoundToInt((float)snapshot.RemainingGameMinutes));
+            int hours = remaining / 60;
+            int minutes = remaining % 60;
 
-            int remainingMinutes = Mathf.Max(0, (int)Math.Round(snapshot.RemainingGameMinutes));
-            int hours = remainingMinutes / 60;
-            int minutes = remainingMinutes % 60;
-            _clockText.text = $"{snapshot.CurrentGameTime} | Restante: {hours}h {minutes:D2}m";
+            if (_remainingClockText != null)
+            {
+                if (_clockText != null)
+                {
+                    _clockText.text = snapshot.CurrentGameTime.ToString();
+                }
+
+                _remainingClockText.text = remaining >= 60
+                    ? $"Restan {hours} h {minutes:00} min"
+                    : $"Restan {remaining} min";
+            }
+            else if (_clockText != null)
+            {
+                _clockText.text = $"{snapshot.CurrentGameTime} | Restante: {hours}h {minutes:D2}m";
+            }
         }
 
         private void UpdateOccupancy()
@@ -417,25 +535,44 @@ namespace CampusBusDriver.Runtime.UI
 
         private void UpdateDoorsState()
         {
-            if (_doorsStateText == null)
+            bool open = _doorController != null && _doorController.AreDoorsOpen;
+
+            if (_doorsStateText != null)
             {
-                return;
+                _doorsStateText.text = open ? "Puertas: ABIERTAS" : "Puertas: CERRADAS";
             }
 
-            bool open = _doorController != null && _doorController.AreDoorsOpen;
-            _doorsStateText.text = open ? "Puertas: ABIERTAS" : "Puertas: CERRADAS";
+            if (_doorIndicatorLight != null)
+            {
+                CampusUiThemeAsset resolvedTheme = Theme;
+                _doorIndicatorLight.color = open ? resolvedTheme.SignalAmber : resolvedTheme.BusGreenSoft;
+            }
         }
 
         private void UpdateNextStop()
         {
-            if (_nextStopText == null)
+            if (_nextStopText == null && _nextStopHeaderText == null && _nextStopLedDisplay == null)
             {
                 return;
             }
 
             if (_sessionController == null || _sessionController.Route == null)
             {
-                _nextStopText.text = "Línea: Sin datos";
+                if (_nextStopText != null)
+                {
+                    _nextStopText.text = "Línea: Sin datos";
+                }
+
+                if (_nextStopHeaderText != null)
+                {
+                    _nextStopHeaderText.text = "PRÓXIMA PARADA";
+                }
+
+                if (_nextStopLedDisplay != null)
+                {
+                    _nextStopLedDisplay.SetDisplayText("SIN DATOS");
+                }
+
                 return;
             }
 
@@ -445,7 +582,20 @@ namespace CampusBusDriver.Runtime.UI
             if (currentStop >= 0 && currentStop < route.StopCount)
             {
                 StopDefinition stop = route.GetStop(currentStop);
-                _nextStopText.text = $"En parada: {stop.Id} {stop.DisplayName}";
+                if (_nextStopText != null)
+                {
+                    _nextStopText.text = $"En parada: {stop.Id} {stop.DisplayName}";
+                }
+
+                if (_nextStopHeaderText != null)
+                {
+                    _nextStopHeaderText.text = "EN PARADA";
+                }
+
+                if (_nextStopLedDisplay != null)
+                {
+                    _nextStopLedDisplay.SetDisplayText($"{stop.Id} {stop.DisplayName}");
+                }
             }
             else
             {
@@ -453,11 +603,37 @@ namespace CampusBusDriver.Runtime.UI
                 if (nextIndex < route.StopCount)
                 {
                     StopDefinition nextStop = route.GetStop(nextIndex);
-                    _nextStopText.text = $"Próxima parada: {nextStop.Id} {nextStop.DisplayName}";
+                    if (_nextStopText != null)
+                    {
+                        _nextStopText.text = $"Próxima parada: {nextStop.Id} {nextStop.DisplayName}";
+                    }
+
+                    if (_nextStopHeaderText != null)
+                    {
+                        _nextStopHeaderText.text = "PRÓXIMA PARADA";
+                    }
+
+                    if (_nextStopLedDisplay != null)
+                    {
+                        _nextStopLedDisplay.SetDisplayText($"{nextStop.Id} {nextStop.DisplayName}");
+                    }
                 }
                 else
                 {
-                    _nextStopText.text = "Fin de trayecto";
+                    if (_nextStopText != null)
+                    {
+                        _nextStopText.text = "Fin de trayecto";
+                    }
+
+                    if (_nextStopHeaderText != null)
+                    {
+                        _nextStopHeaderText.text = "FIN DE TRAYECTO";
+                    }
+
+                    if (_nextStopLedDisplay != null)
+                    {
+                        _nextStopLedDisplay.SetDisplayText("FIN DE TRAYECTO");
+                    }
                 }
             }
         }
