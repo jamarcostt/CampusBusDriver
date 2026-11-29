@@ -48,6 +48,9 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private string _defaultMessage =
             "LÍNEA CAMPUS - TURNO DE MAÑANA (09:00 - 12:00)\nPulsa cualquier tecla o haz clic para iniciar";
 
+        [Tooltip("Cuando está activo y _dailyEventText es nulo, mantiene el aviso compacto mostrando solo el texto principal de línea.")]
+        [SerializeField] private bool _minimalistPrompt;
+
         private string _basePromptMessage;
         private bool _isSubscribed;
 
@@ -74,6 +77,9 @@ namespace CampusBusDriver.Runtime.UI
 
         /// <summary>Cámara orbital enlazada.</summary>
         public CameraFollow CameraFollow => _cameraFollow;
+
+        /// <summary>Indica si el cartel de inicio usa modo minimalista sin volcar evento diario en el texto principal.</summary>
+        public bool MinimalistPrompt => _minimalistPrompt;
 
         private void Awake()
         {
@@ -263,7 +269,8 @@ namespace CampusBusDriver.Runtime.UI
             if (_sessionController.BoundCareer != null)
             {
                 CalendarPosition calendar = _sessionController.BoundCareer.Calendar;
-                string calendarInfo = $"Semana {calendar.WeekIndex} · {calendar.DayName} (Jornada {calendar.CurrentShiftNumber}/{calendar.Config.TotalShifts})";
+                int totalShifts = calendar.Config.TotalShifts;
+                string calendarInfo = $"Semana {calendar.WeekIndex} · {calendar.DayName} (Jornada {calendar.CurrentShiftNumber}/{totalShifts})";
                 displayContent = $"{calendarInfo}\n{formattedEvent}";
             }
 
@@ -277,9 +284,16 @@ namespace CampusBusDriver.Runtime.UI
             }
             else if (_promptText != null)
             {
-                _promptText.text = string.IsNullOrEmpty(baseMessage)
-                    ? displayContent
-                    : $"{baseMessage}\n\n{displayContent}";
+                if (_minimalistPrompt)
+                {
+                    _promptText.text = baseMessage;
+                }
+                else
+                {
+                    _promptText.text = string.IsNullOrEmpty(baseMessage)
+                        ? displayContent
+                        : $"{baseMessage}\n\n{displayContent}";
+                }
             }
         }
 

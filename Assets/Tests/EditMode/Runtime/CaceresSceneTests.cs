@@ -64,7 +64,12 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
         private T FindInScene<T>() where T : Component
         {
-            GameObject[] roots = _loadedScene.GetRootGameObjects();
+            return FindInScene<T>(_loadedScene);
+        }
+
+        private static T FindInScene<T>(Scene scene) where T : Component
+        {
+            GameObject[] roots = scene.GetRootGameObjects();
             for (int i = 0; i < roots.Length; i++)
             {
                 T component = roots[i].GetComponentInChildren<T>(true);
@@ -91,7 +96,12 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
         private GameObject FindGameObjectInScene(string name)
         {
-            GameObject[] roots = _loadedScene.GetRootGameObjects();
+            return FindGameObjectInScene(_loadedScene, name);
+        }
+
+        private static GameObject FindGameObjectInScene(Scene scene, string name)
+        {
+            GameObject[] roots = scene.GetRootGameObjects();
             for (int i = 0; i < roots.Length; i++)
             {
                 Transform[] children = roots[i].GetComponentsInChildren<Transform>(true);
@@ -312,6 +322,89 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(hudCanvas.GetComponentsInChildren<TMP_Text>(true).Length, Is.GreaterThan(0), "El Canvas de CaceresCampusScene debe contener textos TMP_Text.");
             Assert.That(hudCanvas.GetComponentsInChildren<Text>(true), Is.Empty, "El Canvas de CaceresCampusScene no debe contener textos legacy UnityEngine.UI.Text.");
             Assert.That(hudCanvas.GetComponentsInChildren<InputField>(true), Is.Empty, "El Canvas de CaceresCampusScene no debe contener InputField legacy.");
+        }
+
+        [Test]
+        public void CaceresCampusScene_HudRedesignPhase3_HasArcSpeedometerLedClockAndMinimalPrompt()
+        {
+            AssertHudRedesignPhase3(_loadedScene, ScenePath);
+        }
+
+        [TestCase("Assets/Scenes/GreyboxScene.unity")]
+        [TestCase("Assets/Scenes/AdvancedTrackScene.unity")]
+        public void DrivingTestScenes_HudRedesignPhase3_HaveCompatibleArcSpeedometerLedClockAndMinimalPrompt(string scenePath)
+        {
+            Assert.That(File.Exists(scenePath), Is.True, $"No existe el archivo de escena '{scenePath}'.");
+
+            Scene scene = SceneManager.GetSceneByPath(scenePath);
+            bool openedByTest = false;
+
+            if (!scene.IsValid() || !scene.isLoaded)
+            {
+                scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
+                openedByTest = true;
+            }
+
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True, $"La escena '{scenePath}' no pudo cargarse en EditMode.");
+                AssertHudRedesignPhase3(scene, scenePath);
+            }
+            finally
+            {
+                if (openedByTest && scene.IsValid() && scene.isLoaded)
+                {
+                    EditorSceneManager.CloseScene(scene, true);
+                }
+            }
+        }
+
+        private static void AssertHudRedesignPhase3(Scene scene, string scenePath)
+        {
+            DrivingHUDController hud = FindInScene<DrivingHUDController>(scene);
+            Assert.That(hud, Is.Not.Null, $"[{scenePath}] Falta DrivingHUDController en la escena.");
+            Assert.That(hud.SpeedometerText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener SpeedometerText enlazado.");
+            Assert.That(hud.SpeedValueText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener SpeedValueText enlazado.");
+            Assert.That(hud.SpeedUnitText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener SpeedUnitText enlazado.");
+            Assert.That(hud.GearText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener GearText enlazado.");
+            Assert.That(hud.SpeedArcFill, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener SpeedArcFill enlazado.");
+            Assert.That(hud.SpeedArcFill.type, Is.EqualTo(Image.Type.Filled), $"[{scenePath}] SpeedArcFill debe ser Image.Type.Filled.");
+            Assert.That(hud.SpeedArcFill.fillMethod, Is.EqualTo(Image.FillMethod.Radial360), $"[{scenePath}] SpeedArcFill debe usar Image.FillMethod.Radial360.");
+            Assert.That(hud.ClockText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener ClockText enlazado.");
+            Assert.That(hud.RemainingClockText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener RemainingClockText enlazado.");
+            Assert.That(hud.NextStopHeaderText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener NextStopHeaderText enlazado.");
+            Assert.That(hud.NextStopLedDisplay, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener NextStopLedDisplay enlazado.");
+            Assert.That(hud.DoorIndicatorLight, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener DoorIndicatorLight enlazado.");
+            Assert.That(hud.StressBarFill, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener StressBarFill enlazado.");
+            Assert.That(hud.StressText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener StressText enlazado.");
+            Assert.That(hud.HornStatusText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener HornStatusText enlazado.");
+
+            GameObject canvasHud = FindGameObjectInScene(scene, "Canvas_HUD");
+            Assert.That(canvasHud, Is.Not.Null, $"[{scenePath}] Falta 'Canvas_HUD' en la escena.");
+
+            TMP_Text[] hudTexts = canvasHud.GetComponentsInChildren<TMP_Text>(true);
+            Assert.That(hudTexts.Length, Is.GreaterThan(0), $"[{scenePath}] 'Canvas_HUD' debe contener componentes TMP_Text.");
+
+            for (int i = 0; i < hudTexts.Length; i++)
+            {
+                TMP_Text textComponent = hudTexts[i];
+                string content = textComponent.text ?? string.Empty;
+                Assert.That(
+                    content.IndexOf("RPM", StringComparison.OrdinalIgnoreCase),
+                    Is.LessThan(0),
+                    $"[{scenePath}] El TMP_Text '{textComponent.gameObject.name}' en Canvas_HUD no debe contener 'RPM' ('{content}').");
+                Assert.That(
+                    textComponent.overflowMode,
+                    Is.Not.EqualTo(TextOverflowModes.Ellipsis),
+                    $"[{scenePath}] El TMP_Text '{textComponent.gameObject.name}' en Canvas_HUD no debe usar TextOverflowModes.Ellipsis.");
+            }
+
+            StartShiftPromptUI startPrompt = FindInScene<StartShiftPromptUI>(scene);
+            Assert.That(startPrompt, Is.Not.Null, $"[{scenePath}] Falta StartShiftPromptUI en la escena.");
+            Assert.That(startPrompt.MinimalistPrompt, Is.True, $"[{scenePath}] StartShiftPromptUI debe tener MinimalistPrompt == true.");
+            Assert.That(startPrompt.DailyEventText, Is.Null, $"[{scenePath}] StartShiftPromptUI debe tener DailyEventText == null en modo minimalista.");
+            Assert.That(startPrompt.PromptText, Is.Not.Null, $"[{scenePath}] StartShiftPromptUI debe tener PromptText enlazado.");
+            Assert.That(startPrompt.StartButton, Is.Not.Null, $"[{scenePath}] StartShiftPromptUI debe tener StartButton enlazado.");
         }
     }
 }
