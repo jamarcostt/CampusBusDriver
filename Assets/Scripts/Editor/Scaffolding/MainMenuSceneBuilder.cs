@@ -10,11 +10,13 @@ using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Economy;
+using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Tuning;
 using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Editor.Scaffolding
 {
@@ -77,8 +79,8 @@ namespace CampusBusDriver.Editor.Scaffolding
 
         private static readonly string[] ShortMonthNames =
         {
-            "Ene", "Feb", "Mar", "Abr", "May", "Jun",
-            "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"
+            "ENE", "FEB", "MAR", "ABR", "MAY", "JUN",
+            "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"
         };
 
         [MenuItem("CampusBusDriver/Build Main Menu Scene")]
@@ -118,6 +120,167 @@ namespace CampusBusDriver.Editor.Scaffolding
             string resultJson = $"{{\"status\":\"success\",\"scene\":\"{ScenePath}\",\"buildIndex\":0}}";
             Debug.Log($"[MainMenuSceneBuilder] Escena de Menú Principal y Garaje UI 2.0 construida en {ScenePath}");
             return resultJson;
+        }
+
+        /// <summary>
+        /// Captura las pantallas de la Fase 4a (Inicio, Partidas, Garaje y Calendario anual) en 1080p y 720p.
+        /// Es defensivo: si una pantalla aún no existe, registra un aviso y continúa con el resto.
+        /// </summary>
+        [MenuItem("CampusBusDriver/Capture Phase 4a Menu Screenshots")]
+        public static string CapturePhase4aMenuScreenshots()
+        {
+            try
+            {
+                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[CapturePhase4a] No se pudo abrir '{ScenePath}': {exception.Message}");
+                return "{\"status\":\"error\",\"reason\":\"scene_open_failed\"}";
+            }
+
+            Canvas.ForceUpdateCanvases();
+
+            MainMenuUIController menuController = UnityEngine.Object.FindAnyObjectByType<MainMenuUIController>();
+            CareerManager careerManager = UnityEngine.Object.FindAnyObjectByType<CareerManager>();
+
+            const string tempProfileId = "__phase4a_capture_profile";
+            try
+            {
+                try
+                {
+                    if (careerManager != null)
+                    {
+                        careerManager.Initialize();
+
+                        // Neutraliza cualquier residuo de ejecuciones anteriores antes de reutilizar el id.
+                        PurgeCaptureProfile(careerManager, tempProfileId);
+                        careerManager.CreateProfile(tempProfileId, "Conductor de prueba");
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning($"[CapturePhase4a] No se pudo preparar el perfil de prueba: {exception.Message}");
+                }
+
+                CapturePhase4aSection(
+                    menuController,
+                    "Inicio",
+                    "Panel_StartScreen",
+                    "_Capturas/Fase4a_Inicio",
+                    () => menuController?.ShowSection(MainMenuSection.Start));
+
+                CapturePhase4aSection(
+                    menuController,
+                    "Partidas",
+                    "Panel_ProfilesScreen",
+                    "_Capturas/Fase4a_Partidas",
+                    () => menuController?.ShowSection(MainMenuSection.Profiles));
+
+                CapturePhase4aSection(
+                    menuController,
+                    "Garaje",
+                    "Panel_GameHub",
+                    "_Capturas/Fase4a_Garaje",
+                    () => menuController?.ShowSection(MainMenuSection.Hub));
+
+                CapturePhase4aSection(
+                    menuController,
+                    "Calendario anual",
+                    "Panel_AnnualCalendarModal",
+                    "_Capturas/Fase4a_CalendarioAnual",
+                    () => menuController?.ShowSection(MainMenuSection.Calendar));
+            }
+            finally
+            {
+                if (careerManager != null)
+                {
+                    try
+                    {
+                        PurgeCaptureProfile(careerManager, tempProfileId);
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogWarning($"[CapturePhase4a] No se pudo eliminar el perfil temporal: {exception.Message}");
+                    }
+                }
+            }
+
+            return "{\"status\":\"success\",\"folder\":\"_Capturas\"}";
+        }
+
+        /// <summary>
+        /// Elimina un perfil de captura del repositorio si existe, sin tocar archivos a mano.
+        /// </summary>
+        private static void PurgeCaptureProfile(CareerManager careerManager, string profileId)
+        {
+            if (careerManager == null || string.IsNullOrWhiteSpace(profileId))
+            {
+                return;
+            }
+
+            var profiles = careerManager.ListProfiles();
+            for (int i = 0; i < profiles.Count; i++)
+            {
+                if (string.Equals(profiles[i].ProfileId, profileId, StringComparison.Ordinal))
+                {
+                    careerManager.DeleteProfile(profileId);
+                    return;
+                }
+            }
+        }
+
+        private static void CapturePhase4aSection(
+            MainMenuUIController menuController,
+            string displayName,
+            string panelName,
+            string filePrefix,
+            Action showSection)
+        {
+            GameObject panel = FindSceneGameObject(panelName);
+            if (panel == null)
+            {
+                Debug.LogWarning($"[CapturePhase4a] La pantalla '{displayName}' ('{panelName}') todavía no existe; se omite su captura.");
+                return;
+            }
+
+            if (menuController == null)
+            {
+                Debug.LogWarning("[CapturePhase4a] No se encontró MainMenuUIController; se activa el panel directamente.");
+                panel.SetActive(true);
+            }
+            else
+            {
+                showSection?.Invoke();
+            }
+
+            Canvas.ForceUpdateCanvases();
+            EditorCaptureUtility.CaptureGameView($"{filePrefix}_1080.png", 1920, 1080);
+            EditorCaptureUtility.CaptureGameView($"{filePrefix}_720.png", 1280, 720);
+        }
+
+        private static GameObject FindSceneGameObject(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return null;
+            }
+
+            Scene scene = SceneManager.GetActiveScene();
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                Transform[] transforms = roots[i].GetComponentsInChildren<Transform>(true);
+                for (int j = 0; j < transforms.Length; j++)
+                {
+                    if (string.Equals(transforms[j].name, name, StringComparison.Ordinal))
+                    {
+                        return transforms[j].gameObject;
+                    }
+                }
+            }
+
+            return null;
         }
 
         private static GarageMaterialSet EnsureGarageMaterials()
@@ -744,6 +907,8 @@ namespace CampusBusDriver.Editor.Scaffolding
 
             Sprite panelSkin = theme.PanelSkin;
             Sprite cardSkin = theme.CardSkin;
+            Sprite paperSkin = theme.PaperSkin;
+            Sprite dashedSkin = theme.DashedOutlineSkin;
             Sprite buttonSkin = theme.ButtonSkin;
             Sprite pillSkin = theme.PillSkin;
             Sprite progressSkin = theme.LedHousingSkin != null ? theme.LedHousingSkin : theme.PillSkin;
@@ -768,6 +933,21 @@ namespace CampusBusDriver.Editor.Scaffolding
             Sprite iconCheck = LoadIconSprite("star.png");
 
             // =========================================================
+            // ZONA DE ARRASTRE DEL AUTOBÚS 3D (capa inferior, mitad derecha)
+            // Se crea antes que los paneles para que no bloquee la UI interactiva;
+            // C3 podrá reajustar su encuadre a la composición del Garaje.
+            // =========================================================
+            GameObject busDragZoneGo = CreatePanel(
+                canvasGo.transform,
+                "BusShowcaseDragZone",
+                new Color(0f, 0f, 0f, 0f),
+                new Vector2(0f, 0f), new Vector2(0.62f, 1f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, Vector2.zero);
+            busDragZoneGo.GetComponent<Image>().raycastTarget = true;
+            BusShowcaseDragZone busDragZone = busDragZoneGo.AddComponent<BusShowcaseDragZone>();
+            busDragZone.Configure(showcaseController, 0.45f);
+
+            // =========================================================
             // BARRA SUPERIOR ESTANDARIZADA (76 px, columna izq x=28..868)
             // =========================================================
             GameObject headerPanel = CreateSkinnedBorderedPanel(
@@ -783,14 +963,26 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0f, HeaderHeight),
                 1.4f);
 
-            // Bloque Conductor (x = 28, ancho 350 -> 28..378)
+            // Botón Atrás compartido por la barra superior (Inicio/Partidas ocultan la barra)
+            Button headerBackBtn = CreateProfilesHeaderIconButton(
+                headerPanel.transform,
+                "Btn_HeaderBack",
+                iconBack,
+                theme.SealRingSprite,
+                buttonSkin,
+                theme,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(24f, 0f), new Vector2(46f, 46f),
+                20f);
+
+            // Bloque Conductor (x = 86, ancho 240 -> 86..326)
             CreateIconImage(
                 headerPanel.transform,
                 "Icon_HeaderUser",
                 iconUser,
                 theme.OchreAccent,
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(28f, 0f), new Vector2(36f, 36f));
+                new Vector2(86f, 0f), new Vector2(36f, 36f));
 
             TextMeshProUGUI headerDriverNameText = CreateText(
                 headerPanel.transform,
@@ -801,7 +993,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextAlignmentOptions.MidlineLeft,
                 theme.TextOnDark,
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(74f, 12f), new Vector2(304f, 30f),
+                new Vector2(132f, 12f), new Vector2(240f, 30f),
                 theme,
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
@@ -815,7 +1007,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextAlignmentOptions.MidlineLeft,
                 theme.TextMutedOnDark,
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(74f, -13f), new Vector2(304f, 24f),
+                new Vector2(132f, -13f), new Vector2(240f, 24f),
                 theme,
                 FontStyles.Normal,
                 TextWrappingModes.NoWrap);
@@ -888,7 +1080,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(-386f, 0f), new Vector2(182f, 46f), ButtonRole.Neutral, 18f);
 
             Button navSettingsBtn = CreateIconButton(
-                headerPanel.transform, "Btn_NavSettings", "Configuración", iconGear,
+                headerPanel.transform, "Btn_NavSettings", "Ajustes", iconGear,
                 buttonSkin, theme,
                 new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
                 new Vector2(-176f, 0f), new Vector2(196f, 46f), ButtonRole.Neutral, 18f);
@@ -900,143 +1092,93 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(-28f, 0f), new Vector2(134f, 46f), ButtonRole.Danger, 18f);
 
             // =========================================================
-            // PANTALLA 1: GESTIÓN DE PERFILES / GUARDADOS (x=28..868)
+            // PANTALLA PARTIDAS: gestión de conductores a pantalla completa
             // =========================================================
             GameObject profilesPanel = CreateSkinnedBorderedPanel(
                 canvasGo.transform,
                 "Panel_ProfilesScreen",
                 panelSkin,
-                theme.SurfaceBase,
+                theme.SurfaceElevated,
                 theme.BorderGranite,
-                new Vector2(0f, 0f),
-                new Vector2(0f, 1f),
-                new Vector2(0f, 0.5f),
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(0.5f, 0.5f),
                 Vector2.zero,
                 Vector2.zero,
                 1.5f);
-            SetStretchOffsets(profilesPanel, LeftColumnX, 28f, LeftColumnX + LeftColumnWidth, -28f);
+            SetStretchOffsets(profilesPanel, 0f, 0f, 0f, 0f);
 
-            GameObject profilesTopBar = CreateSkinnedBorderedPanel(
+            // Cabecera full-screen: atrás (izquierda), título PARTIDAS y Ajustes (derecha)
+            Button profilesBackBtn = CreateProfilesHeaderIconButton(
                 profilesPanel.transform,
-                "Panel_ProfilesTopBar",
-                cardSkin,
-                theme.SurfaceElevated,
-                theme.BorderGranite,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -20f), new Vector2(-44f, 76f), 1.2f);
-
-            CreateIconImage(
-                profilesTopBar.transform,
-                "Icon_AppLogo",
-                iconBus,
-                theme.SignalAmber,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(20f, 0f), new Vector2(40f, 40f));
+                "Btn_ProfilesBack",
+                iconBack,
+                theme.SealRingSprite,
+                buttonSkin,
+                theme,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(56f, -48f), new Vector2(72f, 72f),
+                30f);
 
             CreateText(
-                profilesTopBar.transform,
-                "Text_AppBrandTitle",
-                "CAMPUS BUS DRIVER · CÁCERES",
-                23f,
+                profilesPanel.transform,
+                "Text_ProfilesTitle",
+                "PARTIDAS",
+                52f,
                 TextRole.Title,
                 TextAlignmentOptions.MidlineLeft,
                 theme.TextOnDark,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(74f, 11f), new Vector2(520f, 32f),
-                theme,
-                FontStyles.Bold,
-                TextWrappingModes.NoWrap);
-
-            CreateText(
-                profilesTopBar.transform,
-                "Text_AppBrandSubtitle",
-                "Selecciona o crea un perfil de conductor",
-                theme.MinTextSize,
-                TextRole.Body,
-                TextAlignmentOptions.MidlineLeft,
-                theme.TextMutedOnDark,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(74f, -14f), new Vector2(460f, 24f),
-                theme,
-                FontStyles.Normal,
-                TextWrappingModes.NoWrap);
-
-            Button profilesSettingsBtn = CreateIconButton(
-                profilesTopBar.transform, "Btn_ProfilesSettings", "Ajustes", iconGear,
-                buttonSkin, theme,
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                new Vector2(-16f, 0f), new Vector2(150f, 46f), ButtonRole.Neutral, 18f);
-
-            GameObject newProfileCard = CreateSkinnedBorderedPanel(
-                profilesPanel.transform,
-                "Card_NewProfile",
-                cardSkin,
-                theme.SurfaceElevated,
-                theme.BorderGranite,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -112f), new Vector2(-44f, 106f), 1.2f);
-
-            CreateText(
-                newProfileCard.transform,
-                "Text_NewProfileLabel",
-                "NUEVA PARTIDA",
-                theme.MinTextSize,
-                TextRole.Label,
-                TextAlignmentOptions.MidlineLeft,
-                theme.OchreAccent,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(18f, -10f), new Vector2(260f, 24f),
+                new Vector2(148f, -48f), new Vector2(720f, 88f),
                 theme,
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
 
-            TMP_InputField profileInput = CreateInputField(
-                newProfileCard.transform,
-                "Input_ProfileName",
-                "Nombre del conductor...",
-                cardSkin,
+            Button profilesSettingsBtn = CreateProfilesHeaderIconButton(
+                profilesPanel.transform,
+                "Btn_ProfilesSettings",
+                iconGear,
+                theme.SealRingSprite,
+                buttonSkin,
                 theme,
-                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f),
-                new Vector2(18f, 16f), new Vector2(-268f, 48f));
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-56f, -48f), new Vector2(72f, 72f),
+                30f);
 
-            Button createProfileBtn = CreateIconButton(
-                newProfileCard.transform,
-                "Btn_CreateProfile",
-                "+ Nueva Partida",
-                iconPlay,
-                buttonSkin, theme,
-                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(-18f, 16f), new Vector2(220f, 48f),
-                ButtonRole.Primary,
-                18f);
+            // Contenedor central de la lista (columna centrada, no columna izquierda)
+            GameObject profilesBody = new GameObject("ProfilesBody", typeof(RectTransform));
+            profilesBody.transform.SetParent(profilesPanel.transform, false);
+            RectTransform profilesBodyRt = profilesBody.GetComponent<RectTransform>();
+            profilesBodyRt.anchorMin = Vector2.zero;
+            profilesBodyRt.anchorMax = Vector2.one;
+            profilesBodyRt.offsetMin = new Vector2(300f, 40f);
+            profilesBodyRt.offsetMax = new Vector2(-300f, -190f);
+
+            // Lista de carnés de conductor con scroll vertical
+            RectTransform profilesListContent = CreateVerticalScrollList(
+                profilesBody.transform,
+                "Scroll_Profiles",
+                new Color(theme.SurfaceElevated.r, theme.SurfaceElevated.g, theme.SurfaceElevated.b, 0f),
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(0f, 36f),
+                new Vector2(0f, 0f));
 
             TextMeshProUGUI profilesFeedbackText = CreateText(
-                profilesPanel.transform,
+                profilesBody.transform,
                 "Text_ProfilesFeedback",
                 string.Empty,
                 theme.MinTextSize,
                 TextRole.Body,
                 TextAlignmentOptions.MidlineLeft,
                 theme.OchreAccent,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -226f), new Vector2(-48f, 26f),
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f),
+                new Vector2(4f, 2f), new Vector2(0f, 26f),
                 theme,
-                FontStyles.Italic);
+                FontStyles.Italic,
+                TextWrappingModes.NoWrap);
 
-            CreateText(
-                profilesPanel.transform,
-                "Text_SavedProfilesHeading",
-                "PERFILES GUARDADOS",
-                theme.MinTextSize,
-                TextRole.Label,
-                TextAlignmentOptions.MidlineLeft,
-                theme.TextMutedOnDark,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -258f), new Vector2(-48f, 24f),
-                theme,
-                FontStyles.Bold);
-
-            const int maxProfileSlots = 4;
+            const int maxProfileSlots = 10;
             GameObject[] profileCardContainers = new GameObject[maxProfileSlots];
             Button[] profileSelectButtons = new Button[maxProfileSlots];
             Button[] profileDeleteButtons = new Button[maxProfileSlots];
@@ -1047,37 +1189,57 @@ namespace CampusBusDriver.Editor.Scaffolding
 
             for (int i = 0; i < maxProfileSlots; i++)
             {
-                float y = -288f - (i * 128f);
                 GameObject card = CreateSkinnedBorderedPanel(
-                    profilesPanel.transform,
+                    profilesListContent,
                     $"Card_ProfileSlot_{i}",
-                    cardSkin,
-                    theme.SurfaceElevated,
-                    theme.BorderGranite,
+                    paperSkin,
+                    theme.PaperSurface,
+                    theme.PaperBorder,
                     new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                    new Vector2(0f, y), new Vector2(-44f, 114f), 1.3f);
+                    Vector2.zero, new Vector2(0f, 132f), 2f);
+                LayoutElement cardLayout = card.AddComponent<LayoutElement>();
+                cardLayout.preferredHeight = 132f;
+                cardLayout.minHeight = 132f;
 
-                CreateIconImage(
+                // Franja verde de servicio en el borde superior del carné.
+                GameObject cardTopStripe = CreatePanel(
                     card.transform,
+                    "Stripe_CardTop",
+                    theme.BusGreen,
+                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                    Vector2.zero, new Vector2(0f, 5f));
+                cardTopStripe.GetComponent<Image>().raycastTarget = false;
+
+                // Retrato cuadrado oscuro con silueta de usuario
+                GameObject avatarBox = CreatePanel(
+                    card.transform,
+                    "Icon_ProfileUserBox",
+                    theme.InkDark,
+                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                    new Vector2(16f, 0f), new Vector2(100f, 100f));
+                avatarBox.GetComponent<Image>().raycastTarget = false;
+                CreateIconImage(
+                    avatarBox.transform,
                     "Icon_ProfileUser",
                     iconUser,
-                    theme.OchreAccent,
-                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                    new Vector2(18f, 0f), new Vector2(40f, 40f));
+                    theme.PaperSurface,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    Vector2.zero, new Vector2(64f, 64f));
 
                 profileCardNameTexts[i] = CreateText(
                     card.transform,
                     $"Text_ProfileName_{i}",
                     $"Conductor {i + 1}",
-                    21f,
-                    TextRole.Label,
+                    theme.TitleSize,
+                    TextRole.Title,
                     TextAlignmentOptions.MidlineLeft,
-                    theme.TextOnDark,
+                    theme.InkDark,
                     new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(74f, -12f), new Vector2(360f, 30f),
+                    new Vector2(136f, -12f), new Vector2(620f, 44f),
                     theme,
                     FontStyles.Bold,
-                    TextWrappingModes.NoWrap);
+                    TextWrappingModes.NoWrap,
+                    TextOverflowModes.Truncate);
 
                 profileCardSubtitleTexts[i] = CreateText(
                     card.transform,
@@ -1086,20 +1248,21 @@ namespace CampusBusDriver.Editor.Scaffolding
                     theme.MinTextSize,
                     TextRole.Body,
                     TextAlignmentOptions.MidlineLeft,
-                    theme.TextMutedOnDark,
+                    theme.InkMuted,
                     new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(74f, -45f), new Vector2(300f, 24f),
+                    new Vector2(136f, -50f), new Vector2(420f, 26f),
                     theme,
                     FontStyles.Normal,
-                    TextWrappingModes.NoWrap);
+                    TextWrappingModes.NoWrap,
+                    TextOverflowModes.Truncate);
 
                 CreateIconImage(
                     card.transform,
                     "Icon_ProfileRep",
                     iconStar,
-                    theme.SignalAmber,
+                    theme.OchreAccent,
                     new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
-                    new Vector2(74f, 15f), new Vector2(18f, 18f));
+                    new Vector2(140f, 16f), new Vector2(18f, 18f));
                 profileCardRepTexts[i] = CreateText(
                     card.transform,
                     $"Text_ProfileRep_{i}",
@@ -1107,9 +1270,9 @@ namespace CampusBusDriver.Editor.Scaffolding
                     theme.MinTextSize,
                     TextRole.Data,
                     TextAlignmentOptions.MidlineLeft,
-                    theme.SignalAmber,
+                    theme.OchreAccent,
                     new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
-                    new Vector2(98f, 12f), new Vector2(76f, 24f),
+                    new Vector2(162f, 13f), new Vector2(90f, 26f),
                     theme,
                     FontStyles.Bold,
                     TextWrappingModes.NoWrap);
@@ -1118,9 +1281,9 @@ namespace CampusBusDriver.Editor.Scaffolding
                     card.transform,
                     "Icon_ProfileCoin",
                     iconCoin,
-                    theme.BusGreenSoft,
+                    theme.BusGreen,
                     new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
-                    new Vector2(184f, 15f), new Vector2(18f, 18f));
+                    new Vector2(270f, 16f), new Vector2(18f, 18f));
                 profileCardBalanceTexts[i] = CreateText(
                     card.transform,
                     $"Text_ProfileBalance_{i}",
@@ -1128,22 +1291,22 @@ namespace CampusBusDriver.Editor.Scaffolding
                     theme.MinTextSize,
                     TextRole.Data,
                     TextAlignmentOptions.MidlineLeft,
-                    theme.BusGreenSoft,
+                    theme.BusGreen,
                     new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
-                    new Vector2(208f, 12f), new Vector2(140f, 24f),
+                    new Vector2(292f, 13f), new Vector2(150f, 26f),
                     theme,
                     FontStyles.Bold,
                     TextWrappingModes.NoWrap);
 
-                Button loadBtn = CreateButton(
+                Button loadBtn = CreateIconOnlyButton(
                     card.transform,
                     $"Btn_ProfileSlot_{i}",
-                    "Cargar",
+                    iconPlay,
                     buttonSkin, theme,
                     new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                    new Vector2(-78f, 0f), new Vector2(132f, 48f),
-                    ButtonRole.Secondary,
-                    18f);
+                    new Vector2(-124f, 0f), new Vector2(96f, 84f),
+                    ButtonRole.Primary,
+                    40f);
 
                 Button deleteBtn = CreateIconOnlyButton(
                     card.transform,
@@ -1151,110 +1314,527 @@ namespace CampusBusDriver.Editor.Scaffolding
                     iconTrash,
                     buttonSkin, theme,
                     new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                    new Vector2(-16f, 0f), new Vector2(50f, 48f),
+                    new Vector2(-24f, 0f), new Vector2(60f, 60f),
                     ButtonRole.Danger,
-                    22f);
+                    28f);
+                Image deleteIcon = deleteBtn.transform.Find("Icon")?.GetComponent<Image>();
+                if (deleteIcon != null)
+                {
+                    deleteIcon.color = theme.InkDark;
+                }
 
                 profileCardContainers[i] = card;
                 profileSelectButtons[i] = loadBtn;
                 profileDeleteButtons[i] = deleteBtn;
             }
 
-            // =========================================================
-            // PANTALLA 2: HUB COMPACTO SIN HUECOS MUERTOS (Panel_GameHub)
-            // Ancho 840 px, anclado arriba en y=-92, altura justa 802 px
-            // =========================================================
-            GameObject hubPanel = CreateSkinnedBorderedPanel(
-                canvasGo.transform,
-                "Panel_GameHub",
-                panelSkin,
-                theme.SurfaceBase,
-                theme.BorderGranite,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(LeftColumnX, ModalTopOffset), new Vector2(LeftColumnWidth, 802f), 1.5f);
+            // Tarjeta "NUEVO CONDUCTOR" tras las tarjetas, dentro del scroll,
+            // con fondo transparente y borde discontinuo atenuado.
+            GameObject newProfileCard = CreatePanel(
+                profilesListContent,
+                "Card_NewProfile",
+                theme.TextMutedOnDark,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                Vector2.zero, new Vector2(0f, 152f));
+            Image newProfileBg = newProfileCard.GetComponent<Image>();
+            if (dashedSkin != null)
+            {
+                newProfileBg.sprite = dashedSkin;
+                newProfileBg.type = Image.Type.Sliced;
+                newProfileBg.color = theme.TextMutedOnDark;
+            }
+            else
+            {
+                newProfileBg.color = new Color(theme.SurfaceBase.r, theme.SurfaceBase.g, theme.SurfaceBase.b, 0f);
+            }
 
-            // 1. Cabecera del Hub (54 px, y = -18 -> -72)
-            GameObject hubHeaderRow = new GameObject("Header_Hub", typeof(RectTransform));
-            hubHeaderRow.transform.SetParent(hubPanel.transform, false);
-            RectTransform hubHeaderRt = hubHeaderRow.GetComponent<RectTransform>();
-            hubHeaderRt.anchorMin = new Vector2(0f, 1f);
-            hubHeaderRt.anchorMax = new Vector2(0f, 1f);
-            hubHeaderRt.pivot = new Vector2(0f, 1f);
-            hubHeaderRt.anchoredPosition = new Vector2(22f, -18f);
-            hubHeaderRt.sizeDelta = new Vector2(796f, 54f);
-
-            CreateIconImage(
-                hubHeaderRow.transform,
-                "Icon_HubBus",
-                iconBus,
-                theme.SignalAmber,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(4f, 0f), new Vector2(32f, 32f));
+            LayoutElement newProfileLayout = newProfileCard.AddComponent<LayoutElement>();
+            newProfileLayout.preferredHeight = 152f;
+            newProfileLayout.minHeight = 152f;
 
             CreateText(
-                hubHeaderRow.transform,
-                "Text_HubTitle",
-                "GARAJE PRINCIPAL · LÍNEA CAMPUS",
-                23f,
+                newProfileCard.transform,
+                "Text_NewProfileLabel",
+                "NUEVO CONDUCTOR",
+                28f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(24f, 0f), new Vector2(260f, 56f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            TMP_InputField profileInput = CreateInputField(
+                newProfileCard.transform,
+                "Input_ProfileName",
+                "Nombre...",
+                cardSkin,
+                theme,
+                new Vector2(0f, 0.5f), new Vector2(1f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(90f, 0f), new Vector2(-460f, 72f));
+
+            // Subrayado sin caja: fondo transparente y línea inferior en papel.
+            Image inputBackground = profileInput.GetComponent<Image>();
+            if (inputBackground != null)
+            {
+                inputBackground.sprite = null;
+                inputBackground.color = new Color(theme.SurfaceBase.r, theme.SurfaceBase.g, theme.SurfaceBase.b, 0f);
+            }
+
+            Outline inputOutline = profileInput.GetComponent<Outline>();
+            if (inputOutline != null)
+            {
+                UnityEngine.Object.DestroyImmediate(inputOutline);
+            }
+
+            GameObject inputUnderline = CreatePanel(
+                newProfileCard.transform,
+                "Input_ProfileNameUnderline",
+                theme.PaperBorder,
+                new Vector2(0f, 0.5f), new Vector2(1f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(90f, -37f), new Vector2(-460f, 2f));
+            inputUnderline.GetComponent<Image>().raycastTarget = false;
+
+            Button createProfileBtn = CreateIconOnlyButton(
+                newProfileCard.transform,
+                "Btn_CreateProfile",
+                LoadIconSprite("plus.png"),
+                buttonSkin, theme,
+                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+                new Vector2(-28f, 0f), new Vector2(84f, 84f),
+                ButtonRole.Primary,
+                36f);
+
+            // =========================================================
+            // PANTALLA INICIO (Panel_StartScreen, mockup 01)
+            // =========================================================
+            GameObject startPanel = new GameObject("Panel_StartScreen", typeof(RectTransform));
+            startPanel.transform.SetParent(canvasGo.transform, false);
+            RectTransform startPanelRt = startPanel.GetComponent<RectTransform>();
+            startPanelRt.anchorMin = Vector2.zero;
+            startPanelRt.anchorMax = Vector2.one;
+            startPanelRt.offsetMin = Vector2.zero;
+            startPanelRt.offsetMax = Vector2.zero;
+
+            // Velo global sutil y velo de lectura a la izquierda para dejar ver el autobús
+            GameObject startOverlay = CreatePanel(
+                startPanel.transform,
+                "Panel_StartOverlay",
+                theme.ModalHeaderOverlay,
+                Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f),
+                Vector2.zero, Vector2.zero);
+            startOverlay.GetComponent<Image>().raycastTarget = false;
+
+            // Degradado cálido por bandas solapadas: opaco a la izquierda y transparente
+            // hacia el 60-65%, sin costura vertical. Todo el color sale de SurfaceElevated.
+            const int startVeilBandCount = 24;
+            const float startVeilReach = 0.70f;
+            float startVeilStep = startVeilReach / (startVeilBandCount - 1);
+            for (int i = 0; i < startVeilBandCount; i++)
+            {
+                float t = i / (float)(startVeilBandCount - 1);
+                float start = i * startVeilStep;
+                float width = startVeilStep;
+                float fall = Mathf.InverseLerp(0.38f, 0.85f, t);
+                float alpha = 1f - (fall * fall);
+                if (alpha <= 0.001f)
+                {
+                    continue;
+                }
+
+                GameObject startVeilBand = CreatePanel(
+                    startPanel.transform,
+                    $"Panel_StartVeilBand_{i}",
+                    new Color(
+                        theme.SurfaceElevated.r,
+                        theme.SurfaceElevated.g,
+                        theme.SurfaceElevated.b,
+                        alpha),
+                    new Vector2(start, 0f),
+                    new Vector2(start + width, 1f),
+                    new Vector2(0f, 0.5f),
+                    Vector2.zero, Vector2.zero);
+                startVeilBand.GetComponent<Image>().raycastTarget = false;
+            }
+
+            // Título hero en dos líneas
+            CreateText(
+                startPanel.transform,
+                "Text_StartTitle",
+                "CAMPUS BUS",
+                136f,
+                TextRole.Title,
+                TextAlignmentOptions.TopLeft,
+                theme.TextOnDark,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(120f, -100f), new Vector2(1200f, 190f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            CreateText(
+                startPanel.transform,
+                "Text_StartTitleSecond",
+                "DRIVER",
+                136f,
+                TextRole.Title,
+                TextAlignmentOptions.TopLeft,
+                theme.TextOnDark,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(120f, -270f), new Vector2(1200f, 190f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            CreateText(
+                startPanel.transform,
+                "Text_StartSubtitle",
+                "Línea Campus · Cánovas — Campus Universitario",
+                28f,
+                TextRole.Body,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(120f, -525f), new Vector2(1100f, 48f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
+
+            // Cartel LED de línea (carcasa + rejilla + fuente Doto ámbar)
+            GameObject startLed = CreatePanel(
+                startPanel.transform,
+                "Panel_StartLed",
+                theme.LedHousingDark,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(120f, -610f), new Vector2(760f, 120f));
+            startLed.GetComponent<Image>().raycastTarget = false;
+
+            GameObject startLedGrid = CreatePanel(
+                startLed.transform,
+                "DotGridOverlay",
+                theme.LedHousingDark,
+                Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f),
+                Vector2.zero, Vector2.zero);
+            RectTransform startLedGridRt = startLedGrid.GetComponent<RectTransform>();
+            startLedGridRt.offsetMin = new Vector2(3f, 3f);
+            startLedGridRt.offsetMax = new Vector2(-3f, -3f);
+            Image startLedGridImage = startLedGrid.GetComponent<Image>();
+            startLedGridImage.raycastTarget = false;
+
+            TextMeshProUGUI startLedText = CreateText(
+                startLed.transform,
+                "Text_StartLed",
+                "LC-01 CÁNOVAS > CAMPUS",
+                theme.LedSize,
+                TextRole.Led,
+                TextAlignmentOptions.MidlineLeft,
+                theme.SignalAmber,
+                new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0.5f),
+                new Vector2(28f, 0f), new Vector2(-56f, 40f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            LedDotMatrixDisplay startLedDisplay = startLed.AddComponent<LedDotMatrixDisplay>();
+            startLedDisplay.ConfigureReferences(theme, startLedText, null, startLedGridImage, 42f);
+            startLedDisplay.SetDisplayText("LC-01 CÁNOVAS > CAMPUS");
+            CampusUiTheme.ApplyHardShadow(startLed, theme.HardShadowColor, theme.HardShadowOffset);
+
+            // CTA diegético de papel: PULSA PARA CONDUCIR
+            GameObject startCta = CreateSkinnedBorderedPanel(
+                startPanel.transform,
+                "Card_StartCta",
+                paperSkin,
+                theme.PaperSurface,
+                theme.PaperBorder,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(120f, -790f), new Vector2(600f, 120f),
+                2f);
+
+            Button startCtaButton = startCta.AddComponent<Button>();
+            Image startCtaBackground = startCta.GetComponent<Image>();
+            startCtaButton.targetGraphic = startCtaBackground;
+            startCtaButton.transition = Selectable.Transition.ColorTint;
+            ColorBlock startCtaColors = startCtaButton.colors;
+            startCtaColors.normalColor = Color.white;
+            startCtaColors.highlightedColor = Color.Lerp(Color.white, theme.BusGreenSoft, 0.16f);
+            startCtaColors.pressedColor = Color.Lerp(Color.white, theme.BorderGranite, 0.22f);
+            startCtaColors.selectedColor = Color.white;
+            startCtaColors.disabledColor = theme.ButtonDisabledBackground;
+            startCtaColors.colorMultiplier = 1f;
+            startCtaColors.fadeDuration = theme.HoverTransitionSeconds;
+            startCtaButton.colors = startCtaColors;
+
+            CreateIconImage(
+                startCta.transform,
+                "Icon_StartCtaPlay",
+                iconPlay,
+                theme.BusGreen,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(42f, 0f), new Vector2(46f, 46f));
+
+            CreateText(
+                startCta.transform,
+                "Text_StartCtaLabel",
+                "PULSA PARA CONDUCIR",
+                28f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkDark,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(112f, 0f), new Vector2(450f, 54f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            CampusUiTheme.ApplyHardShadow(startCta, theme.HardShadowColor, theme.HardShadowOffset);
+
+            // Línea discontinua ámbar de calzada en la parte inferior
+            for (int i = 0; i < 12; i++)
+            {
+                GameObject roadDash = CreatePanel(
+                    startPanel.transform,
+                    $"Dash_Road_{i}",
+                    theme.SignalAmber,
+                    new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
+                    new Vector2(30f + (i * 160f), 78f), new Vector2(110f, 4f));
+                roadDash.GetComponent<Image>().raycastTarget = false;
+            }
+
+            CreateText(
+                startPanel.transform,
+                "Text_StartVersion",
+                "v0.1",
+                18f,
+                TextRole.Body,
+                TextAlignmentOptions.TopRight,
+                theme.TextMutedOnDark,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-48f, -28f), new Vector2(120f, 28f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
+
+            // =========================================================
+            // PANTALLA 2: GARAJE / HUB A PANTALLA COMPLETA (mockup 03)
+            // =========================================================
+            GameObject hubPanel = new GameObject("Panel_GameHub", typeof(RectTransform));
+            hubPanel.transform.SetParent(canvasGo.transform, false);
+            RectTransform hubPanelRt = hubPanel.GetComponent<RectTransform>();
+            hubPanelRt.anchorMin = Vector2.zero;
+            hubPanelRt.anchorMax = Vector2.one;
+            hubPanelRt.offsetMin = Vector2.zero;
+            hubPanelRt.offsetMax = Vector2.zero;
+
+            // Fondo cálido bajo la barra superior, con velo progresivo hacia la derecha.
+            GameObject hubBackdrop = new GameObject("Panel_HubBackdrop", typeof(RectTransform));
+            hubBackdrop.transform.SetParent(hubPanel.transform, false);
+            RectTransform hubBackdropRt = hubBackdrop.GetComponent<RectTransform>();
+            hubBackdropRt.anchorMin = Vector2.zero;
+            hubBackdropRt.anchorMax = Vector2.one;
+            hubBackdropRt.offsetMin = Vector2.zero;
+            hubBackdropRt.offsetMax = new Vector2(0f, -HeaderHeight);
+
+            GameObject hubShade = CreatePanel(
+                hubBackdrop.transform,
+                "Panel_HubShade",
+                theme.ModalHeaderOverlay,
+                Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f),
+                Vector2.zero, Vector2.zero);
+            hubShade.GetComponent<Image>().raycastTarget = false;
+
+            const int hubGradientBandCount = 20;
+            const float hubGradientStart = 0.36f;
+            float hubGradientStep = (1f - hubGradientStart) / hubGradientBandCount;
+            for (int i = 0; i < hubGradientBandCount; i++)
+            {
+                float t = i / (float)(hubGradientBandCount - 1);
+                float bandStart = hubGradientStart + (i * hubGradientStep);
+                float bandAlpha = Mathf.Lerp(0f, 0.88f, t * t);
+                GameObject hubGradientBand = CreatePanel(
+                    hubBackdrop.transform,
+                    $"Panel_HubGradientBand_{i}",
+                    new Color(
+                        theme.SurfaceElevated.r,
+                        theme.SurfaceElevated.g,
+                        theme.SurfaceElevated.b,
+                        bandAlpha),
+                    new Vector2(bandStart, 0f), new Vector2(bandStart + hubGradientStep, 1f),
+                    new Vector2(0f, 0.5f), Vector2.zero, Vector2.zero);
+                hubGradientBand.GetComponent<Image>().raycastTarget = false;
+            }
+
+            GameObject hubBottomShade = CreatePanel(
+                hubBackdrop.transform,
+                "Panel_HubBottomShade",
+                new Color(
+                    theme.SurfaceBase.r,
+                    theme.SurfaceBase.g,
+                    theme.SurfaceBase.b,
+                    0.62f),
+                new Vector2(0f, 0f), new Vector2(0.42f, 0.32f), new Vector2(0f, 0f),
+                Vector2.zero, Vector2.zero);
+            hubBottomShade.GetComponent<Image>().raycastTarget = false;
+
+            // Textos heredados del hub: se mantienen cableados pero fuera de la composición.
+            TextMeshProUGUI hubHeaderText = CreateText(
+                hubPanel.transform,
+                "Text_HubHeader",
+                string.Empty,
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextOnDark,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(-4000f, -4000f), new Vector2(10f, 10f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
+            hubHeaderText.gameObject.SetActive(false);
+
+            TextMeshProUGUI hubDetailsText = CreateText(
+                hubPanel.transform,
+                "Text_HubDetails",
+                string.Empty,
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.TopLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(-4000f, -4000f), new Vector2(10f, 10f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.Normal);
+            hubDetailsText.gameObject.SetActive(false);
+
+            // Elipse ámbar bajo el autobús y pista de arrastre.
+            Image busEllipse = CreateIconImage(
+                hubPanel.transform,
+                "Ellipse_BusShowcase",
+                theme.SealRingSprite,
+                theme.SignalAmber,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(110f, -590f), new Vector2(660f, 132f));
+            busEllipse.preserveAspect = false;
+            busEllipse.gameObject.SetActive(false);
+
+            TextMeshProUGUI dragHintText = CreateText(
+                hubPanel.transform,
+                "Text_DragHint",
+                "ARRASTRA PARA GIRAR",
+                18f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(150f, -720f), new Vector2(560f, 28f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+            dragHintText.gameObject.SetActive(false);
+
+            // Información del autobús equipado y barra de mejoras.
+            GameObject hubSwatchGo = CreateSkinnedBorderedPanel(
+                hubPanel.transform,
+                "Img_HubPaintSwatch",
+                swatchSkin,
+                theme.BusGreen,
+                theme.BorderGranite,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(40f, -748f), new Vector2(24f, 24f), 1f);
+            Image hubPaintSwatchImage = hubSwatchGo.GetComponent<Image>();
+            hubPaintSwatchImage.raycastTarget = false;
+
+            GameObject hubSwatchSecGo = CreateSkinnedPanel(
+                hubSwatchGo.transform,
+                "Img_HubPaintSwatchSecondary",
+                swatchSkin,
+                theme.SignalAmber,
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(0f, 0f), new Vector2(12f, 12f), Image.Type.Sliced);
+            Image hubPaintSwatchSecondaryImage = hubSwatchSecGo.GetComponent<Image>();
+            hubPaintSwatchSecondaryImage.raycastTarget = false;
+            hubSwatchGo.SetActive(false);
+            hubSwatchSecGo.SetActive(false);
+
+            TextMeshProUGUI equippedBusSummaryText = CreateText(
+                hubPanel.transform,
+                "Text_EquippedBusSummary",
+                "Verde Campus Cáceres · Sin Accesorio",
+                26f,
                 TextRole.Title,
                 TextAlignmentOptions.MidlineLeft,
                 theme.TextOnDark,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(46f, 0f), new Vector2(540f, 36f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(76f, -748f), new Vector2(860f, 34f),
                 theme,
                 FontStyles.Bold,
-                TextWrappingModes.NoWrap);
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Truncate);
+            equippedBusSummaryText.gameObject.SetActive(false);
 
-            GameObject hubPeriodBadge = CreateSkinnedBorderedPanel(
-                hubHeaderRow.transform,
-                "Badge_HubPeriod",
-                pillSkin,
-                theme.SurfaceElevated,
-                theme.BorderGranite,
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                Vector2.zero, new Vector2(198f, 38f), 1.2f);
-            TextMeshProUGUI hubPeriodPillText = CreateText(
-                hubPeriodBadge.transform,
-                "Text_HubPeriod",
-                "Enero · Año 1",
-                theme.MinTextSize,
-                TextRole.Label,
-                TextAlignmentOptions.Center,
-                theme.OchreAccent,
-                Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(-16f, -4f),
-                theme,
-                FontStyles.Bold,
-                TextWrappingModes.NoWrap);
-
-            // 2. Card_WeeklyCalendar (352 px, y = -86 -> -438)
-            GameObject calendarCard = CreateSkinnedBorderedPanel(
+            TextMeshProUGUI hubUpgradeTotalText = CreateText(
                 hubPanel.transform,
-                "Card_WeeklyCalendar",
-                cardSkin,
-                theme.SurfaceElevated,
+                "Text_HubUpgradeTotal",
+                "MEJORAS 0 / 30",
+                20f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(40f, -790f), new Vector2(300f, 26f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+            hubUpgradeTotalText.gameObject.SetActive(false);
+
+            GameObject hubUpgradeBar = CreateSkinnedBorderedPanel(
+                hubPanel.transform,
+                "Bar_SeasonProgress",
+                pillSkin,
+                theme.ProgressTrackBackground,
                 theme.BorderGranite,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(22f, -86f), new Vector2(796f, 352f), 1.4f);
+                new Vector2(100f, -806f), new Vector2(760f, 16f),
+                1f);
+            hubUpgradeBar.GetComponent<Image>().raycastTarget = false;
 
-            CreateIconImage(
-                calendarCard.transform,
-                "Icon_CalendarHeader",
-                iconCalendar,
-                theme.CalendarCurrentAccent,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(16f, -18f), new Vector2(24f, 24f));
+            GameObject hubSeasonFillGo = CreatePanel(
+                hubUpgradeBar.transform,
+                "Img_HubSeasonProgressFill",
+                theme.SignalAmber,
+                new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(-4f, -4f));
+            Image hubSeasonProgressFill = hubSeasonFillGo.GetComponent<Image>();
+            hubSeasonProgressFill.raycastTarget = false;
+            hubSeasonProgressFill.sprite = pillSkin;
+            hubSeasonProgressFill.type = Image.Type.Filled;
+            hubSeasonProgressFill.fillMethod = Image.FillMethod.Horizontal;
+            hubSeasonProgressFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+            hubSeasonProgressFill.fillAmount = 0f;
+
+            // Cuadro de la semana actual con 7 celdas.
+            GameObject calendarCard = new GameObject("Card_WeeklyCalendar", typeof(RectTransform));
+            calendarCard.transform.SetParent(hubPanel.transform, false);
+            RectTransform calendarCardRt = calendarCard.GetComponent<RectTransform>();
+            calendarCardRt.anchorMin = new Vector2(0f, 1f);
+            calendarCardRt.anchorMax = new Vector2(0f, 1f);
+            calendarCardRt.pivot = new Vector2(0f, 1f);
+            calendarCardRt.anchoredPosition = new Vector2(100f, -840f);
+            calendarCardRt.sizeDelta = new Vector2(900f, 210f);
 
             TextMeshProUGUI calendarHeaderTitleText = CreateText(
                 calendarCard.transform,
                 "Text_CalendarHeaderTitle",
-                "Enero · Año 1 · SEMANA 1/52",
-                theme.MinTextSize,
-                TextRole.Label,
+                "Enero · SEMANA 1/52",
+                22f,
+                TextRole.Title,
                 TextAlignmentOptions.MidlineLeft,
                 theme.TextOnDark,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(48f, -15f), new Vector2(360f, 30f),
+                new Vector2(0f, 0f), new Vector2(650f, 32f),
                 theme,
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
@@ -1268,23 +1848,13 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextAlignmentOptions.MidlineRight,
                 theme.OchreAccent,
                 new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-240f, -15f), new Vector2(150f, 30f),
+                new Vector2(-140f, 0f), new Vector2(220f, 30f),
                 theme,
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
 
-            Button openAnnualCalendarBtn = CreateIconButton(
-                calendarCard.transform,
-                "Btn_OpenAnnualCalendar",
-                "Ver Año Completo",
-                iconCalendar,
-                buttonSkin, theme,
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-16f, -12f), new Vector2(214f, 38f),
-                ButtonRole.Secondary,
-                18f);
+            TextMeshProUGUI hubPeriodPillText = calendarHeaderTitleText;
 
-            // 7 viñetas interactivas LUN..DOM
             Button[] calendarDayButtons = new Button[DayCodes.Length];
             Image[] calendarDayBgs = new Image[DayCodes.Length];
             Outline[] calendarDayOutlines = new Outline[DayCodes.Length];
@@ -1294,12 +1864,11 @@ namespace CampusBusDriver.Editor.Scaffolding
             Image[] calendarDayStatusIcons = new Image[DayCodes.Length];
             GameObject[] calendarDayTodayBadges = new GameObject[DayCodes.Length];
 
-            const float tileWidth = 102f;
-            const float tileGap = 8f;
-            const float tileStartX = 17f;
+            const float hubTileWidth = 100f;
+            const float hubTileGap = 10f;
             for (int i = 0; i < DayCodes.Length; i++)
             {
-                float x = tileStartX + i * (tileWidth + tileGap);
+                float x = i * (hubTileWidth + hubTileGap);
                 GameObject tileGo = new GameObject($"DayTile_{DayCodes[i]}", typeof(RectTransform), typeof(Image), typeof(Button));
                 tileGo.transform.SetParent(calendarCard.transform, false);
 
@@ -1307,8 +1876,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                 tileRt.anchorMin = new Vector2(0f, 1f);
                 tileRt.anchorMax = new Vector2(0f, 1f);
                 tileRt.pivot = new Vector2(0f, 1f);
-                tileRt.anchoredPosition = new Vector2(x, -60f);
-                tileRt.sizeDelta = new Vector2(tileWidth, 176f);
+                tileRt.anchoredPosition = new Vector2(x, -44f);
+                tileRt.sizeDelta = new Vector2(hubTileWidth, 150f);
 
                 Image tileImg = tileGo.GetComponent<Image>();
                 CampusUiTheme.ApplyImageSkin(tileImg, cardSkin, theme.SurfaceElevated);
@@ -1323,12 +1892,26 @@ namespace CampusBusDriver.Editor.Scaffolding
                     tileGo.transform,
                     "Text_DayCode",
                     DayCodes[i],
-                    19f,
+                    18f,
+                    TextRole.Label,
+                    TextAlignmentOptions.Center,
+                    theme.TextMutedOnDark,
+                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                    new Vector2(0f, -8f), new Vector2(-8f, 24f),
+                    theme,
+                    FontStyles.Bold,
+                    TextWrappingModes.NoWrap);
+
+                CreateText(
+                    tileGo.transform,
+                    "Text_DayNumber",
+                    (i + 1).ToString(),
+                    38f,
                     TextRole.Title,
                     TextAlignmentOptions.Center,
                     theme.TextOnDark,
-                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                    new Vector2(0f, -10f), new Vector2(-8f, 28f),
+                    new Vector2(0f, 0.5f), new Vector2(1f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new Vector2(0f, -4f), new Vector2(-8f, 56f),
                     theme,
                     FontStyles.Bold,
                     TextWrappingModes.NoWrap);
@@ -1341,11 +1924,12 @@ namespace CampusBusDriver.Editor.Scaffolding
                     TextRole.Label,
                     TextAlignmentOptions.Center,
                     theme.TextMutedOnDark,
-                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                    new Vector2(0f, -40f), new Vector2(-8f, 24f),
+                    new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
+                    new Vector2(0f, 36f), new Vector2(-8f, 20f),
                     theme,
                     FontStyles.Bold,
                     TextWrappingModes.NoWrap);
+                shiftText.gameObject.SetActive(false);
 
                 TextMeshProUGUI hoursText = CreateText(
                     tileGo.transform,
@@ -1355,19 +1939,20 @@ namespace CampusBusDriver.Editor.Scaffolding
                     TextRole.Body,
                     TextAlignmentOptions.Center,
                     theme.TextMutedOnDark,
-                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                    new Vector2(0f, -66f), new Vector2(-8f, 24f),
+                    new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
+                    new Vector2(0f, 14f), new Vector2(-8f, 20f),
                     theme,
                     FontStyles.Normal,
                     TextWrappingModes.NoWrap);
+                hoursText.gameObject.SetActive(false);
 
                 GameObject todayBadge = CreateSkinnedPanel(
                     tileGo.transform,
                     "Badge_Today",
                     pillSkin,
                     theme.CalendarCurrentAccent,
-                    new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                    new Vector2(0f, 8f), new Vector2(64f, 24f));
+                    new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
+                    new Vector2(-4f, 4f), new Vector2(40f, 18f));
                 todayBadge.GetComponent<Image>().raycastTarget = false;
                 CreateText(
                     todayBadge.transform,
@@ -1390,7 +1975,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                     iconCheck,
                     theme.CalendarCompletedText,
                     new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                    new Vector2(0f, 38f), new Vector2(22f, 22f));
+                    new Vector2(0f, 22f), new Vector2(20f, 20f));
                 statusIcon.enabled = false;
 
                 calendarDayButtons[i] = tileBtn;
@@ -1403,7 +1988,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 calendarDayTodayBadges[i] = todayBadge;
             }
 
-            // Franja inferior del calendario semanal
+            // Franja de detalle usada por el controller; oculta para respetar el mockup.
             GameObject detailStrip = CreateSkinnedBorderedPanel(
                 calendarCard.transform,
                 "Panel_CalendarDetailStrip",
@@ -1411,7 +1996,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme.SurfaceBase,
                 theme.BorderGranite,
                 new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 14f), new Vector2(-32f, 88f), 1.2f);
+                new Vector2(0f, 8f), new Vector2(0f, 80f), 1.2f);
 
             Image calendarDetailIcon = CreateIconImage(
                 detailStrip.transform,
@@ -1449,57 +2034,178 @@ namespace CampusBusDriver.Editor.Scaffolding
                 FontStyles.Normal,
                 TextWrappingModes.NoWrap);
 
-            // 3. Card_NextShiftBrief (148 px, y = -452 -> -600): 2 tarjetas redondeadas lado a lado
-            GameObject briefRow = new GameObject("Card_NextShiftBrief", typeof(RectTransform));
-            briefRow.transform.SetParent(hubPanel.transform, false);
-            RectTransform briefRt = briefRow.GetComponent<RectTransform>();
-            briefRt.anchorMin = new Vector2(0f, 1f);
-            briefRt.anchorMax = new Vector2(0f, 1f);
-            briefRt.pivot = new Vector2(0f, 1f);
-            briefRt.anchoredPosition = new Vector2(22f, -452f);
-            briefRt.sizeDelta = new Vector2(796f, 148f);
+            detailStrip.SetActive(false);
 
-            GameObject nextShiftCard = CreateSkinnedBorderedPanel(
-                briefRow.transform,
-                "Card_NextShift",
-                cardSkin,
-                theme.SurfaceElevated,
-                theme.BorderGranite,
+            // Tarjetas centrales de acción.
+            GameObject customizeCard = CreateSkinnedBorderedPanel(
+                hubPanel.transform,
+                "Card_ActionCustomize",
+                paperSkin,
+                theme.PaperSurface,
+                theme.PaperBorder,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                Vector2.zero, new Vector2(391f, 148f), 1.3f);
+                new Vector2(960f, -130f), new Vector2(400f, 340f),
+                2f);
+
+            Button customizeActionBtn = customizeCard.AddComponent<Button>();
+            Image customizeCardBg = customizeCard.GetComponent<Image>();
+            customizeActionBtn.targetGraphic = customizeCardBg;
+            customizeActionBtn.transition = Selectable.Transition.ColorTint;
+            ColorBlock customizeColors = customizeActionBtn.colors;
+            customizeColors.normalColor = Color.white;
+            customizeColors.highlightedColor = Color.Lerp(Color.white, theme.BusGreenSoft, 0.14f);
+            customizeColors.pressedColor = Color.Lerp(Color.white, theme.PaperBorder, 0.22f);
+            customizeColors.selectedColor = Color.white;
+            customizeColors.disabledColor = theme.ButtonDisabledBackground;
+            customizeColors.colorMultiplier = 1f;
+            customizeColors.fadeDuration = theme.HoverTransitionSeconds;
+            customizeActionBtn.colors = customizeColors;
+
+            GameObject customizeAccent = CreatePanel(
+                customizeCard.transform,
+                "Accent_ActionCustomize",
+                theme.BusGreen,
+                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f),
+                Vector2.zero, new Vector2(6f, 0f));
+            customizeAccent.GetComponent<Image>().raycastTarget = false;
 
             CreateIconImage(
-                nextShiftCard.transform,
-                "Icon_NextShiftClock",
-                iconClock,
-                theme.OchreAccent,
+                customizeCard.transform,
+                "Icon_ActionCustomize",
+                LoadIconSprite("paint-brush.png"),
+                theme.InkDark,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(16f, -16f), new Vector2(22f, 22f));
+                new Vector2(32f, -34f), new Vector2(56f, 56f));
+
+            CreateText(
+                customizeCard.transform,
+                "Text_ActionCustomizeTitle",
+                "PERSONALIZAR\nAUTOBÚS",
+                32f,
+                TextRole.Title,
+                TextAlignmentOptions.TopLeft,
+                theme.InkDark,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                new Vector2(32f, -118f), new Vector2(-48f, 110f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.Normal);
+
+            CreateText(
+                customizeCard.transform,
+                "Text_ActionCustomizeSubtitle",
+                "Color y accesorios",
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.TopLeft,
+                theme.InkMuted,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f),
+                new Vector2(32f, 26f), new Vector2(-48f, 28f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
+
+            CampusUiTheme.ApplyHardShadow(customizeCard, theme.HardShadowColor, theme.HardShadowOffset);
+
+            GameObject upgradesCard = CreateSkinnedBorderedPanel(
+                hubPanel.transform,
+                "Card_ActionUpgrades",
+                paperSkin,
+                theme.PaperSurface,
+                theme.PaperBorder,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(960f, -500f), new Vector2(400f, 340f),
+                2f);
+
+            Button upgradesActionBtn = upgradesCard.AddComponent<Button>();
+            Image upgradesCardBg = upgradesCard.GetComponent<Image>();
+            upgradesActionBtn.targetGraphic = upgradesCardBg;
+            upgradesActionBtn.transition = Selectable.Transition.ColorTint;
+            ColorBlock upgradesColors = upgradesActionBtn.colors;
+            upgradesColors.normalColor = Color.white;
+            upgradesColors.highlightedColor = Color.Lerp(Color.white, theme.BusGreenSoft, 0.14f);
+            upgradesColors.pressedColor = Color.Lerp(Color.white, theme.PaperBorder, 0.22f);
+            upgradesColors.selectedColor = Color.white;
+            upgradesColors.disabledColor = theme.ButtonDisabledBackground;
+            upgradesColors.colorMultiplier = 1f;
+            upgradesColors.fadeDuration = theme.HoverTransitionSeconds;
+            upgradesActionBtn.colors = upgradesColors;
+
+            GameObject upgradesAccent = CreatePanel(
+                upgradesCard.transform,
+                "Accent_ActionUpgrades",
+                theme.OchreAccent,
+                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f),
+                Vector2.zero, new Vector2(6f, 0f));
+            upgradesAccent.GetComponent<Image>().raycastTarget = false;
+
+            CreateIconImage(
+                upgradesCard.transform,
+                "Icon_ActionUpgrades",
+                iconWrench,
+                theme.InkDark,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(32f, -34f), new Vector2(56f, 56f));
+
+            CreateText(
+                upgradesCard.transform,
+                "Text_ActionUpgradesTitle",
+                "MEJORAS",
+                32f,
+                TextRole.Title,
+                TextAlignmentOptions.TopLeft,
+                theme.InkDark,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                new Vector2(32f, -150f), new Vector2(-48f, 48f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            TextMeshProUGUI hubUpgradeCardSubtitleText = CreateText(
+                upgradesCard.transform,
+                "Text_ActionUpgradesSubtitle",
+                "Tienda · 0/30 instaladas",
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.TopLeft,
+                theme.InkMuted,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f),
+                new Vector2(32f, 26f), new Vector2(-48f, 28f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
+
+            CampusUiTheme.ApplyHardShadow(upgradesCard, theme.HardShadowColor, theme.HardShadowOffset);
+
+            // Tarjeta de próximo turno.
+            GameObject nextShiftCard = CreateSkinnedBorderedPanel(
+                hubPanel.transform,
+                "Card_NextShiftBrief",
+                paperSkin,
+                theme.PaperSurface,
+                theme.PaperBorder,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(1400f, -130f), new Vector2(460f, 340f),
+                2f);
+
+            GameObject nextShiftStripe = CreatePanel(
+                nextShiftCard.transform,
+                "Stripe_NextShift",
+                theme.BusGreen,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                Vector2.zero, new Vector2(0f, 6f));
+            nextShiftStripe.GetComponent<Image>().raycastTarget = false;
 
             CreateText(
                 nextShiftCard.transform,
                 "Text_NextShiftHeading",
                 "PRÓXIMO TURNO",
-                theme.MinTextSize,
+                20f,
                 TextRole.Label,
                 TextAlignmentOptions.MidlineLeft,
-                theme.TextMutedOnDark,
+                theme.InkMuted,
                 new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                new Vector2(46f, -15f), new Vector2(-60f, 24f),
-                theme,
-                FontStyles.Bold,
-                TextWrappingModes.NoWrap);
-
-            TextMeshProUGUI nextShiftSummaryText = CreateText(
-                nextShiftCard.transform,
-                "Text_NextShiftSummary",
-                "09:00 - 12:00 · 6 paradas",
-                22f,
-                TextRole.Title,
-                TextAlignmentOptions.MidlineLeft,
-                theme.TextOnDark,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                new Vector2(16f, -52f), new Vector2(-32f, 34f),
+                new Vector2(24f, -28f), new Vector2(-48f, 28f),
                 theme,
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
@@ -1507,131 +2213,128 @@ namespace CampusBusDriver.Editor.Scaffolding
             TextMeshProUGUI nextShiftEventText = CreateText(
                 nextShiftCard.transform,
                 "Text_NextShiftEvent",
-                "Jor 1/260 · Jornada Normal",
-                theme.MinTextSize,
-                TextRole.Body,
+                "LUNES · JORNADA 1",
+                24f,
+                TextRole.Title,
                 TextAlignmentOptions.MidlineLeft,
                 theme.OchreAccent,
-                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f),
-                new Vector2(16f, 18f), new Vector2(-32f, 28f),
-                theme,
-                FontStyles.Normal,
-                TextWrappingModes.NoWrap);
-
-            GameObject equippedBusCard = CreateSkinnedBorderedPanel(
-                briefRow.transform,
-                "Card_EquippedBus",
-                cardSkin,
-                theme.SurfaceElevated,
-                theme.BorderGranite,
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                Vector2.zero, new Vector2(391f, 148f), 1.3f);
-
-            CreateIconImage(
-                equippedBusCard.transform,
-                "Icon_EquippedBus",
-                iconBus,
-                theme.SignalAmber,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(16f, -16f), new Vector2(22f, 22f));
-
-            CreateText(
-                equippedBusCard.transform,
-                "Text_EquippedBusHeading",
-                "AUTOBÚS ACTUAL",
-                theme.MinTextSize,
-                TextRole.Label,
-                TextAlignmentOptions.MidlineLeft,
-                theme.TextMutedOnDark,
                 new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                new Vector2(46f, -15f), new Vector2(-60f, 24f),
+                new Vector2(24f, -62f), new Vector2(-48f, 34f),
                 theme,
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
 
-            GameObject hubSwatchGo = CreateSkinnedBorderedPanel(
-                equippedBusCard.transform,
-                "Img_HubPaintSwatch",
-                swatchSkin,
+            TextMeshProUGUI nextShiftSummaryText = CreateText(
+                nextShiftCard.transform,
+                "Text_NextShiftSummary",
+                "09:00 - 12:00",
+                44f,
+                TextRole.Title,
+                TextAlignmentOptions.TopLeft,
+                theme.InkDark,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                new Vector2(24f, -108f), new Vector2(-48f, 200f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.Normal);
+
+            CampusUiTheme.ApplyHardShadow(nextShiftCard, theme.HardShadowColor, theme.HardShadowOffset);
+
+            // Botón protagonista de comenzar jornada.
+            GameObject playShiftGo = CreatePanel(
+                hubPanel.transform,
+                "Btn_PlayShift",
                 theme.BusGreen,
-                theme.BorderGranite,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(16f, -54f), new Vector2(44f, 44f), 1.4f, Image.Type.Sliced);
-            Image hubPaintSwatchImage = hubSwatchGo.GetComponent<Image>();
-            hubPaintSwatchImage.raycastTarget = false;
+                new Vector2(1400f, -500f), new Vector2(460f, 230f));
+            Image playShiftBg = playShiftGo.GetComponent<Image>();
+            playShiftBg.raycastTarget = true;
 
-            GameObject hubSwatchSecGo = CreateSkinnedPanel(
-                hubSwatchGo.transform,
-                "Img_HubPaintSwatchSecondary",
-                swatchSkin,
-                theme.SignalAmber,
-                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(2f, -2f), new Vector2(18f, 18f), Image.Type.Sliced);
-            Image hubPaintSwatchSecondaryImage = hubSwatchSecGo.GetComponent<Image>();
-            hubPaintSwatchSecondaryImage.raycastTarget = false;
+            Button playShiftBtn = playShiftGo.AddComponent<Button>();
+            playShiftBtn.targetGraphic = playShiftBg;
+            CampusUiTheme.ApplyButtonRole(playShiftBtn, ButtonRole.Primary, theme);
 
-            TextMeshProUGUI equippedBusSummaryText = CreateText(
-                equippedBusCard.transform,
-                "Text_EquippedBusSummary",
-                "Verde Campus Cáceres · Sin Accesorio",
-                theme.MinTextSize,
-                TextRole.Label,
-                TextAlignmentOptions.MidlineLeft,
+            CreateIconImage(
+                playShiftGo.transform,
+                "Icon_PlayShift",
+                iconPlay,
+                theme.TextOnDark,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-36f, -32f), new Vector2(64f, 64f));
+
+            CreateText(
+                playShiftGo.transform,
+                "Text_PlayShiftTitle",
+                "COMENZAR\nJORNADA",
+                36f,
+                TextRole.Title,
+                TextAlignmentOptions.TopLeft,
                 theme.TextOnDark,
                 new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                new Vector2(72f, -52f), new Vector2(-86f, 44f),
+                new Vector2(34f, -32f), new Vector2(-140f, 120f),
                 theme,
-                FontStyles.Bold);
+                FontStyles.Bold,
+                TextWrappingModes.Normal);
 
-            TextMeshProUGUI hubUpgradeTotalText = CreateText(
-                equippedBusCard.transform,
-                "Text_HubUpgradeTotal",
-                "Mejoras instaladas: 0 / 30",
-                theme.MinTextSize,
+            CreateText(
+                playShiftGo.transform,
+                "Text_PlayShiftSubtitle",
+                "Cáceres · Línea Campus",
+                20f,
                 TextRole.Body,
-                TextAlignmentOptions.MidlineLeft,
-                theme.SignalAmber,
-                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f),
-                new Vector2(72f, 18f), new Vector2(-86f, 26f),
+                TextAlignmentOptions.BottomRight,
+                theme.TextOnDark,
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(-34f, 24f), new Vector2(360f, 28f),
                 theme,
                 FontStyles.Normal,
                 TextWrappingModes.NoWrap);
 
-            // 4. Fila de botones (72 px, y = -614 -> -686)
-            Button navCustomizeBtn = CreateIconButton(
+            // Botón de calendario anual con borde ámbar.
+            GameObject annualButtonGo = CreatePanel(
                 hubPanel.transform,
-                "Btn_NavCustomize",
-                "Personalizar Autobús",
-                iconCustomize,
-                buttonSkin, theme,
+                "Btn_OpenAnnualCalendar",
+                theme.SurfaceElevated,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(22f, -614f), new Vector2(391f, 72f),
-                ButtonRole.Secondary,
-                18f);
+                new Vector2(1400f, -860f), new Vector2(460f, 90f));
+            Image annualButtonBg = annualButtonGo.GetComponent<Image>();
+            annualButtonBg.raycastTarget = true;
+            CampusUiTheme.ApplyBorder(annualButtonGo, theme.SignalAmber, 2f);
 
-            Button navShopBtn = CreateIconButton(
-                hubPanel.transform,
-                "Btn_NavShop",
-                "Tienda de Mejoras",
-                iconWrench,
-                buttonSkin, theme,
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-22f, -614f), new Vector2(391f, 72f),
-                ButtonRole.Secondary,
-                18f);
+            Button openAnnualCalendarBtn = annualButtonGo.AddComponent<Button>();
+            openAnnualCalendarBtn.targetGraphic = annualButtonBg;
+            openAnnualCalendarBtn.transition = Selectable.Transition.ColorTint;
+            ColorBlock annualColors = openAnnualCalendarBtn.colors;
+            annualColors.normalColor = Color.white;
+            annualColors.highlightedColor = Color.Lerp(Color.white, theme.SignalAmber, 0.16f);
+            annualColors.pressedColor = Color.Lerp(Color.white, theme.BorderGranite, 0.22f);
+            annualColors.selectedColor = Color.white;
+            annualColors.disabledColor = theme.ButtonDisabledBackground;
+            annualColors.colorMultiplier = 1f;
+            annualColors.fadeDuration = theme.HoverTransitionSeconds;
+            openAnnualCalendarBtn.colors = annualColors;
 
-            // 5. CTA Protagonista (82 px, y = -700 -> -782)
-            Button playShiftBtn = CreateIconButton(
-                hubPanel.transform,
-                "Btn_PlayShift",
-                "COMENZAR JORNADA (CÁCERES)",
-                iconPlay,
-                buttonSkin, theme,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -700f), new Vector2(796f, 82f),
-                ButtonRole.Primary,
-                24f);
+            CreateIconImage(
+                annualButtonGo.transform,
+                "Icon_OpenAnnualCalendar",
+                iconCalendar,
+                theme.SignalAmber,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(24f, 0f), new Vector2(34f, 34f));
 
+            CreateText(
+                annualButtonGo.transform,
+                "Text_OpenAnnualCalendar",
+                "VER AÑO COMPLETO",
+                24f,
+                TextRole.Title,
+                TextAlignmentOptions.MidlineLeft,
+                theme.SignalAmber,
+                new Vector2(0f, 0.5f), new Vector2(1f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(72f, 0f), new Vector2(-96f, 34f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
             // =========================================================
             // SUBVENTANA 1: TIENDA DE MEJORAS (Panel_UpgradesModal)
             // =========================================================
@@ -2100,53 +2803,87 @@ namespace CampusBusDriver.Editor.Scaffolding
             statsKpiValues[7] = statAbandonedValueText;
 
             // =========================================================
-            // SUBVENTANA 4: CALENDARIO ANUAL INT-08 (Panel_AnnualCalendarModal)
+            // SUBVENTANA 4: CALENDARIO ANUAL A PANTALLA COMPLETA (mockup 04)
             // =========================================================
-            GameObject annualCalendarPanel = CreateLeftModalPanel(canvasGo.transform, "Panel_AnnualCalendarModal", panelSkin, theme);
-            Button annualCalendarBackBtn = CreateModalHeader(
+            GameObject annualCalendarPanel = CreateSkinnedBorderedPanel(
+                canvasGo.transform,
+                "Panel_AnnualCalendarModal",
+                panelSkin,
+                theme.SurfaceElevated,
+                theme.BorderGranite,
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(0.5f, 0.5f),
+                Vector2.zero,
+                Vector2.zero,
+                1.5f);
+            SetStretchOffsets(annualCalendarPanel, 0f, 0f, 0f, 0f);
+
+            GameObject annualShade = CreatePanel(
                 annualCalendarPanel.transform,
-                "CALENDARIO ANUAL · AÑO 1",
-                iconCalendar,
-                theme.CalendarCurrentAccent,
+                "Panel_AnnualShade",
+                theme.ModalHeaderOverlay,
+                Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f),
+                Vector2.zero, Vector2.zero);
+            annualShade.GetComponent<Image>().raycastTarget = false;
+
+            Button annualCalendarBackBtn = CreateProfilesHeaderIconButton(
+                annualCalendarPanel.transform,
+                "Btn_AnnualCalendarBack",
                 iconBack,
-                null,
+                theme.SealRingSprite,
+                buttonSkin,
                 theme,
-                out _,
-                out TextMeshProUGUI annualCalendarTitleText);
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(56f, -40f), new Vector2(68f, 68f),
+                28f);
+
+            TextMeshProUGUI annualCalendarTitleText = CreateText(
+                annualCalendarPanel.transform,
+                "Text_AnnualCalendarTitle",
+                "CALENDARIO ANUAL · AÑO 1",
+                52f,
+                TextRole.Title,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextOnDark,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(146f, -24f), new Vector2(1100f, 72f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
 
             TextMeshProUGUI annualCalendarMonthSubtitleText = CreateText(
                 annualCalendarPanel.transform,
                 "Text_AnnualMonthSubtitle",
                 "Enero · Semanas 1-5 · Mes en curso",
-                theme.MinTextSize,
+                22f,
                 TextRole.Body,
-                TextAlignmentOptions.MidlineRight,
-                theme.OchreAccent,
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-22f, -24f), new Vector2(280f, 26f),
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(148f, -94f), new Vector2(1100f, 28f),
                 theme,
                 FontStyles.Normal,
                 TextWrappingModes.NoWrap);
 
-            // Botonera 12 meses (2 filas x 6)
+            // Selector de 12 meses en una sola fila.
             Button[] annualMonthButtons = new Button[AnnualCalendarSchedule.MonthCount];
             Image[] annualMonthBackgrounds = new Image[AnnualCalendarSchedule.MonthCount];
             Outline[] annualMonthOutlines = new Outline[AnnualCalendarSchedule.MonthCount];
 
+            const float annualMonthWidth = 80f;
+            const float annualMonthGap = 6f;
+            const float annualMonthStartX = 64f;
             for (int m = 0; m < AnnualCalendarSchedule.MonthCount; m++)
             {
-                int col = m % 6;
-                int row = m / 6;
-                float x = 22f + col * (126f + 8f);
-                float y = -86f - row * (38f + 8f);
-
+                float x = annualMonthStartX + m * (annualMonthWidth + annualMonthGap);
                 Button monthBtn = CreateButton(
                     annualCalendarPanel.transform,
                     $"Btn_AnnualMonth_{m + 1}",
                     ShortMonthNames[m],
                     buttonSkin, theme,
                     new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(x, y), new Vector2(126f, 38f),
+                    new Vector2(x, -148f), new Vector2(annualMonthWidth, 44f),
                     ButtonRole.Neutral,
                     18f);
                 Outline monthOutline = CampusUiTheme.ApplyBorder(monthBtn.gameObject, theme.BorderGranite, 1.2f);
@@ -2155,11 +2892,12 @@ namespace CampusBusDriver.Editor.Scaffolding
                 annualMonthOutlines[m] = monthOutline;
             }
 
-            // Cabecera LUN..DOM
-            const float annualCellWidth = 106f;
-            const float annualCellHeight = 108f;
+            // Cabecera LUN..DOM y cuadrícula 5x7.
+            const float annualCellWidth = 136f;
+            const float annualCellHeight = 126f;
             const float annualCellGap = 8f;
-            const float annualGridStartX = 25f;
+            const float annualGridStartX = 64f;
+            const float annualGridStartY = -230f;
 
             for (int d = 0; d < DayCodes.Length; d++)
             {
@@ -2173,13 +2911,12 @@ namespace CampusBusDriver.Editor.Scaffolding
                     TextAlignmentOptions.Center,
                     d < 5 ? theme.TextMutedOnDark : theme.CalendarWeekendText,
                     new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(x, -180f), new Vector2(annualCellWidth, 24f),
+                    new Vector2(x, -200f), new Vector2(annualCellWidth, 24f),
                     theme,
                     FontStyles.Bold,
                     TextWrappingModes.NoWrap);
             }
 
-            // Cuadrícula 5x7 (35 casillas)
             const int annualCellCount = 35;
             GameObject[] annualDayCellContainers = new GameObject[annualCellCount];
             Button[] annualDayCellButtons = new Button[annualCellCount];
@@ -2191,13 +2928,14 @@ namespace CampusBusDriver.Editor.Scaffolding
             Image[] annualDayEventIcons = new Image[annualCellCount];
             Image[] annualDayLockIcons = new Image[annualCellCount];
             GameObject[] annualDayTodayBadges = new GameObject[annualCellCount];
+            EventStampWidget[] annualStamps = new EventStampWidget[annualCellCount];
 
             for (int i = 0; i < annualCellCount; i++)
             {
                 int col = i % 7;
                 int row = i / 7;
                 float x = annualGridStartX + col * (annualCellWidth + annualCellGap);
-                float y = -210f - row * (annualCellHeight + annualCellGap);
+                float y = annualGridStartY - row * (annualCellHeight + annualCellGap);
 
                 GameObject cellGo = new GameObject($"AnnualDayCell_{i}", typeof(RectTransform), typeof(Image), typeof(Button));
                 cellGo.transform.SetParent(annualCalendarPanel.transform, false);
@@ -2221,12 +2959,12 @@ namespace CampusBusDriver.Editor.Scaffolding
                     cellGo.transform,
                     "Text_CellDayNumber",
                     (i + 1).ToString(),
-                    theme.MinTextSize,
+                    32f,
                     TextRole.Title,
-                    TextAlignmentOptions.MidlineLeft,
+                    TextAlignmentOptions.TopLeft,
                     theme.TextOnDark,
                     new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(9f, -6f), new Vector2(36f, 24f),
+                    new Vector2(10f, -8f), new Vector2(64f, 38f),
                     theme,
                     FontStyles.Bold,
                     TextWrappingModes.NoWrap);
@@ -2237,7 +2975,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                     iconLock,
                     theme.TextMutedOnDark,
                     new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                    new Vector2(-8f, -9f), new Vector2(16f, 16f));
+                    new Vector2(-8f, -10f), new Vector2(16f, 16f));
                 lockIcon.enabled = false;
 
                 Image eventIcon = CreateIconImage(
@@ -2246,8 +2984,9 @@ namespace CampusBusDriver.Editor.Scaffolding
                     iconWarning,
                     theme.OchreAccent,
                     new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                    new Vector2(-28f, -9f), new Vector2(16f, 16f));
+                    new Vector2(-28f, -10f), new Vector2(16f, 16f));
                 eventIcon.enabled = false;
+                eventIcon.gameObject.SetActive(false);
 
                 GameObject cellTodayBadge = CreateSkinnedPanel(
                     cellGo.transform,
@@ -2255,7 +2994,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                     pillSkin,
                     theme.CalendarCurrentAccent,
                     new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                    new Vector2(-6f, -6f), new Vector2(48f, 22f));
+                    new Vector2(-6f, -6f), new Vector2(46f, 20f));
                 cellTodayBadge.GetComponent<Image>().raycastTarget = false;
                 CreateText(
                     cellTodayBadge.transform,
@@ -2280,8 +3019,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                     TextRole.Label,
                     TextAlignmentOptions.MidlineLeft,
                     theme.TextMutedOnDark,
-                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                    new Vector2(9f, -32f), new Vector2(-18f, 22f),
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                    new Vector2(10f, -46f), new Vector2(84f, 22f),
                     theme,
                     FontStyles.Bold,
                     TextWrappingModes.NoWrap);
@@ -2295,11 +3034,63 @@ namespace CampusBusDriver.Editor.Scaffolding
                     TextAlignmentOptions.TopLeft,
                     theme.TextMutedOnDark,
                     new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f),
-                    new Vector2(9f, 6f), new Vector2(-18f, 46f),
+                    new Vector2(10f, 38f), new Vector2(-20f, 54f),
                     theme,
                     FontStyles.Normal,
                     TextWrappingModes.Normal,
                     TextOverflowModes.Truncate);
+                cellEventText.gameObject.SetActive(false);
+
+                // Sello de evento diario: exactamente uno por celda.
+                GameObject stampGo = new GameObject(
+                    $"EventStamp_{i}",
+                    typeof(RectTransform),
+                    typeof(Image),
+                    typeof(EventStampWidget));
+                stampGo.transform.SetParent(cellGo.transform, false);
+
+                RectTransform stampRt = stampGo.GetComponent<RectTransform>();
+                stampRt.anchorMin = new Vector2(1f, 0f);
+                stampRt.anchorMax = new Vector2(1f, 0f);
+                stampRt.pivot = new Vector2(1f, 0f);
+                stampRt.anchoredPosition = new Vector2(-8f, 8f);
+                stampRt.sizeDelta = new Vector2(108f, 30f);
+                stampRt.localRotation = Quaternion.Euler(0f, 0f, -8f);
+
+                Image stampBackground = stampGo.GetComponent<Image>();
+                stampBackground.sprite = pillSkin;
+                stampBackground.type = Image.Type.Sliced;
+                stampBackground.color = theme.TextMutedOnDark;
+                stampBackground.raycastTarget = false;
+
+                Image stampIcon = CreateIconImage(
+                    stampGo.transform,
+                    "Icon_EventStamp",
+                    null,
+                    theme.InkDark,
+                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                    new Vector2(6f, 0f), new Vector2(16f, 16f));
+                stampIcon.enabled = false;
+
+                TextMeshProUGUI stampLabel = CreateText(
+                    stampGo.transform,
+                    "Text_EventStamp",
+                    string.Empty,
+                    theme.MinTextSize,
+                    TextRole.Label,
+                    TextAlignmentOptions.MidlineLeft,
+                    theme.InkDark,
+                    new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0.5f),
+                    new Vector2(22f, 0f), new Vector2(-24f, 0f),
+                    theme,
+                    FontStyles.Bold,
+                    TextWrappingModes.NoWrap,
+                    TextOverflowModes.Truncate);
+
+                EventStampWidget stampWidget = stampGo.GetComponent<EventStampWidget>();
+                stampWidget.ConfigureReferences(theme, stampBackground, stampIcon, stampLabel);
+                stampWidget.ApplyStamp(DailyEventStamp.None, theme, null);
+                annualStamps[i] = stampWidget;
 
                 annualDayCellContainers[i] = cellGo;
                 annualDayCellButtons[i] = cellBtn;
@@ -2313,34 +3104,127 @@ namespace CampusBusDriver.Editor.Scaffolding
                 annualDayTodayBadges[i] = cellTodayBadge;
             }
 
-            // Tarjeta inferior del día seleccionado en Calendario Anual
+            // Leyenda inferior izquierda con los tres tonos de naturaleza.
+            GameObject annualLegend = new GameObject("Panel_AnnualLegend", typeof(RectTransform));
+            annualLegend.transform.SetParent(annualCalendarPanel.transform, false);
+            RectTransform annualLegendRt = annualLegend.GetComponent<RectTransform>();
+            annualLegendRt.anchorMin = new Vector2(0f, 1f);
+            annualLegendRt.anchorMax = new Vector2(0f, 1f);
+            annualLegendRt.pivot = new Vector2(0f, 1f);
+            annualLegendRt.anchoredPosition = new Vector2(64f, -940f);
+            annualLegendRt.sizeDelta = new Vector2(900f, 28f);
+
+            CreatePanel(
+                annualLegend.transform,
+                "Dot_Adverse",
+                theme.AlertRed,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                Vector2.zero, new Vector2(12f, 12f));
+            CreateText(
+                annualLegend.transform,
+                "Text_LegendAdverse",
+                "Rojo: evento adverso",
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(20f, 0f), new Vector2(220f, 26f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
+
+            CreatePanel(
+                annualLegend.transform,
+                "Dot_Neutral",
+                theme.SignalAmber,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(250f, 0f), new Vector2(12f, 12f));
+            CreateText(
+                annualLegend.transform,
+                "Text_LegendNeutral",
+                "Ámbar: evento",
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(270f, 0f), new Vector2(170f, 26f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
+
+            CreatePanel(
+                annualLegend.transform,
+                "Dot_Bonus",
+                theme.BusGreenSoft,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(450f, 0f), new Vector2(12f, 12f));
+            CreateText(
+                annualLegend.transform,
+                "Text_LegendBonus",
+                "Verde: bonificación",
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(470f, 0f), new Vector2(200f, 26f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
+
+            // Tarjeta de detalle alta a la derecha.
             GameObject annualDetailStrip = CreateSkinnedBorderedPanel(
                 annualCalendarPanel.transform,
                 "Panel_AnnualDetailStrip",
-                cardSkin,
-                theme.SurfaceElevated,
-                theme.BorderGranite,
-                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 18f), new Vector2(-44f, 138f), 1.3f);
+                paperSkin,
+                theme.PaperSurface,
+                theme.PaperBorder,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(1140f, -150f), new Vector2(720f, 770f),
+                2f);
+
+            GameObject annualDetailStripe = CreatePanel(
+                annualDetailStrip.transform,
+                "Stripe_AnnualDetail",
+                theme.BusGreen,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                Vector2.zero, new Vector2(0f, 6f));
+            annualDetailStripe.GetComponent<Image>().raycastTarget = false;
 
             Image annualDetailIcon = CreateIconImage(
                 annualDetailStrip.transform,
                 "Icon_AnnualDetail",
                 iconCalendar,
                 theme.CalendarCurrentAccent,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(18f, 0f), new Vector2(36f, 36f));
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-28f, -28f), new Vector2(32f, 32f));
 
             TextMeshProUGUI annualDetailDateText = CreateText(
                 annualDetailStrip.transform,
                 "Text_AnnualDetailDate",
-                "Enero · Día 1 (LUN) · Jornada 1/260 [HOY]",
-                theme.MinTextSize,
-                TextRole.Label,
-                TextAlignmentOptions.MidlineLeft,
-                theme.TextOnDark,
+                "Enero · DÍA 1 (LUN) · HOY",
+                24f,
+                TextRole.Title,
+                TextAlignmentOptions.TopLeft,
+                theme.InkDark,
                 new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                new Vector2(68f, -14f), new Vector2(-84f, 28f),
+                new Vector2(28f, -28f), new Vector2(-90f, 60f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.Normal);
+
+            TextMeshProUGUI annualDetailJornadaText = CreateText(
+                annualDetailStrip.transform,
+                "Text_AnnualDetailJornada",
+                "JORNADA 1/260",
+                36f,
+                TextRole.Title,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkDark,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                new Vector2(28f, -90f), new Vector2(-90f, 50f),
                 theme,
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
@@ -2349,36 +3233,40 @@ namespace CampusBusDriver.Editor.Scaffolding
                 annualDetailStrip.transform,
                 "Icon_AnnualDetailSchedule",
                 iconClock,
-                theme.BusGreenSoft,
+                theme.BusGreen,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(68f, -50f), new Vector2(18f, 18f));
+                new Vector2(28f, -170f), new Vector2(30f, 30f));
 
             TextMeshProUGUI annualDetailScheduleText = CreateText(
                 annualDetailStrip.transform,
                 "Text_AnnualDetailSchedule",
-                "Horario asignado: 09:00 - 12:00",
-                theme.MinTextSize,
-                TextRole.Label,
+                "09:00 - 12:00",
+                56f,
+                TextRole.Title,
                 TextAlignmentOptions.MidlineLeft,
-                theme.BusGreenSoft,
+                theme.InkDark,
                 new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                new Vector2(92f, -47f), new Vector2(-108f, 26f),
+                new Vector2(70f, -152f), new Vector2(-100f, 84f),
                 theme,
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
+            annualDetailScheduleText.enableAutoSizing = true;
+            annualDetailScheduleText.fontSizeMin = 20f;
+            annualDetailScheduleText.fontSizeMax = 56f;
 
             TextMeshProUGUI annualDetailEventText = CreateText(
                 annualDetailStrip.transform,
                 "Text_AnnualDetailEvent",
-                "Servicio estándar · Sin modificadores especiales",
-                theme.MinTextSize,
+                "Sin eventos especiales previstos en la línea durante la jornada.",
+                18f,
                 TextRole.Body,
                 TextAlignmentOptions.TopLeft,
-                theme.TextMutedOnDark,
-                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f),
-                new Vector2(68f, 12f), new Vector2(-84f, 44f),
-                theme);
-
+                theme.InkMuted,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                new Vector2(28f, -252f), new Vector2(-72f, 440f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.Normal);
             // =========================================================
             // SUBVENTANA 5: CONFIGURACIÓN (Panel_SettingsModal)
             // =========================================================
@@ -2435,6 +3323,85 @@ namespace CampusBusDriver.Editor.Scaffolding
                 20f);
 
             // =========================================================
+            // MODAL DE CONFIRMACIÓN DE BORRADO (inactivo, sobre el Canvas)
+            // =========================================================
+            GameObject deleteConfirmModal = CreatePanel(
+                canvasGo.transform,
+                "Modal_DeleteConfirm",
+                theme.ModalOverlay,
+                Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f),
+                Vector2.zero, Vector2.zero);
+
+            GameObject deleteConfirmCard = CreateSkinnedBorderedPanel(
+                deleteConfirmModal.transform,
+                "Card_DeleteConfirm",
+                paperSkin,
+                theme.PaperSurface,
+                theme.PaperBorder,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(760f, 340f), 2f);
+
+            CreateText(
+                deleteConfirmCard.transform,
+                "Text_DeleteConfirmTitle",
+                "ELIMINAR CONDUCTOR",
+                30f,
+                TextRole.Title,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkDark,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(32f, -28f), new Vector2(-64f, 48f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            CreateText(
+                deleteConfirmCard.transform,
+                "Text_DeleteConfirmWarning",
+                "Se eliminará el perfil seleccionado y su progreso guardado. Esta acción no se puede deshacer.",
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.TopLeft,
+                theme.InkMuted,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(32f, -92f), new Vector2(-64f, 96f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.Normal);
+
+            Button cancelDeleteBtn = CreateButton(
+                deleteConfirmCard.transform,
+                "Btn_CancelDelete",
+                "Cancelar",
+                buttonSkin, theme,
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(-220f, 32f), new Vector2(180f, 60f),
+                ButtonRole.Secondary,
+                20f);
+
+            Button confirmDeleteBtn = CreateButton(
+                deleteConfirmCard.transform,
+                "Btn_ConfirmDelete",
+                "Confirmar",
+                buttonSkin, theme,
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(-32f, 32f), new Vector2(180f, 60f),
+                ButtonRole.Danger,
+                20f);
+
+            TextMeshProUGUI cancelDeleteLabel = cancelDeleteBtn.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (cancelDeleteLabel != null)
+            {
+                cancelDeleteLabel.color = theme.InkDark;
+            }
+
+            TextMeshProUGUI confirmDeleteLabel = confirmDeleteBtn.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (confirmDeleteLabel != null)
+            {
+                confirmDeleteLabel.color = theme.AlertRed;
+            }
+
+            // =========================================================
             // CABLEADO COMPLETO HACIA MainMenuUIController
             // =========================================================
             MainMenuUIController menuController = canvasGo.AddComponent<MainMenuUIController>();
@@ -2446,12 +3413,17 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_gameplaySceneName").stringValue = "CaceresCampusScene";
 
             menuSo.FindProperty("_headerPanel").objectReferenceValue = headerPanel;
-            menuSo.FindProperty("_navShopButton").objectReferenceValue = navShopBtn;
-            menuSo.FindProperty("_navCustomizeButton").objectReferenceValue = navCustomizeBtn;
             menuSo.FindProperty("_navStatsButton").objectReferenceValue = navStatsBtn;
             menuSo.FindProperty("_navSettingsButton").objectReferenceValue = navSettingsBtn;
+            AssignObjectProperty(menuSo, "_hubBackButton", headerBackBtn);
+            AssignObjectProperty(menuSo, "_customizeActionButton", customizeActionBtn);
+            AssignObjectProperty(menuSo, "_upgradesActionButton", upgradesActionBtn);
             menuSo.FindProperty("_openAnnualCalendarButton").objectReferenceValue = openAnnualCalendarBtn;
             menuSo.FindProperty("_profilesSettingsButton").objectReferenceValue = profilesSettingsBtn;
+            AssignObjectProperty(menuSo, "_profilesBackButton", profilesBackBtn);
+            AssignObjectProperty(menuSo, "_deleteConfirmModal", deleteConfirmModal);
+            AssignObjectProperty(menuSo, "_confirmDeleteButton", confirmDeleteBtn);
+            AssignObjectProperty(menuSo, "_cancelDeleteButton", cancelDeleteBtn);
             menuSo.FindProperty("_exitToProfilesButton").objectReferenceValue = exitToProfilesBtn;
             menuSo.FindProperty("_playShiftButton").objectReferenceValue = playShiftBtn;
             AssignObjectArray(
@@ -2459,6 +3431,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new[] { shopBackBtn, customizeBackBtn, statsBackBtn, annualCalendarBackBtn });
             menuSo.FindProperty("_settingsBackButton").objectReferenceValue = settingsBackBtn;
 
+            AssignObjectProperty(menuSo, "_startPanel", startPanel);
+            AssignObjectProperty(menuSo, "_startCtaButton", startCtaButton);
             menuSo.FindProperty("_profilesPanel").objectReferenceValue = profilesPanel;
             menuSo.FindProperty("_hubPanel").objectReferenceValue = hubPanel;
             menuSo.FindProperty("_shopPanel").objectReferenceValue = shopPanel;
@@ -2474,6 +3448,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_headerBalanceText").objectReferenceValue = headerBalanceText;
 
             // Hub Compact & Next Shift Brief
+            AssignObjectProperty(menuSo, "_hubHeaderText", hubHeaderText);
+            AssignObjectProperty(menuSo, "_hubDetailsText", hubDetailsText);
             menuSo.FindProperty("_hubPeriodPillText").objectReferenceValue = hubPeriodPillText;
             menuSo.FindProperty("_nextShiftSummaryText").objectReferenceValue = nextShiftSummaryText;
             menuSo.FindProperty("_nextShiftEventText").objectReferenceValue = nextShiftEventText;
@@ -2481,6 +3457,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_hubPaintSwatchImage").objectReferenceValue = hubPaintSwatchImage;
             menuSo.FindProperty("_hubPaintSwatchSecondaryImage").objectReferenceValue = hubPaintSwatchSecondaryImage;
             menuSo.FindProperty("_hubUpgradeTotalText").objectReferenceValue = hubUpgradeTotalText;
+            AssignObjectProperty(menuSo, "_hubUpgradeCardSubtitleText", hubUpgradeCardSubtitleText);
+            AssignObjectProperty(menuSo, "_hubSeasonProgressFill", hubSeasonProgressFill);
 
             // Profiles
             menuSo.FindProperty("_newProfileNameInput").objectReferenceValue = profileInput;
@@ -2532,9 +3510,16 @@ namespace CampusBusDriver.Editor.Scaffolding
             AssignObjectArray(menuSo.FindProperty("_annualDayTodayBadges"), annualDayTodayBadges);
             menuSo.FindProperty("_annualDetailIcon").objectReferenceValue = annualDetailIcon;
             menuSo.FindProperty("_annualDetailDateTitleText").objectReferenceValue = annualDetailDateText;
+            menuSo.FindProperty("_annualDetailJornadaText").objectReferenceValue = annualDetailJornadaText;
             menuSo.FindProperty("_annualDetailScheduleIcon").objectReferenceValue = annualDetailScheduleIcon;
             menuSo.FindProperty("_annualDetailScheduleText").objectReferenceValue = annualDetailScheduleText;
             menuSo.FindProperty("_annualDetailEventText").objectReferenceValue = annualDetailEventText;
+            AssignObjectArray(menuSo.FindProperty("_annualEventStamps"), annualStamps);
+            menuSo.FindProperty("_eventIconMegaphone").objectReferenceValue = LoadIconSprite("Events/megaphone.png");
+            menuSo.FindProperty("_eventIconGraduationCap").objectReferenceValue = LoadIconSprite("Events/graduation-cap.png");
+            menuSo.FindProperty("_eventIconTrafficCone").objectReferenceValue = LoadIconSprite("Events/traffic-cone.png");
+            menuSo.FindProperty("_eventIconConfetti").objectReferenceValue = LoadIconSprite("Events/confetti.png");
+            menuSo.FindProperty("_eventIconCloudRain").objectReferenceValue = LoadIconSprite("Events/cloud-rain.png");
 
             // Shop & Customize
             menuSo.FindProperty("_upgradesBalanceText").objectReferenceValue = upgradesBalanceText;
@@ -2586,16 +3571,43 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_qualityLevelValueText").objectReferenceValue = qualityValText;
             menuSo.FindProperty("_settingsSavedFeedbackText").objectReferenceValue = settingsSavedFeedbackText;
             menuSo.ApplyModifiedPropertiesWithoutUndo();
+            menuController.SetStartPanel(startPanel);
+            menuController.SetAnnualEventStamps(annualStamps);
 
-            // Estado inicial limpio en edición
+            // Pose de cámara: Inicio (autobús a la derecha) y Garaje (autobús a la izquierda).
+            // Se mueve/rota solo la cámara, nunca el autobús, para no interferir con RotateManual.
+            Camera showcaseCamera = Camera.main;
+            if (showcaseCamera != null)
+            {
+                Transform cameraTransform = showcaseCamera.transform;
+                Vector3 startPosition = cameraTransform.position;
+                Quaternion startRotation = cameraTransform.rotation;
+                Vector3 currentTarget = startPosition + (cameraTransform.forward * 17.6f);
+                Vector3 hubTarget = currentTarget + (cameraTransform.right * 12.2f) + (Vector3.up * -1.2f);
+                Quaternion hubRotation = Quaternion.LookRotation(hubTarget - startPosition, Vector3.up);
+
+                GarageShowcasePose cameraPose = canvasGo.AddComponent<GarageShowcasePose>();
+                cameraPose.Configure(
+                    menuController,
+                    cameraTransform,
+                    startPosition,
+                    startRotation,
+                    startPosition,
+                    hubRotation);
+                cameraTransform.SetPositionAndRotation(startPosition, startRotation);
+            }
+
+            // Estado inicial limpio en edición: Inicio es la pantalla de entrada.
             headerPanel.SetActive(false);
-            profilesPanel.SetActive(true);
+            startPanel.SetActive(true);
+            profilesPanel.SetActive(false);
             hubPanel.SetActive(false);
             shopPanel.SetActive(false);
             customizePanel.SetActive(false);
             statsPanel.SetActive(false);
             annualCalendarPanel.SetActive(false);
             settingsPanel.SetActive(false);
+            deleteConfirmModal.SetActive(false);
         }
 
         private static CampusUiThemeAsset LoadOrCreateThemeAsset()
@@ -2651,6 +3663,82 @@ namespace CampusBusDriver.Editor.Scaffolding
             RectTransform rt = go.GetComponent<RectTransform>();
             rt.offsetMin = new Vector2(left, bottom);
             rt.offsetMax = new Vector2(right, top);
+        }
+
+        /// <summary>
+        /// Crea una vista de lista vertical con ScrollRect, RectMask2D, VerticalLayoutGroup y ContentSizeFitter.
+        /// Devuelve el RectTransform de contenido donde deben añadirse las tarjetas.
+        /// </summary>
+        private static RectTransform CreateVerticalScrollList(
+            Transform parent,
+            string name,
+            Color background,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 offsetMin,
+            Vector2 offsetMax)
+        {
+            GameObject scrollGo = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(ScrollRect));
+            scrollGo.transform.SetParent(parent, false);
+
+            RectTransform scrollRt = scrollGo.GetComponent<RectTransform>();
+            scrollRt.anchorMin = anchorMin;
+            scrollRt.anchorMax = anchorMax;
+            scrollRt.pivot = new Vector2(0.5f, 0.5f);
+            scrollRt.offsetMin = offsetMin;
+            scrollRt.offsetMax = offsetMax;
+
+            Image scrollBackground = scrollGo.GetComponent<Image>();
+            scrollBackground.color = background;
+            scrollBackground.raycastTarget = true;
+
+            GameObject viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D));
+            viewportGo.transform.SetParent(scrollGo.transform, false);
+            RectTransform viewportRt = viewportGo.GetComponent<RectTransform>();
+            viewportRt.anchorMin = Vector2.zero;
+            viewportRt.anchorMax = Vector2.one;
+            viewportRt.offsetMin = Vector2.zero;
+            viewportRt.offsetMax = Vector2.zero;
+
+            Image viewportBackground = viewportGo.GetComponent<Image>();
+            viewportBackground.color = background;
+            viewportBackground.raycastTarget = true;
+
+            GameObject contentGo = new GameObject(
+                "Content",
+                typeof(RectTransform),
+                typeof(VerticalLayoutGroup),
+                typeof(ContentSizeFitter));
+            contentGo.transform.SetParent(viewportGo.transform, false);
+            RectTransform contentRt = contentGo.GetComponent<RectTransform>();
+            contentRt.anchorMin = new Vector2(0f, 1f);
+            contentRt.anchorMax = new Vector2(1f, 1f);
+            contentRt.pivot = new Vector2(0.5f, 1f);
+            contentRt.anchoredPosition = Vector2.zero;
+            contentRt.sizeDelta = Vector2.zero;
+
+            VerticalLayoutGroup layout = contentGo.GetComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(0, 0, 0, 0);
+            layout.spacing = 14f;
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = false;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+
+            ContentSizeFitter fitter = contentGo.GetComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            ScrollRect scrollRect = scrollGo.GetComponent<ScrollRect>();
+            scrollRect.viewport = viewportRt;
+            scrollRect.content = contentRt;
+            scrollRect.horizontal = false;
+            scrollRect.vertical = true;
+            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+            scrollRect.scrollSensitivity = 28f;
+
+            return contentRt;
         }
 
         private static Button CreateModalHeader(
@@ -3172,6 +4260,81 @@ namespace CampusBusDriver.Editor.Scaffolding
             return btn;
         }
 
+        /// <summary>
+        /// Botón de cabecera circular basado en el anillo del tema; si no existe, cae al botón cuadrado neutral.
+        /// </summary>
+        private static Button CreateProfilesHeaderIconButton(
+            Transform parent,
+            string name,
+            Sprite icon,
+            Sprite ringSprite,
+            Sprite fallbackSkin,
+            CampusUiThemeAsset theme,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 pivot,
+            Vector2 anchoredPosition,
+            Vector2 sizeDelta,
+            float iconSize)
+        {
+            if (ringSprite == null)
+            {
+                return CreateIconOnlyButton(
+                    parent,
+                    name,
+                    icon,
+                    fallbackSkin,
+                    theme,
+                    anchorMin,
+                    anchorMax,
+                    pivot,
+                    anchoredPosition,
+                    sizeDelta,
+                    ButtonRole.Neutral,
+                    iconSize);
+            }
+
+            GameObject btnGo = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            btnGo.transform.SetParent(parent, false);
+
+            RectTransform rt = btnGo.GetComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.pivot = pivot;
+            rt.anchoredPosition = anchoredPosition;
+            rt.sizeDelta = sizeDelta;
+
+            Image ring = btnGo.GetComponent<Image>();
+            ring.sprite = ringSprite;
+            ring.type = Image.Type.Simple;
+            ring.preserveAspect = true;
+            ring.color = theme.BorderGranite;
+            ring.raycastTarget = true;
+
+            Button btn = btnGo.GetComponent<Button>();
+            btn.targetGraphic = ring;
+            btn.transition = Selectable.Transition.ColorTint;
+            ColorBlock colors = btn.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = Color.Lerp(Color.white, theme.TextOnDark, 0.25f);
+            colors.pressedColor = Color.Lerp(Color.white, theme.SurfaceBase, 0.35f);
+            colors.selectedColor = Color.white;
+            colors.disabledColor = theme.ButtonDisabledBackground;
+            colors.colorMultiplier = 1f;
+            colors.fadeDuration = theme.HoverTransitionSeconds;
+            btn.colors = colors;
+
+            CreateIconImage(
+                btnGo.transform,
+                "Icon",
+                icon,
+                theme.TextMutedOnDark,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(iconSize, iconSize));
+
+            return btn;
+        }
+
         private static TMP_InputField CreateInputField(
             Transform parent,
             string name,
@@ -3480,6 +4643,20 @@ namespace CampusBusDriver.Editor.Scaffolding
             }
 
             return go;
+        }
+
+        private static void AssignObjectProperty(SerializedObject so, string propertyName, UnityEngine.Object value)
+        {
+            if (so == null || string.IsNullOrWhiteSpace(propertyName))
+            {
+                return;
+            }
+
+            SerializedProperty prop = so.FindProperty(propertyName);
+            if (prop != null)
+            {
+                prop.objectReferenceValue = value;
+            }
         }
 
         private static void AssignObjectArray<T>(SerializedProperty prop, T[] items) where T : UnityEngine.Object

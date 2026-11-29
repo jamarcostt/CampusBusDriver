@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Economy;
@@ -14,6 +15,7 @@ using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Core.Route;
 using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Progression;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Runtime.UI
 {
@@ -28,7 +30,8 @@ namespace CampusBusDriver.Runtime.UI
         Stats = 3,
         Calendar = 4,
         Settings = 5,
-        Customize = 6
+        Customize = 6,
+        Start = 7
     }
 
     /// <summary>
@@ -91,13 +94,22 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private Button _navCalendarButton;
         [SerializeField] private Button _openAnnualCalendarButton;
         [SerializeField] private Button _navSettingsButton;
+        [SerializeField] private Button _hubBackButton;
         [SerializeField] private Button _profilesSettingsButton;
+        [SerializeField] private Button _profilesBackButton;
+        [SerializeField] private Button _confirmDeleteButton;
+        [SerializeField] private Button _cancelDeleteButton;
         [SerializeField] private Button _exitToProfilesButton;
+        [SerializeField] private Button _startCtaButton;
         [SerializeField] private Button _playShiftButton;
+        [SerializeField] private Button _customizeActionButton;
+        [SerializeField] private Button _upgradesActionButton;
         [SerializeField] private Button[] _backToHubButtons;
         [SerializeField] private Button _settingsBackButton;
 
         [Header("Section Panels")]
+        [SerializeField] private GameObject _startPanel;
+        [SerializeField] private GameObject _deleteConfirmModal;
         [SerializeField] private GameObject _profilesPanel;
         [SerializeField] private GameObject _hubPanel;
         [SerializeField] private GameObject _shopPanel;
@@ -139,6 +151,9 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private Image _hubPaintSwatchImage;
         [SerializeField] private Image _hubPaintSwatchSecondaryImage;
         [SerializeField] private TMP_Text _hubUpgradeTotalText;
+        [SerializeField] private TMP_Text _hubUpgradeCardSubtitleText;
+        [SerializeField] private Image _hubUpgradeProgressFill;
+        [SerializeField] private Image _hubSeasonProgressFill;
         [SerializeField] private Button[] _calendarDayButtons;
         [SerializeField] private Image[] _calendarDayBackgrounds;
         [SerializeField] private Outline[] _calendarDayOutlines;
@@ -174,9 +189,16 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private GameObject[] _annualDayTodayBadges;
         [SerializeField] private Image _annualDetailIcon;
         [SerializeField] private TMP_Text _annualDetailDateTitleText;
+        [SerializeField] private TMP_Text _annualDetailJornadaText;
         [SerializeField] private Image _annualDetailScheduleIcon;
         [SerializeField] private TMP_Text _annualDetailScheduleText;
         [SerializeField] private TMP_Text _annualDetailEventText;
+        [SerializeField] private EventStampWidget[] _annualEventStamps;
+        [SerializeField] private Sprite _eventIconMegaphone;
+        [SerializeField] private Sprite _eventIconGraduationCap;
+        [SerializeField] private Sprite _eventIconTrafficCone;
+        [SerializeField] private Sprite _eventIconConfetti;
+        [SerializeField] private Sprite _eventIconCloudRain;
 
         [Header("Shop & Customize UI (INT-09)")]
         [SerializeField] private TMP_Text _shopText;
@@ -232,16 +254,24 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private TMP_Text _settingsSavedFeedbackText;
 
         private bool _isInitialized;
+        private bool _isInitializing;
         private bool _isUiWired;
         private bool _isSubscribed;
         private int _selectedCalendarDayIndex = -1;
         private MainMenuSection _settingsReturnSection = MainMenuSection.Profiles;
+        private string _pendingDeleteProfileId;
 
         /// <summary>Tema visual resuelto para el menú principal y garaje.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
 
         /// <summary>Sección actualmente visible en el menú principal.</summary>
         public MainMenuSection CurrentSection { get; private set; } = MainMenuSection.Profiles;
+
+        /// <summary>Panel de la pantalla de Inicio (Fase 4a).</summary>
+        public GameObject StartPanel => _startPanel;
+
+        /// <summary>Indica si la confirmación de borrado de perfil está abierta.</summary>
+        public bool IsDeleteConfirmationOpen => _deleteConfirmModal != null && _deleteConfirmModal.activeSelf;
 
         /// <summary>Gestor de carrera y persistencia enlazado.</summary>
         public CareerManager CareerManager => _careerManager;
@@ -298,13 +328,27 @@ namespace CampusBusDriver.Runtime.UI
             EnsureInitialized();
             RefreshAllUI();
 
-            if (_careerManager != null && _careerManager.HasActiveCareer)
+            bool hasActiveCareer = _careerManager != null && _careerManager.HasActiveCareer;
+
+            if (_startPanel != null && !hasActiveCareer)
+            {
+                ShowSection(MainMenuSection.Start);
+            }
+            else if (hasActiveCareer)
             {
                 ShowSection(MainMenuSection.Hub);
             }
             else
             {
                 ShowSection(MainMenuSection.Profiles);
+            }
+        }
+
+        private void Update()
+        {
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                HandleBackAction();
             }
         }
 
@@ -399,7 +443,14 @@ namespace CampusBusDriver.Runtime.UI
         public void ShowSection(MainMenuSection section)
         {
             EnsureInitialized();
+            ApplySection(section);
+        }
 
+        /// <summary>
+        /// Aplica la sección solicitada sin re-inicializar dependencias (evita recursión desde Init y Start).
+        /// </summary>
+        private void ApplySection(MainMenuSection section)
+        {
             if (section == MainMenuSection.Settings && CurrentSection != MainMenuSection.Settings)
             {
                 bool hasCareer = _careerManager != null && _careerManager.HasActiveCareer;
@@ -410,10 +461,12 @@ namespace CampusBusDriver.Runtime.UI
 
             CurrentSection = section;
 
+            bool hasActiveCareer = _careerManager != null && _careerManager.HasActiveCareer;
             bool showHeader = section != MainMenuSection.Profiles &&
-                              _careerManager != null &&
-                              _careerManager.HasActiveCareer;
+                              section != MainMenuSection.Start &&
+                              hasActiveCareer;
             SetPanelActive(_headerPanel, showHeader);
+            SetPanelActive(_startPanel, section == MainMenuSection.Start);
 
             SetPanelActive(_profilesPanel, section == MainMenuSection.Profiles);
             SetPanelActive(_hubPanel, section == MainMenuSection.Hub);
@@ -423,6 +476,9 @@ namespace CampusBusDriver.Runtime.UI
             SetPanelActive(_calendarPanel, section == MainMenuSection.Calendar);
             SetPanelActive(_settingsPanel, section == MainMenuSection.Settings);
 
+            SetPanelActive(_deleteConfirmModal, false);
+            _pendingDeleteProfileId = null;
+
             if (section != MainMenuSection.Settings && _settingsSavedFeedbackText != null)
             {
                 _settingsSavedFeedbackText.text = string.Empty;
@@ -430,6 +486,80 @@ namespace CampusBusDriver.Runtime.UI
 
             RefreshAllUI();
             OnSectionChanged?.Invoke(section);
+        }
+
+        /// <summary>
+        /// Enlaza el panel de la pantalla de Inicio y, si el menú ya está inicializado, lo muestra.
+        /// </summary>
+        public void SetStartPanel(GameObject startPanel)
+        {
+            _startPanel = startPanel;
+            if (_isInitialized)
+            {
+                ShowSection(MainMenuSection.Start);
+            }
+        }
+
+        /// <summary>
+        /// Navega desde la pantalla de Inicio al selector de perfiles.
+        /// </summary>
+        public void OpenProfilesFromStart()
+        {
+            ShowSection(MainMenuSection.Profiles);
+        }
+
+        /// <summary>
+        /// Ejecuta la acción de Atrás/Escape según la sección activa o el modal abierto.
+        /// </summary>
+        public bool HandleBackAction()
+        {
+            if (IsDeleteConfirmationOpen)
+            {
+                CancelDeleteProfile();
+                return true;
+            }
+
+            switch (CurrentSection)
+            {
+                case MainMenuSection.Start:
+                    return false;
+
+                case MainMenuSection.Profiles:
+                    if (_startPanel != null)
+                    {
+                        ShowSection(MainMenuSection.Start);
+                        return true;
+                    }
+
+                    return false;
+
+                case MainMenuSection.Hub:
+                    ExitToProfiles();
+                    return true;
+
+                case MainMenuSection.Shop:
+                case MainMenuSection.Customize:
+                case MainMenuSection.Stats:
+                case MainMenuSection.Calendar:
+                    ShowSection(MainMenuSection.Hub);
+                    return true;
+
+                case MainMenuSection.Settings:
+                    bool hasCareer = _careerManager != null && _careerManager.HasActiveCareer;
+                    ShowSection(hasCareer ? _settingsReturnSection : MainMenuSection.Profiles);
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Envuelve <see cref="HandleBackAction"/> para poder enlazarlo desde botones de UI.
+        /// </summary>
+        public void HandleBackRequested()
+        {
+            HandleBackAction();
         }
 
         /// <summary>
@@ -598,6 +728,62 @@ namespace CampusBusDriver.Runtime.UI
         }
 
         /// <summary>
+        /// Solicita la confirmación de borrado de un perfil abriendo el modal sin eliminar todavía (INT-02).
+        /// </summary>
+        public void RequestDeleteProfile(string profileId)
+        {
+            EnsureInitialized();
+
+            if (string.IsNullOrWhiteSpace(profileId) ||
+                _careerManager == null ||
+                _careerManager.Repository == null ||
+                !_careerManager.Repository.ProfileExists(profileId))
+            {
+                SetProfilesFeedback($"No se encontró el perfil '{profileId}' para eliminar.");
+                return;
+            }
+
+            _pendingDeleteProfileId = profileId;
+            SetPanelActive(_deleteConfirmModal, true);
+        }
+
+        /// <summary>
+        /// Confirma el borrado del perfil pendiente y cierra el modal.
+        /// </summary>
+        public void ConfirmDeleteProfile()
+        {
+            string profileId = _pendingDeleteProfileId;
+            _pendingDeleteProfileId = null;
+            SetPanelActive(_deleteConfirmModal, false);
+
+            if (!string.IsNullOrWhiteSpace(profileId))
+            {
+                DeleteProfile(profileId);
+            }
+        }
+
+        /// <summary>
+        /// Cancela el borrado pendiente y cierra el modal sin eliminar el perfil.
+        /// </summary>
+        public void CancelDeleteProfile()
+        {
+            _pendingDeleteProfileId = null;
+            SetPanelActive(_deleteConfirmModal, false);
+        }
+
+        /// <summary>
+        /// Enlaza los sellos de evento del calendario anual y refresca la vista si ya está inicializada.
+        /// </summary>
+        public void SetAnnualEventStamps(EventStampWidget[] stamps)
+        {
+            _annualEventStamps = stamps;
+            if (_isInitialized)
+            {
+                RefreshAnnualCalendarUI();
+            }
+        }
+
+        /// <summary>
         /// Enlaza dinámicamente o actualiza los botones de ranuras de perfiles disponibles (INT-02).
         /// </summary>
         public void BindProfileSlotButtons(
@@ -749,18 +935,34 @@ namespace CampusBusDriver.Runtime.UI
 
         private void EnsureInitialized()
         {
+            if (_isInitializing)
+            {
+                return;
+            }
+
             if (_isInitialized && _careerManager != null)
             {
                 return;
             }
 
-            ResolveDependencies(createCareerManagerIfMissing: true);
-            WireStaticUiListeners();
-            SubscribeManagerEvents();
-            BindActiveCareerToSubsystems();
-            SyncSettingsControlsFromManager();
+            _isInitializing = true;
+            try
+            {
+                ResolveDependencies(createCareerManagerIfMissing: true);
+                WireStaticUiListeners();
+                SubscribeManagerEvents();
 
-            _isInitialized = true;
+                // Se marca como inicializado antes de enlazar suscriptores que pueden
+                // emitir eventos (GarageShopUI.Bind -> OnStoreUpdated -> RefreshAllUI).
+                _isInitialized = true;
+
+                BindActiveCareerToSubsystems();
+                SyncSettingsControlsFromManager();
+            }
+            finally
+            {
+                _isInitializing = false;
+            }
         }
 
         private void ResolveDependencies(bool createCareerManagerIfMissing)
@@ -862,9 +1064,16 @@ namespace CampusBusDriver.Runtime.UI
             _navCalendarButton?.onClick.AddListener(HandleNavCalendarClicked);
             _openAnnualCalendarButton?.onClick.AddListener(OpenAnnualCalendar);
             _navSettingsButton?.onClick.AddListener(HandleNavSettingsClicked);
+            _hubBackButton?.onClick.AddListener(HandleBackRequested);
             _profilesSettingsButton?.onClick.AddListener(HandleProfilesSettingsClicked);
+            _profilesBackButton?.onClick.AddListener(HandleBackRequested);
+            _confirmDeleteButton?.onClick.AddListener(ConfirmDeleteProfile);
+            _cancelDeleteButton?.onClick.AddListener(CancelDeleteProfile);
             _exitToProfilesButton?.onClick.AddListener(ExitToProfiles);
+            _startCtaButton?.onClick.AddListener(OpenProfilesFromStart);
             _playShiftButton?.onClick.AddListener(StartNextShift);
+            _customizeActionButton?.onClick.AddListener(HandleNavCustomizeClicked);
+            _upgradesActionButton?.onClick.AddListener(HandleNavShopClicked);
             _createProfileButton?.onClick.AddListener(HandleCreateProfileClicked);
             _saveSettingsButton?.onClick.AddListener(SaveSettingsFromUi);
             _settingsBackButton?.onClick.AddListener(HandleSettingsBackClicked);
@@ -955,9 +1164,16 @@ namespace CampusBusDriver.Runtime.UI
             _navCalendarButton?.onClick.RemoveListener(HandleNavCalendarClicked);
             _openAnnualCalendarButton?.onClick.RemoveListener(OpenAnnualCalendar);
             _navSettingsButton?.onClick.RemoveListener(HandleNavSettingsClicked);
+            _hubBackButton?.onClick.RemoveListener(HandleBackRequested);
             _profilesSettingsButton?.onClick.RemoveListener(HandleProfilesSettingsClicked);
+            _profilesBackButton?.onClick.RemoveListener(HandleBackRequested);
+            _confirmDeleteButton?.onClick.RemoveListener(ConfirmDeleteProfile);
+            _cancelDeleteButton?.onClick.RemoveListener(CancelDeleteProfile);
             _exitToProfilesButton?.onClick.RemoveListener(ExitToProfiles);
+            _startCtaButton?.onClick.RemoveListener(OpenProfilesFromStart);
             _playShiftButton?.onClick.RemoveListener(StartNextShift);
+            _customizeActionButton?.onClick.RemoveListener(HandleNavCustomizeClicked);
+            _upgradesActionButton?.onClick.RemoveListener(HandleNavShopClicked);
             _createProfileButton?.onClick.RemoveListener(HandleCreateProfileClicked);
             _saveSettingsButton?.onClick.RemoveListener(SaveSettingsFromUi);
             _settingsBackButton?.onClick.RemoveListener(HandleSettingsBackClicked);
@@ -1163,7 +1379,7 @@ namespace CampusBusDriver.Runtime.UI
                         deleteBtn.gameObject.SetActive(true);
                         deleteBtn.interactable = true;
                         deleteBtn.onClick.RemoveAllListeners();
-                        deleteBtn.onClick.AddListener(() => DeleteProfile(profileId));
+                        deleteBtn.onClick.AddListener(() => RequestDeleteProfile(profileId));
                     }
                 }
                 else
@@ -1212,7 +1428,18 @@ namespace CampusBusDriver.Runtime.UI
                 WriteText(_nextShiftSummaryText, "09:00 - 12:00 · 6 paradas");
                 WriteText(_nextShiftEventText, "Sin perfil activo");
                 WriteText(_equippedBusSummaryText, "Verde Campus · Sin Accesorio");
-                WriteText(_hubUpgradeTotalText, "Mejoras: 0 / 30");
+                WriteText(_hubUpgradeTotalText, "MEJORAS 0 / 30");
+                WriteText(_hubUpgradeCardSubtitleText, "Tienda · 0/30 instaladas");
+                if (_hubUpgradeProgressFill != null)
+                {
+                    _hubUpgradeProgressFill.fillAmount = 0f;
+                }
+
+                if (_hubSeasonProgressFill != null)
+                {
+                    _hubSeasonProgressFill.fillAmount = 0f;
+                }
+
                 return;
             }
 
@@ -1261,6 +1488,13 @@ namespace CampusBusDriver.Runtime.UI
             string periodLabel = AnnualCalendarSchedule.FormatCurrentPeriod(cal);
             WriteText(_hubPeriodPillText, periodLabel);
 
+            if (_hubSeasonProgressFill != null)
+            {
+                _hubSeasonProgressFill.fillAmount = cal.Config.TotalShifts > 0
+                    ? Mathf.Clamp01(cal.CurrentShiftNumber / (float)cal.Config.TotalShifts)
+                    : 0f;
+            }
+
             CosmeticItemDefinition equippedPaint = null;
             bool hasEquippedPaint = career.Economy != null &&
                                     career.Economy.Cosmetics.TryGetEquippedItem(CosmeticCategory.BusPaint, out equippedPaint);
@@ -1276,10 +1510,9 @@ namespace CampusBusDriver.Runtime.UI
                     ? "Temporada anual completada (260/260)"
                     : string.Format(
                         CultureInfo.InvariantCulture,
-                        "{0} - {1} · {2} paradas",
+                        "{0} - {1}",
                         shiftTuning.ShiftStart,
-                        shiftTuning.ShiftEnd,
-                        LineaCampusStopCount);
+                        shiftTuning.ShiftEnd);
                 _nextShiftSummaryText.text = nextShiftText;
             }
 
@@ -1289,10 +1522,9 @@ namespace CampusBusDriver.Runtime.UI
                     ? "Carrera finalizada"
                     : string.Format(
                         CultureInfo.InvariantCulture,
-                        "Jor {0}/{1} · {2}",
-                        cal.CurrentShiftNumber,
-                        cal.Config.TotalShifts,
-                        todayEvent.Title);
+                        "{0} · JORNADA {1}",
+                        cal.DayName.ToUpper(CultureInfo.GetCultureInfo("es-ES")),
+                        cal.CurrentShiftNumber);
                 _nextShiftEventText.color = IsAdverseEvent(todayEvent)
                     ? theme.AlertRed
                     : theme.OchreAccent;
@@ -1314,29 +1546,26 @@ namespace CampusBusDriver.Runtime.UI
                     : theme.SignalAmber;
             }
 
-            if (_hubUpgradeTotalText != null)
+            int totalLevels = 0;
+            int maxTotalLevels = OrderedUpgradeCategories.Length * UpgradeLevelsPerCategory;
+            if (career.Economy != null)
             {
-                int totalLevels = 0;
-                int maxTotalLevels = 0;
-                if (career.Economy != null)
-                {
-                    for (int i = 0; i < OrderedUpgradeCategories.Length; i++)
-                    {
-                        UpgradeCategory cat = OrderedUpgradeCategories[i];
-                        totalLevels += career.Economy.Upgrades.GetLevel(cat);
-                        maxTotalLevels += career.Economy.Upgrades.GetMaxLevel(cat);
-                    }
-                }
-                else
-                {
-                    maxTotalLevels = OrderedUpgradeCategories.Length * UpgradeLevelsPerCategory;
-                }
+                totalLevels = career.Economy.Upgrades.InstalledUpgradeCount;
+                maxTotalLevels = career.Economy.Upgrades.MaxUpgradeLevels;
+            }
 
-                _hubUpgradeTotalText.text = string.Format(
-                    CultureInfo.InvariantCulture,
-                    "Mejoras instaladas: {0} / {1}",
-                    totalLevels,
-                    maxTotalLevels);
+            WriteText(
+                _hubUpgradeTotalText,
+                string.Format(CultureInfo.InvariantCulture, "MEJORAS {0} / {1}", totalLevels, maxTotalLevels));
+            WriteText(
+                _hubUpgradeCardSubtitleText,
+                string.Format(CultureInfo.InvariantCulture, "Tienda · {0}/{1} instaladas", totalLevels, maxTotalLevels));
+
+            if (_hubUpgradeProgressFill != null)
+            {
+                _hubUpgradeProgressFill.fillAmount = maxTotalLevels > 0
+                    ? Mathf.Clamp01(totalLevels / (float)maxTotalLevels)
+                    : 0f;
             }
 
             if (_hubDetailsText != null)
@@ -1672,6 +1901,30 @@ namespace CampusBusDriver.Runtime.UI
             return $"{ev.Title} | {string.Join(" | ", chips)}";
         }
 
+        private Sprite ResolveEventIconSprite(string iconKey)
+        {
+            if (string.IsNullOrWhiteSpace(iconKey))
+            {
+                return null;
+            }
+
+            switch (iconKey.Trim())
+            {
+                case "megaphone":
+                    return _eventIconMegaphone;
+                case "graduation-cap":
+                    return _eventIconGraduationCap;
+                case "traffic-cone":
+                    return _eventIconTrafficCone;
+                case "confetti":
+                    return _eventIconConfetti;
+                case "cloud-rain":
+                    return _eventIconCloudRain;
+                default:
+                    return null;
+            }
+        }
+
         private void RefreshAnnualCalendarUI()
         {
             CampusUiThemeAsset theme = Theme;
@@ -1681,6 +1934,7 @@ namespace CampusBusDriver.Runtime.UI
                 WriteText(_annualCalendarTitleText, "CALENDARIO ANUAL · AÑO 1");
                 WriteText(_annualCalendarMonthSubtitleText, "Sin perfil activo");
                 WriteText(_annualDetailDateTitleText, "Sin carrera activa");
+                WriteText(_annualDetailJornadaText, string.Empty);
                 WriteText(_annualDetailScheduleText, "Selecciona o crea un perfil para consultar el calendario");
                 WriteText(_annualDetailEventText, string.Empty);
                 return;
@@ -1715,7 +1969,7 @@ namespace CampusBusDriver.Runtime.UI
                 bool isCurrentMonth = m == currentMonthIndex;
 
                 Color bg = isSelectedMonth
-                    ? theme.ButtonSecondary
+                    ? theme.PaperSurface
                     : (isCurrentMonth ? theme.CalendarCurrentBackground : theme.SurfaceElevated);
                 Color border = isSelectedMonth
                     ? theme.CardHighlightBorder
@@ -1725,6 +1979,11 @@ namespace CampusBusDriver.Runtime.UI
                 if (_annualMonthButtons != null && idx < _annualMonthButtons.Length && _annualMonthButtons[idx] != null)
                 {
                     CampusUiTheme.ApplyButtonStyle(_annualMonthButtons[idx], bg, theme);
+                    TMP_Text monthLabel = _annualMonthButtons[idx].GetComponentInChildren<TMP_Text>(true);
+                    if (monthLabel != null)
+                    {
+                        monthLabel.color = isSelectedMonth ? theme.InkDark : theme.TextOnDark;
+                    }
                 }
 
                 if (_annualMonthButtonBackgrounds != null && idx < _annualMonthButtonBackgrounds.Length && _annualMonthButtonBackgrounds[idx] != null)
@@ -1759,6 +2018,19 @@ namespace CampusBusDriver.Runtime.UI
                 else if (_annualDayCellButtons != null && i < _annualDayCellButtons.Length && _annualDayCellButtons[i] != null)
                 {
                     _annualDayCellButtons[i].gameObject.SetActive(hasCell);
+                }
+
+                if (_annualEventStamps != null && i < _annualEventStamps.Length && _annualEventStamps[i] != null)
+                {
+                    if (hasCell)
+                    {
+                        DailyEventStamp cellStamp = monthView.Cells[i].EventStamp;
+                        _annualEventStamps[i].ApplyStamp(cellStamp, theme, ResolveEventIconSprite(cellStamp.IconKey));
+                    }
+                    else
+                    {
+                        _annualEventStamps[i].ApplyStamp(DailyEventStamp.None, theme, null);
+                    }
                 }
 
                 if (!hasCell)
@@ -1918,20 +2190,25 @@ namespace CampusBusDriver.Runtime.UI
                     _annualDetailDateTitleText,
                     string.Format(
                         CultureInfo.InvariantCulture,
-                        "{0} · Día {1} ({2}) · Jornada {3}/{4} [{5}]",
-                        monthView.MonthName,
+                        "{0} · DÍA {1} ({2}) · {3}",
+                        monthView.MonthName.ToUpper(CultureInfo.GetCultureInfo("es-ES")),
                         cell.DayOfMonthNumber,
                         cell.DayShortName,
-                        cell.ShiftNumber,
-                        cal.Config.TotalShifts,
                         tag));
+                WriteText(
+                    _annualDetailJornadaText,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        "JORNADA {0}/{1}",
+                        cell.ShiftNumber,
+                        cal.Config.TotalShifts));
 
                 if (cell.IsScheduleVisible)
                 {
-                    WriteText(_annualDetailScheduleText, $"Horario asignado: {cell.AssignedHoursLabel}");
+                    WriteText(_annualDetailScheduleText, cell.AssignedHoursLabel);
                     if (_annualDetailScheduleText != null)
                     {
-                        _annualDetailScheduleText.color = theme.BusGreenSoft;
+                        _annualDetailScheduleText.color = theme.InkDark;
                     }
 
                     if (_annualDetailScheduleIcon != null && _iconClockSprite != null)
@@ -1998,12 +2275,13 @@ namespace CampusBusDriver.Runtime.UI
                     _annualDetailDateTitleText,
                     string.Format(
                         CultureInfo.InvariantCulture,
-                        "{0} · Día {1} ({2}) · Fin de semana",
-                        monthView.MonthName,
+                        "{0} · DÍA {1} ({2}) · FIN DE SEMANA",
+                        monthView.MonthName.ToUpper(CultureInfo.GetCultureInfo("es-ES")),
                         cell.DayOfMonthNumber,
                         cell.DayShortName));
+                WriteText(_annualDetailJornadaText, string.Empty);
                 WriteText(_annualDetailScheduleText, "Sin servicio · Descanso semanal");
-                WriteText(_annualDetailEventText, "Las cocheras permanecen cerradas durante el fin de semana.");
+                WriteText(_annualDetailEventText, "No te toca trabajar este día.");
 
                 if (_annualDetailScheduleText != null)
                 {
