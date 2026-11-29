@@ -49,7 +49,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             ButtonBevel,
             OutlineBorder,
             LedRecessed,
-            SealRing
+            SealRing,
+            DashedBorder
         }
 
         private readonly struct FontSpec
@@ -75,7 +76,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             new SkinSpec("Tex_OutlineButton_9Slice.png", 96, 2f, new Vector4(10f, 10f, 10f, 10f), SkinStyle.OutlineBorder),
             new SkinSpec("Tex_Pill_9Slice.png", 64, 30f, new Vector4(30f, 30f, 30f, 30f), SkinStyle.FlatRounded),
             new SkinSpec("Tex_LedHousing_9Slice.png", 96, 3f, new Vector4(10f, 10f, 10f, 10f), SkinStyle.LedRecessed),
-            new SkinSpec("Tex_SealRing.png", 128, 0f, Vector4.zero, SkinStyle.SealRing)
+            new SkinSpec("Tex_SealRing.png", 128, 0f, Vector4.zero, SkinStyle.SealRing),
+            new SkinSpec("Tex_DashedBorder_9Slice.png", 64, 4f, new Vector4(10f, 10f, 10f, 10f), SkinStyle.DashedBorder)
         };
 
         private static readonly FontSpec[] RequiredFonts =
@@ -128,6 +130,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                 skins["Tex_LedDotMatrix.png"] = ledDotPattern;
             }
 
+            GenerateAndImportSpeedometerSprites(skins);
+
             Dictionary<string, TMP_FontAsset> fonts = GenerateSdfFonts();
             CampusUiThemeAsset theme = CreateOrUpdateThemeAsset(skins, fonts);
 
@@ -158,7 +162,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 string candidate = Path.Combine(uguiDir, "Package Resources", "TMP Essential Resources.unitypackage");
                 if (File.Exists(candidate))
                 {
-                    AssetDatabase.ImportPackage(candidate, false);
+                    UnityEditor.AssetPackage.Package.Import(candidate, false);
                     AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
                     return;
                 }
@@ -259,8 +263,23 @@ namespace CampusBusDriver.Editor.Scaffolding
                     dirty = true;
                 }
 
+                var settings = new TextureImporterSettings();
+                importer.ReadTextureSettings(settings);
+                if (settings.spriteMeshType != SpriteMeshType.FullRect)
+                {
+                    settings.spriteMeshType = SpriteMeshType.FullRect;
+                    dirty = true;
+                }
+
+                if (settings.spriteAlignment != (int)SpriteAlignment.Center)
+                {
+                    settings.spriteAlignment = (int)SpriteAlignment.Center;
+                    dirty = true;
+                }
+
                 if (dirty)
                 {
+                    importer.SetTextureSettings(settings);
                     importer.SaveAndReimport();
                 }
 
@@ -361,6 +380,176 @@ namespace CampusBusDriver.Editor.Scaffolding
             return AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
         }
 
+        private static void GenerateAndImportSpeedometerSprites(Dictionary<string, Sprite> skins)
+        {
+            const int size = 512;
+            const string dialFileName = "Tex_Speedo_Dial.png";
+            const string arcFileName = "Tex_Speedo_ArcMask.png";
+
+            const float center = size * 0.5f;
+            const float dialOuterRadius = 248f;
+            const float ringCenterRadius = 245.5f;
+            const float arcInnerRadius = 172f;
+            const float arcOuterRadius = 204f;
+            const float tickInnerRadius = 220f;
+            const float tickOuterRadius = 234f;
+            const float tickHalfWidth = 2.0f;
+            const float startAngleDeg = 60f;
+            const float endAngleDeg = 300f;
+            const int tickCount = 13;
+
+            var dialTex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var arcTex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var dialPixels = new Color32[size * size];
+            var arcPixels = new Color32[size * size];
+
+            Color dialBgColor = new Color(0x16 / 255f, 0x1D / 255f, 0x28 / 255f, 0.94f);
+            Color outerRingColor = new Color(0x2D / 255f, 0x37 / 255f, 0x48 / 255f, 1f);
+            Color trackColor = new Color(0x27 / 255f, 0x2F / 255f, 0x3C / 255f, 1f);
+            Color tickColor = new Color(0x70 / 255f, 0x77 / 255f, 0x82 / 255f, 1f);
+
+            var tickDirs = new Vector2[tickCount];
+            for (int i = 0; i < tickCount; i++)
+            {
+                float deg = Mathf.Lerp(startAngleDeg, endAngleDeg, i / (float)(tickCount - 1));
+                float rad = deg * Mathf.Deg2Rad;
+                tickDirs[i] = new Vector2(-Mathf.Sin(rad), -Mathf.Cos(rad));
+            }
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) - center;
+                    float dy = (y + 0.5f) - center;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+
+                    float cwDeg = Mathf.Atan2(-dx, -dy) * Mathf.Rad2Deg;
+                    if (cwDeg < 0f)
+                    {
+                        cwDeg += 360f;
+                    }
+
+                    // Arco exacto de 240 grados (60..300 CW desde abajo) compartido por pista y mascara
+                    float radialDist = Mathf.Max(arcInnerRadius - r, r - arcOuterRadius);
+                    float radialCoverage = Mathf.Clamp01(0.5f - radialDist);
+                    float startDistPx = (cwDeg - startAngleDeg) * Mathf.Deg2Rad * r;
+                    float endDistPx = (endAngleDeg - cwDeg) * Mathf.Deg2Rad * r;
+                    float angularCoverage = Mathf.Clamp01(Mathf.Min(startDistPx, endDistPx));
+                    float arcAlpha = radialCoverage * angularCoverage;
+
+                    int idx = y * size + x;
+                    arcPixels[idx] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(arcAlpha * 255f));
+
+                    // Fondo circular del dial
+                    float dialCoverage = Mathf.Clamp01(dialOuterRadius - r);
+                    if (dialCoverage <= 0f)
+                    {
+                        dialPixels[idx] = new Color32(0, 0, 0, 0);
+                        continue;
+                    }
+
+                    Color pixel = dialBgColor;
+                    pixel.a *= dialCoverage;
+
+                    // Anillo exterior sutil
+                    float ringCoverage = Mathf.Clamp01(1.35f - Mathf.Abs(r - ringCenterRadius)) * dialCoverage;
+                    if (ringCoverage > 0f)
+                    {
+                        pixel = Color.Lerp(pixel, new Color(outerRingColor.r, outerRingColor.g, outerRingColor.b, pixel.a), ringCoverage * 0.85f);
+                    }
+
+                    // Pista oscura del arco
+                    if (arcAlpha > 0f)
+                    {
+                        pixel = Color.Lerp(pixel, new Color(trackColor.r, trackColor.g, trackColor.b, Mathf.Max(pixel.a, 0.96f)), arcAlpha);
+                    }
+
+                    // 13 marcas radiales equidistantes
+                    if (r >= tickInnerRadius - 1.5f && r <= tickOuterRadius + 1.5f)
+                    {
+                        float tickCoverage = 0f;
+                        float tickRadialCov = Mathf.Clamp01(0.5f - Mathf.Max(tickInnerRadius - r, r - tickOuterRadius));
+                        if (tickRadialCov > 0f)
+                        {
+                            for (int i = 0; i < tickCount; i++)
+                            {
+                                Vector2 dir = tickDirs[i];
+                                float proj = dx * dir.x + dy * dir.y;
+                                if (proj <= 0f)
+                                {
+                                    continue;
+                                }
+
+                                float perp = Mathf.Abs(dx * -dir.y + dy * dir.x);
+                                float perpCov = Mathf.Clamp01(tickHalfWidth + 0.5f - perp);
+                                tickCoverage = Mathf.Max(tickCoverage, perpCov * tickRadialCov);
+                            }
+                        }
+
+                        if (tickCoverage > 0f)
+                        {
+                            pixel = Color.Lerp(pixel, new Color(tickColor.r, tickColor.g, tickColor.b, pixel.a), tickCoverage * 0.9f);
+                        }
+                    }
+
+                    dialPixels[idx] = (Color32)pixel;
+                }
+            }
+
+            dialTex.SetPixels32(dialPixels);
+            dialTex.Apply(false, false);
+            arcTex.SetPixels32(arcPixels);
+            arcTex.Apply(false, false);
+
+            Sprite dialSprite = SaveAndImportSpriteTexture(dialTex, $"{TexturesDir}/{dialFileName}");
+            Sprite arcSprite = SaveAndImportSpriteTexture(arcTex, $"{TexturesDir}/{arcFileName}");
+
+            UnityEngine.Object.DestroyImmediate(dialTex);
+            UnityEngine.Object.DestroyImmediate(arcTex);
+
+            if (dialSprite != null)
+            {
+                skins[dialFileName] = dialSprite;
+            }
+
+            if (arcSprite != null)
+            {
+                skins[arcFileName] = arcSprite;
+            }
+        }
+
+        private static Sprite SaveAndImportSpriteTexture(Texture2D texture, string assetPath)
+        {
+            byte[] pngBytes = texture.EncodeToPNG();
+            File.WriteAllBytes(assetPath, pngBytes);
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
+
+            TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (importer != null)
+            {
+                importer.textureType = TextureImporterType.Sprite;
+                importer.spriteImportMode = SpriteImportMode.Single;
+                importer.spriteBorder = Vector4.zero;
+                importer.mipmapEnabled = false;
+                importer.textureCompression = TextureImporterCompression.Uncompressed;
+                importer.filterMode = FilterMode.Bilinear;
+                importer.alphaIsTransparency = true;
+                importer.spritePixelsPerUnit = 100f;
+                importer.wrapMode = TextureWrapMode.Clamp;
+
+                var settings = new TextureImporterSettings();
+                importer.ReadTextureSettings(settings);
+                settings.spriteMeshType = SpriteMeshType.FullRect;
+                settings.spriteAlignment = (int)SpriteAlignment.Center;
+                importer.SetTextureSettings(settings);
+
+                importer.SaveAndReimport();
+            }
+
+            return AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
+        }
+
         private static Texture2D BuildSkinTexture(SkinSpec spec)
         {
             int size = spec.Size;
@@ -385,6 +574,55 @@ namespace CampusBusDriver.Editor.Scaffolding
                         float innerRingAlpha = Mathf.Clamp01(1.3f - Mathf.Abs(dist - innerRadius)) * 0.75f;
                         float alpha = Mathf.Clamp01(Mathf.Max(outerRingAlpha, innerRingAlpha));
                         byte a = (byte)Mathf.RoundToInt(alpha * 255f);
+                        pixels[y * size + x] = new Color32(255, 255, 255, a);
+                    }
+                }
+
+                texture.SetPixels32(pixels);
+                texture.Apply(false, false);
+                return texture;
+            }
+
+            if (spec.Style == SkinStyle.DashedBorder)
+            {
+                float center = size * 0.5f;
+                float halfExtent = size * 0.5f - 1f;
+                float cornerRadius = Mathf.Min(spec.Radius, halfExtent);
+                const float strokeWidth = 3f;
+                const float dashPeriod = 8f;
+                const float dashOnLength = 4.5f;
+
+                for (int y = 0; y < size; y++)
+                {
+                    for (int x = 0; x < size; x++)
+                    {
+                        float cx = (x + 0.5f) - center;
+                        float cy = (y + 0.5f) - center;
+                        float qx = Mathf.Abs(cx) - (halfExtent - cornerRadius);
+                        float qy = Mathf.Abs(cy) - (halfExtent - cornerRadius);
+                        float dx = Mathf.Max(qx, 0f);
+                        float dy = Mathf.Max(qy, 0f);
+                        float sdf = Mathf.Sqrt(dx * dx + dy * dy) + Mathf.Min(Mathf.Max(qx, qy), 0f) - cornerRadius;
+
+                        float outerCoverage = Mathf.Clamp01(0.5f - sdf);
+                        float innerCoverage = Mathf.Clamp01(0.5f - (sdf + strokeWidth));
+                        float bandAlpha = Mathf.Clamp01(outerCoverage - innerCoverage);
+
+                        float distLeft = x + 0.5f;
+                        float distRight = size - (x + 0.5f);
+                        float distBottom = y + 0.5f;
+                        float distTop = size - (y + 0.5f);
+                        float nearestEdge = Mathf.Min(
+                            Mathf.Min(distLeft, distRight),
+                            Mathf.Min(distBottom, distTop));
+                        float edgeCoord = (nearestEdge == distLeft || nearestEdge == distRight)
+                            ? y + 0.5f
+                            : x + 0.5f;
+
+                        float phase = Mathf.Repeat(edgeCoord, dashPeriod);
+                        float dashCoverage = Mathf.Clamp01(dashOnLength - phase + 0.5f);
+
+                        byte a = (byte)Mathf.RoundToInt(Mathf.Clamp01(bandAlpha * dashCoverage) * 255f);
                         pixels[y * size + x] = new Color32(255, 255, 255, a);
                     }
                 }
@@ -671,6 +909,9 @@ namespace CampusBusDriver.Editor.Scaffolding
             AssignSpriteProperty(so, "ledHousingSkin", skins, "Tex_LedHousing_9Slice.png");
             AssignSpriteProperty(so, "sealRingSprite", skins, "Tex_SealRing.png");
             AssignSpriteProperty(so, "ledDotPatternSprite", skins, "Tex_LedDotMatrix.png");
+            AssignSpriteProperty(so, "dashedOutlineSkin", skins, "Tex_DashedBorder_9Slice.png");
+            AssignSpriteProperty(so, "_speedoDialSprite", skins, "Tex_Speedo_Dial.png");
+            AssignSpriteProperty(so, "_speedoArcSprite", skins, "Tex_Speedo_ArcMask.png");
 
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(theme);
