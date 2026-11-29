@@ -26,6 +26,15 @@ namespace CampusBusDriver.Core.Economy
         /// <summary>Modificadores efectivos derivados de estos niveles.</summary>
         public AppliedUpgradeModifiers Modifiers { get; }
 
+        /// <summary>Suma total de niveles de mejora instalados en todas las categorías.</summary>
+        public int InstalledUpgradeCount =>
+            HandlingLevel +
+            SpeedLevel +
+            AccelerationLevel +
+            DoorsLevel +
+            ComfortLevel +
+            HornLevel;
+
         /// <summary>
         /// Crea una instantánea del estado de mejoras.
         /// </summary>

@@ -10,6 +10,9 @@ namespace CampusBusDriver.Core.Economy
         /// <summary>Lista ordenada de todas las mejoras configuradas.</summary>
         IReadOnlyList<UpgradeDefinition> Upgrades { get; }
 
+        /// <summary>Suma total de niveles máximos disponibles en todo el catálogo (p. ej., 30).</summary>
+        int TotalMaxLevels { get; }
+
         /// <summary>Obtiene una mejora por categoría o lanza <see cref="KeyNotFoundException"/>.</summary>
         UpgradeDefinition GetByCategory(UpgradeCategory category);
 

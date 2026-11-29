@@ -4,6 +4,7 @@ using System.Globalization;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Reputation;
+using CampusBusDriver.Core.Route;
 using CampusBusDriver.Core.Tuning;
 
 namespace CampusBusDriver.Core.Progression
@@ -158,6 +159,12 @@ namespace CampusBusDriver.Core.Progression
         {
             IDailyEventCatalog effectiveCatalog = catalog ?? DefaultEventCatalog;
             return effectiveCatalog.SelectForDay(GetCurrentDaySeed());
+        }
+
+        /// <inheritdoc />
+        public NextShiftPreview PreviewNextShift(IDailyEventCatalog catalog = null, RouteDefinition route = null)
+        {
+            return NextShiftPreview.FromCareer(this, catalog, route);
         }
 
         /// <inheritdoc />
