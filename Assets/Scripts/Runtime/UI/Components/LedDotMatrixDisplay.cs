@@ -15,6 +15,7 @@ namespace CampusBusDriver.Runtime.UI.Components
         [SerializeField] private TMP_Text _displayText;
         [SerializeField] private Image _innerFrame;
         [SerializeField] private Image _dotGridOverlay;
+        [SerializeField] private float _fontSizeOverride;
 
         private Image _housingImage;
         private Outline _housingOutline;
@@ -38,7 +39,8 @@ namespace CampusBusDriver.Runtime.UI.Components
             CampusUiThemeAsset theme,
             TMP_Text displayText,
             Image innerFrame = null,
-            Image dotGridOverlay = null)
+            Image dotGridOverlay = null,
+            float fontSizeOverride = 0f)
         {
             _theme = theme;
             _displayText = displayText;
@@ -47,6 +49,7 @@ namespace CampusBusDriver.Runtime.UI.Components
             {
                 _dotGridOverlay = dotGridOverlay;
             }
+            _fontSizeOverride = fontSizeOverride;
 
             ApplyTheme(theme);
         }
@@ -121,6 +124,10 @@ namespace CampusBusDriver.Runtime.UI.Components
             }
 
             CampusUiTheme.ApplyTextStyle(_displayText, TextRole.Led, LabelTone.Amber, resolved);
+            if (_displayText != null && _fontSizeOverride > 0f)
+            {
+                _displayText.fontSize = _fontSizeOverride;
+            }
         }
 
         private void EnsureCached()

@@ -77,6 +77,9 @@ MonoBehaviour:
   ledHousingSkin: {fileID: 21300000, guid: 365d3d7f81b065a42860b87d1312c96e, type: 3}
   sealRingSprite: {fileID: 21300000, guid: 75d33841a11fa4b4aa5b72a7d350ad24, type: 3}
   ledDotPatternSprite: {fileID: 21300000, guid: 7f624631fa0878a4c8eef43a42d59f20, type: 3}
+  dashedOutlineSkin: {fileID: 21300000, guid: f79526fba38332546bc3868e4dbc530b, type: 3}
+  _speedoDialSprite: {fileID: 21300000, guid: 6cb6e7fc112d440478dd5d5b1b9b20b1, type: 3}
+  _speedoArcSprite: {fileID: 21300000, guid: 3ced2e1961d273947b6e490432e9a2a0, type: 3}
   hoverTransitionSeconds: 0.1
   pressTransitionSeconds: 0.06
   screenTransitionSeconds: 0.22

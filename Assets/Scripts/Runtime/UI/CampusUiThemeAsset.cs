@@ -92,6 +92,11 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private Sprite ledHousingSkin;
         [SerializeField] private Sprite sealRingSprite;
         [SerializeField] private Sprite ledDotPatternSprite;
+        [SerializeField] private Sprite dashedOutlineSkin;
+
+        [Header("Sprites HUD")]
+        [SerializeField] private Sprite _speedoDialSprite;
+        [SerializeField] private Sprite _speedoArcSprite;
 
         [Header("Animacion y Curvas")]
         [SerializeField] private float hoverTransitionSeconds = 0.10f;
@@ -206,6 +211,15 @@ namespace CampusBusDriver.Runtime.UI
         public Sprite LedHousingSkin => ledHousingSkin;
         public Sprite SealRingSprite => sealRingSprite;
         public Sprite LedDotPatternSprite => ledDotPatternSprite;
+        public Sprite DashedOutlineSkin => dashedOutlineSkin;
+        public Sprite SpeedoDialSprite => _speedoDialSprite;
+        public Sprite SpeedoArcSprite => _speedoArcSprite;
+
+        public void SetSpeedometerSprites(Sprite speedoDialSprite, Sprite speedoArcSprite)
+        {
+            _speedoDialSprite = speedoDialSprite;
+            _speedoArcSprite = speedoArcSprite;
+        }
 
         public float HoverTransitionSeconds => Mathf.Max(0.01f, hoverTransitionSeconds);
         public float PressTransitionSeconds => Mathf.Max(0.01f, pressTransitionSeconds);
