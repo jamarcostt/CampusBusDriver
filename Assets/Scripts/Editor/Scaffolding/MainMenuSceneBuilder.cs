@@ -3761,7 +3761,13 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(x, y),
                 new Vector2(CustomizeCardWidth, CustomizeCardHeight),
                 theme,
-                out _);
+                out Image accentStripe);
+
+            // Personalizar: sin franja verde lateral, manteniendo el resto de la tarjeta.
+            if (accentStripe != null)
+            {
+                accentStripe.gameObject.SetActive(false);
+            }
 
             GameObject swatchPrimaryGo = CreateSkinnedBorderedPanel(
                 card.transform,
