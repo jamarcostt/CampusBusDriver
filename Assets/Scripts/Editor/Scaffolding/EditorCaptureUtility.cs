@@ -43,6 +43,26 @@ namespace CampusBusDriver.Editor.Scaffolding
 
         public static string CaptureGameView(string outputRelativePath)
         {
+            return CaptureGameViewInternal(outputRelativePath, DefaultWidth, DefaultHeight);
+        }
+
+        public static void CaptureGameView(string outputRelativePath, int width, int height)
+        {
+            if (width <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(width), "El ancho de captura debe ser mayor que cero.");
+            }
+
+            if (height <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(height), "El alto de captura debe ser mayor que cero.");
+            }
+
+            CaptureGameViewInternal(outputRelativePath, width, height);
+        }
+
+        private static string CaptureGameViewInternal(string outputRelativePath, int width, int height)
+        {
             if (string.IsNullOrWhiteSpace(outputRelativePath))
             {
                 throw new ArgumentException("La ruta de salida no puede estar vacia.", nameof(outputRelativePath));
@@ -83,7 +103,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             RenderTexture previousActive = RenderTexture.active;
             bool hadCustomAspect = false;
 
-            Canvas[] canvases = UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None);
+            Canvas[] canvases = UnityEngine.Object.FindObjectsByType<Canvas>();
             var snapshots = new List<CanvasSnapshot>(canvases.Length);
 
             RenderTexture rt = null;
@@ -111,13 +131,13 @@ namespace CampusBusDriver.Editor.Scaffolding
 
                 bool supportsHdr = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.DefaultHDR);
                 rt = supportsHdr
-                    ? new RenderTexture(DefaultWidth, DefaultHeight, 24, RenderTextureFormat.DefaultHDR)
-                    : new RenderTexture(DefaultWidth, DefaultHeight, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                    ? new RenderTexture(width, height, 24, RenderTextureFormat.DefaultHDR)
+                    : new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                 rt.antiAliasing = 1;
                 rt.Create();
 
                 targetCamera.targetTexture = rt;
-                targetCamera.aspect = DefaultWidth / (float)DefaultHeight;
+                targetCamera.aspect = width / (float)height;
                 hadCustomAspect = true;
 
                 Canvas.ForceUpdateCanvases();
@@ -126,15 +146,15 @@ namespace CampusBusDriver.Editor.Scaffolding
                 RenderTexture readSource = rt;
                 if (supportsHdr)
                 {
-                    ldrRt = new RenderTexture(DefaultWidth, DefaultHeight, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                    ldrRt = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                     ldrRt.Create();
                     Graphics.Blit(rt, ldrRt);
                     readSource = ldrRt;
                 }
 
                 RenderTexture.active = readSource;
-                captureTex = new Texture2D(DefaultWidth, DefaultHeight, TextureFormat.RGB24, false);
-                captureTex.ReadPixels(new Rect(0, 0, DefaultWidth, DefaultHeight), 0, 0);
+                captureTex = new Texture2D(width, height, TextureFormat.RGB24, false);
+                captureTex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                 captureTex.Apply(false, false);
 
                 byte[] pngData = captureTex.EncodeToPNG();
