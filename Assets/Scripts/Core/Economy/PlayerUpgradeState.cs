@@ -84,6 +84,24 @@ namespace CampusBusDriver.Core.Economy
                 modifiers: CurrentModifiers);
 
         /// <inheritdoc />
+        public int InstalledUpgradeCount
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < _catalog.Upgrades.Count; i++)
+                {
+                    total += GetLevel(_catalog.Upgrades[i].Category);
+                }
+
+                return total;
+            }
+        }
+
+        /// <inheritdoc />
+        public int MaxUpgradeLevels => _catalog.TotalMaxLevels;
+
+        /// <inheritdoc />
         public event Action<UpgradeStateSnapshot> UpgradesChanged;
 
         /// <inheritdoc />

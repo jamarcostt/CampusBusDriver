@@ -16,6 +16,9 @@ namespace CampusBusDriver.Core.Economy
         /// <inheritdoc />
         public IReadOnlyList<UpgradeDefinition> Upgrades => _upgrades;
 
+        /// <inheritdoc />
+        public int TotalMaxLevels { get; }
+
         /// <summary>
         /// Crea un catálogo validando que no haya entradas nulas, categorías repetidas ni IDs duplicados.
         /// </summary>
@@ -29,6 +32,7 @@ namespace CampusBusDriver.Core.Economy
             var list = new List<UpgradeDefinition>();
             _byCategory = new Dictionary<UpgradeCategory, UpgradeDefinition>();
             _byId = new Dictionary<string, UpgradeDefinition>(StringComparer.Ordinal);
+            int totalMaxLevels = 0;
 
             foreach (UpgradeDefinition definition in definitions)
             {
@@ -54,9 +58,11 @@ namespace CampusBusDriver.Core.Economy
                 _byCategory.Add(definition.Category, definition);
                 _byId.Add(definition.Id, definition);
                 list.Add(definition);
+                totalMaxLevels += definition.MaxLevel;
             }
 
             _upgrades = list.ToArray();
+            TotalMaxLevels = totalMaxLevels;
         }
 
         /// <inheritdoc />

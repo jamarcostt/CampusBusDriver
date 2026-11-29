@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Reputation;
+using CampusBusDriver.Core.Route;
 using CampusBusDriver.Core.Tuning;
 
 namespace CampusBusDriver.Core.Progression
@@ -53,6 +54,9 @@ namespace CampusBusDriver.Core.Progression
 
         /// <summary>Previsualiza de forma determinista el evento diario correspondiente a la jornada actual.</summary>
         DailyEventDefinition PreviewCurrentDailyEvent(IDailyEventCatalog catalog = null);
+
+        /// <summary>Construye la vista previa completa de la próxima jornada pendiente para la interfaz de inicio.</summary>
+        NextShiftPreview PreviewNextShift(IDailyEventCatalog catalog = null, RouteDefinition route = null);
 
         /// <summary>
         /// Registra el resultado de una jornada completada, actualiza reputación, acredita ingresos si procede,

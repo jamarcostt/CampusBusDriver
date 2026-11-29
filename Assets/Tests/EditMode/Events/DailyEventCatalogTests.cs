@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
+using CampusBusDriver.Core.Progression;
+using CampusBusDriver.Core.Route;
+using CampusBusDriver.Core.Tuning;
 using NUnit.Framework;
 
 namespace CampusBusDriver.Tests.EditMode.Events
@@ -181,6 +185,163 @@ namespace CampusBusDriver.Tests.EditMode.Events
 
             var duplicate = new DailyEventDefinition("EVT_1", "Evento 1 bis", "Otra descripción");
             Assert.Throws<ArgumentException>(() => new DailyEventCatalog(new[] { valid, duplicate }));
+        }
+
+        [Test]
+        public void DailyEventStampMapper_MapsAllDefaultCatalogEventsAndNoneCorrectly()
+        {
+            DailyEventCatalog catalog = DailyEventCatalog.CreateDefault();
+
+            DailyEventStamp freeTransit = DailyEventStampMapper.Map(catalog.GetById("FREE_TRANSIT"));
+            Assert.That(freeTransit.ShortLabel, Is.EqualTo("GRATIS"));
+            Assert.That(freeTransit.IconKey, Is.EqualTo("megaphone"));
+            Assert.That(freeTransit.Nature, Is.EqualTo(DailyEventNature.Bonus));
+            Assert.That(freeTransit.HasEvent, Is.True);
+            Assert.That(DailyEventStampMapper.ClassifyNature(catalog.GetById("FREE_TRANSIT")), Is.EqualTo(DailyEventNature.Bonus));
+
+            DailyEventStamp campusExams = DailyEventStampMapper.Map(catalog.GetById("CAMPUS_EXAMS"));
+            Assert.That(campusExams.ShortLabel, Is.EqualTo("EXÁMENES"));
+            Assert.That(campusExams.IconKey, Is.EqualTo("graduation-cap"));
+            Assert.That(campusExams.Nature, Is.EqualTo(DailyEventNature.Neutral));
+            Assert.That(campusExams.HasEvent, Is.True);
+            Assert.That(DailyEventStampMapper.ClassifyNature(catalog.GetById("CAMPUS_EXAMS")), Is.EqualTo(DailyEventNature.Neutral));
+
+            DailyEventStamp roadWorks = DailyEventStampMapper.Map(catalog.GetById("ROAD_WORKS"));
+            Assert.That(roadWorks.ShortLabel, Is.EqualTo("OBRAS"));
+            Assert.That(roadWorks.IconKey, Is.EqualTo("traffic-cone"));
+            Assert.That(roadWorks.Nature, Is.EqualTo(DailyEventNature.Adverse));
+            Assert.That(roadWorks.HasEvent, Is.True);
+            Assert.That(DailyEventStampMapper.ClassifyNature(catalog.GetById("ROAD_WORKS")), Is.EqualTo(DailyEventNature.Adverse));
+
+            DailyEventStamp festival = DailyEventStampMapper.Map(catalog.GetById("UNIVERSITY_FESTIVAL"));
+            Assert.That(festival.ShortLabel, Is.EqualTo("FIESTA"));
+            Assert.That(festival.IconKey, Is.EqualTo("confetti"));
+            Assert.That(festival.Nature, Is.EqualTo(DailyEventNature.Bonus));
+            Assert.That(festival.HasEvent, Is.True);
+            Assert.That(DailyEventStampMapper.ClassifyNature(catalog.GetById("UNIVERSITY_FESTIVAL")), Is.EqualTo(DailyEventNature.Bonus));
+
+            DailyEventStamp rainyDay = DailyEventStampMapper.Map(catalog.GetById("RAINY_DAY"));
+            Assert.That(rainyDay.ShortLabel, Is.EqualTo("LLUVIA"));
+            Assert.That(rainyDay.IconKey, Is.EqualTo("cloud-rain"));
+            Assert.That(rainyDay.Nature, Is.EqualTo(DailyEventNature.Adverse));
+            Assert.That(rainyDay.HasEvent, Is.True);
+            Assert.That(DailyEventStampMapper.ClassifyNature(catalog.GetById("RAINY_DAY")), Is.EqualTo(DailyEventNature.Adverse));
+
+            DailyEventStamp noneStamp = DailyEventStampMapper.Map(DailyEventDefinition.None);
+            Assert.That(noneStamp, Is.EqualTo(DailyEventStamp.None));
+            Assert.That(noneStamp.ShortLabel, Is.Empty);
+            Assert.That(noneStamp.IconKey, Is.Empty);
+            Assert.That(noneStamp.Nature, Is.EqualTo(DailyEventNature.None));
+            Assert.That(noneStamp.HasEvent, Is.False);
+            Assert.That(DailyEventStampMapper.ClassifyNature(DailyEventDefinition.None), Is.EqualTo(DailyEventNature.None));
+
+            Assert.That(DailyEventStampMapper.Map(null), Is.EqualTo(DailyEventStamp.None));
+            Assert.That(DailyEventStampMapper.ClassifyNature(null), Is.EqualTo(DailyEventNature.None));
+        }
+
+        [Test]
+        public void DailyEventStampMapper_ClassifyNature_HandlesCustomDefinitions()
+        {
+            var customAdverseSpeed = new DailyEventDefinition("CUSTOM_SLOW", "Retención", "Desc", speedLimitOffsetKmh: -5.0);
+            var customAdverseRep = new DailyEventDefinition("CUSTOM_REP_DOWN", "Huelga", "Desc", reputationDelta: -1.0);
+            var customBonus = new DailyEventDefinition("CUSTOM_BONUS", "Jornada Puertas Abiertas", "Desc", reputationDelta: 1.0);
+            var customNeutral = new DailyEventDefinition("CUSTOM_NEUTRAL", "Simulacro", "Desc", passengerDemandMultiplier: 1.2);
+
+            Assert.That(DailyEventStampMapper.ClassifyNature(customAdverseSpeed), Is.EqualTo(DailyEventNature.Adverse));
+            Assert.That(DailyEventStampMapper.ClassifyNature(customAdverseRep), Is.EqualTo(DailyEventNature.Adverse));
+            Assert.That(DailyEventStampMapper.ClassifyNature(customBonus), Is.EqualTo(DailyEventNature.Bonus));
+            Assert.That(DailyEventStampMapper.ClassifyNature(customNeutral), Is.EqualTo(DailyEventNature.Neutral));
+
+            DailyEventStamp customStamp = DailyEventStampMapper.Map(customBonus);
+            Assert.That(customStamp.ShortLabel, Is.EqualTo("JORNADA PUERTAS ABIERTAS"));
+            Assert.That(customStamp.Nature, Is.EqualTo(DailyEventNature.Bonus));
+            Assert.That(customStamp.HasEvent, Is.True);
+        }
+
+        [Test]
+        public void NextShiftPreview_FromCareer_ResolvesScheduleRouteAndEventStamps()
+        {
+            Assert.Throws<ArgumentNullException>(() => NextShiftPreview.FromCareer(null));
+
+            CareerState career = CareerState.CreateNew("profile_test", "Lucía Cáceres");
+            RouteDefinition route = RouteDefinition.CreateLineaCampus();
+            DailyEventCatalog catalog = DailyEventCatalog.CreateDefault();
+
+            NextShiftPreview preview = NextShiftPreview.FromCareer(career, catalog, route);
+            NextShiftPreview careerPreview = career.PreviewNextShift(catalog, route);
+
+            Assert.That(careerPreview.ShiftNumber, Is.EqualTo(preview.ShiftNumber));
+            Assert.That(preview.ShiftNumber, Is.EqualTo(1));
+            Assert.That(preview.TotalShifts, Is.EqualTo(260));
+            Assert.That(preview.WeekIndex, Is.EqualTo(1));
+            Assert.That(preview.DayOfWeekIndex, Is.EqualTo(1));
+            Assert.That(preview.DayName, Is.EqualTo("Lunes"));
+            Assert.That(preview.MonthIndex, Is.EqualTo(1));
+            Assert.That(preview.MonthName, Is.EqualTo("Enero"));
+            Assert.That(preview.PeriodLabel, Is.EqualTo("Enero · Año 1"));
+            Assert.That(preview.IsSeasonCompleted, Is.False);
+            Assert.That(preview.ShiftHoursLabel, Is.EqualTo("09:00 - 12:00"));
+            Assert.That(preview.RouteName, Is.EqualTo(route.LineName));
+            Assert.That(preview.StopCount, Is.EqualTo(route.StopCount));
+
+            DailyEventDefinition expectedEvent = career.PreviewCurrentDailyEvent(catalog);
+            DailyEventStamp expectedStamp = DailyEventStampMapper.Map(expectedEvent);
+            Assert.That(preview.DailyEvent.Id, Is.EqualTo(expectedEvent.Id));
+            Assert.That(preview.EventStamp, Is.EqualTo(expectedStamp));
+
+            // Verificar coherencia con WeekDayPreview.EventStamp y AnnualDayCell.EventStamp
+            IReadOnlyList<WeekDayPreview> week = SeasonSchedulePreview.BuildCurrentWeek(career.Calendar, career.BaseSeed, catalog);
+            Assert.That(week[0].EventStamp, Is.EqualTo(expectedStamp));
+
+            AnnualMonthView january = AnnualCalendarSchedule.BuildMonth(career.Calendar, career.BaseSeed, 1, catalog);
+            Assert.That(january.Cells[0].EventStamp, Is.EqualTo(expectedStamp));
+            Assert.That(january.Cells[5].IsWorkday, Is.False);
+            Assert.That(january.Cells[5].EventStamp, Is.EqualTo(DailyEventStamp.None));
+
+            // Al completar la temporada, el preview marca fin de temporada sin evento especial
+            var completedCalendar = new CalendarPosition(career.Calendar.Config.TotalShifts, career.Calendar.Config);
+            var completedCareer = new CareerState(
+                "profile_done",
+                "Lucía Cáceres",
+                career.BaseSeed,
+                completedCalendar,
+                career.CurrentReputation,
+                career.Economy,
+                career.Stats);
+
+            NextShiftPreview completedPreview = NextShiftPreview.FromCareer(completedCareer, catalog, route);
+            Assert.That(completedPreview.IsSeasonCompleted, Is.True);
+            Assert.That(completedPreview.DailyEvent, Is.SameAs(DailyEventDefinition.None));
+            Assert.That(completedPreview.EventStamp, Is.EqualTo(DailyEventStamp.None));
+        }
+
+        [Test]
+        public void PlayerUpgradeState_InstalledUpgradeCount_TracksTotalOutOfThirty()
+        {
+            var upgrades = new PlayerUpgradeState(GameplayTuning.Default);
+
+            Assert.That(upgrades.InstalledUpgradeCount, Is.EqualTo(0));
+            Assert.That(upgrades.MaxUpgradeLevels, Is.EqualTo(30));
+            Assert.That($"{upgrades.InstalledUpgradeCount}/{upgrades.MaxUpgradeLevels}", Is.EqualTo("0/30"));
+
+            upgrades.SetLevel(UpgradeCategory.Handling, 2);
+            upgrades.SetLevel(UpgradeCategory.Speed, 1);
+            upgrades.SetLevel(UpgradeCategory.Doors, 3);
+            upgrades.SetLevel(UpgradeCategory.Comfort, 1);
+
+            Assert.That(upgrades.InstalledUpgradeCount, Is.EqualTo(7));
+            Assert.That(upgrades.MaxUpgradeLevels, Is.EqualTo(30));
+            Assert.That($"{upgrades.InstalledUpgradeCount}/{upgrades.MaxUpgradeLevels}", Is.EqualTo("7/30"));
+
+            upgrades.SetLevel(UpgradeCategory.Handling, 5);
+            upgrades.SetLevel(UpgradeCategory.Speed, 5);
+            upgrades.SetLevel(UpgradeCategory.Acceleration, 5);
+            upgrades.SetLevel(UpgradeCategory.Doors, 5);
+            upgrades.SetLevel(UpgradeCategory.Comfort, 5);
+            upgrades.SetLevel(UpgradeCategory.Horn, 5);
+
+            Assert.That(upgrades.InstalledUpgradeCount, Is.EqualTo(30));
+            Assert.That($"{upgrades.InstalledUpgradeCount}/{upgrades.MaxUpgradeLevels}", Is.EqualTo("30/30"));
         }
     }
 }

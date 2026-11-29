@@ -18,6 +18,12 @@ namespace CampusBusDriver.Core.Economy
         /// <summary>Instantánea actual del estado de mejoras.</summary>
         UpgradeStateSnapshot Snapshot { get; }
 
+        /// <summary>Total de niveles de mejora instalados actualmente en todas las categorías.</summary>
+        int InstalledUpgradeCount { get; }
+
+        /// <summary>Suma máxima de niveles instalables según el catálogo activo (p. ej., 30).</summary>
+        int MaxUpgradeLevels { get; }
+
         /// <summary>Evento emitido cada vez que cambia el nivel de alguna mejora.</summary>
         event Action<UpgradeStateSnapshot> UpgradesChanged;
 

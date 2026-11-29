@@ -37,6 +37,9 @@ namespace CampusBusDriver.Core.Progression
         /// <summary>Evento diario determinista asociado al día.</summary>
         public DailyEventDefinition DailyEvent { get; }
 
+        /// <summary>Sello compacto, clave de icono y naturaleza asociados al evento del día.</summary>
+        public DailyEventStamp EventStamp => IsWorkday ? DailyEventStampMapper.Map(DailyEvent) : DailyEventStamp.None;
+
         /// <summary>Indica si la jornada laboral ya ha sido completada.</summary>
         public bool IsCompleted { get; }
 
@@ -344,6 +347,18 @@ namespace CampusBusDriver.Core.Progression
                 startWeekIndex: startWeekIndex,
                 weekCount: weekCount,
                 cells: Array.AsReadOnly(cells));
+        }
+
+        /// <summary>
+        /// Conveniencia para construir un mes indicando el catálogo de eventos en la cuarta posición.
+        /// </summary>
+        public static AnnualMonthView BuildMonth(
+            CalendarPosition calendar,
+            int baseSeed,
+            int monthIndex,
+            IDailyEventCatalog catalog)
+        {
+            return BuildMonth(calendar, baseSeed, monthIndex, shiftTuning: null, catalog: catalog);
         }
 
         private static void ValidateMonthIndex(int monthIndex)

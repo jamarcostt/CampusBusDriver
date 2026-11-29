@@ -24,6 +24,9 @@ namespace CampusBusDriver.Core.Progression
         /// <summary>Evento diario previsto para la jornada.</summary>
         public DailyEventDefinition DailyEvent { get; }
 
+        /// <summary>Sello compacto, clave de icono y naturaleza asociados al evento previsto.</summary>
+        public DailyEventStamp EventStamp => DailyEventStampMapper.Map(DailyEvent);
+
         /// <summary>Indica si la jornada ya ha sido completada.</summary>
         public bool IsCompleted { get; }
 
