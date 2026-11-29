@@ -52,6 +52,15 @@ namespace CampusBusDriver.Editor.Scaffolding
         private const float ModalTopOffset = -92f;
         private const float ModalBottomMargin = 28f;
 
+        private const float CustomizeCardWidth = 464f;
+        private const float CustomizeCardHeight = 126f;
+        private const float CustomizeCardGapX = 16f;
+        private const float CustomizeCardGapY = 14f;
+        private const float CustomizeCardInsetX = 18f;
+        private const float CustomizeSectionHeadingHeight = 30f;
+        private const float CustomizeSectionHeadingGap = 10f;
+        private const float CustomizeSectionBottomPadding = 8f;
+
         private static readonly string[] UpgradeDisplayTitles =
         {
             "Manejo",
@@ -257,6 +266,87 @@ namespace CampusBusDriver.Editor.Scaffolding
             Canvas.ForceUpdateCanvases();
             EditorCaptureUtility.CaptureGameView($"{filePrefix}_1080.png", 1920, 1080);
             EditorCaptureUtility.CaptureGameView($"{filePrefix}_720.png", 1280, 720);
+        }
+
+        /// <summary>
+        /// Captura la pantalla Personalizar de la Fase 4b en 1080p y 720p sobre el Garaje.
+        /// Crea y elimina un perfil temporal para que los datos y estados sean reales.
+        /// </summary>
+        [MenuItem("CampusBusDriver/Capture Phase 4b Personalizar Screenshots")]
+        public static string CapturePhase4bPersonalizarScreenshots()
+        {
+            try
+            {
+                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[CapturePhase4b] No se pudo abrir '{ScenePath}': {exception.Message}");
+                return "{\"status\":\"error\",\"reason\":\"scene_open_failed\"}";
+            }
+
+            Canvas.ForceUpdateCanvases();
+
+            MainMenuUIController menuController = UnityEngine.Object.FindAnyObjectByType<MainMenuUIController>();
+            CareerManager careerManager = UnityEngine.Object.FindAnyObjectByType<CareerManager>();
+
+            const string tempProfileId = "__phase4b_customize_capture_profile";
+            try
+            {
+                try
+                {
+                    if (careerManager != null)
+                    {
+                        careerManager.Initialize();
+
+                        // Neutraliza cualquier residuo de ejecuciones anteriores antes de reutilizar el id.
+                        PurgeCaptureProfile(careerManager, tempProfileId);
+                        CareerState career = careerManager.CreateProfile(tempProfileId, "Conductor de prueba");
+                        career?.Economy?.Wallet?.Credit(250.0);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning($"[CapturePhase4b] No se pudo preparar el perfil de prueba: {exception.Message}");
+                }
+
+                GameObject customizePanel = FindSceneGameObject("Panel_CustomizeModal");
+                if (customizePanel == null)
+                {
+                    Debug.LogWarning("[CapturePhase4b] No existe 'Panel_CustomizeModal'; se omite la captura.");
+                    return "{\"status\":\"error\",\"reason\":\"customize_panel_missing\"}";
+                }
+
+                if (menuController != null)
+                {
+                    menuController.ShowSection(MainMenuSection.Customize);
+                }
+                else
+                {
+                    Debug.LogWarning("[CapturePhase4b] No se encontró MainMenuUIController; se activa el panel directamente.");
+                    customizePanel.SetActive(true);
+                }
+
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Personalizar_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Personalizar_720.png", 1280, 720);
+            }
+            finally
+            {
+                if (careerManager != null)
+                {
+                    try
+                    {
+                        PurgeCaptureProfile(careerManager, tempProfileId);
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogWarning($"[CapturePhase4b] No se pudo eliminar el perfil temporal: {exception.Message}");
+                    }
+                }
+            }
+
+            return "{\"status\":\"success\",\"folder\":\"_Capturas\"}";
         }
 
         private static GameObject FindSceneGameObject(string name)
@@ -962,6 +1052,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 Vector2.zero,
                 new Vector2(0f, HeaderHeight),
                 1.4f);
+
+            // El header global sigue activo para la navegación y los tests, pero se oculta
+            // visualmente en las pantallas que muestran su propia cabecera de panel derecho.
+            CanvasGroup headerCanvasGroup = headerPanel.AddComponent<CanvasGroup>();
 
             // Botón Atrás compartido por la barra superior (Inicio/Partidas ocultan la barra)
             Button headerBackBtn = CreateProfilesHeaderIconButton(
@@ -2468,9 +2562,15 @@ namespace CampusBusDriver.Editor.Scaffolding
 
             // =========================================================
             // SUBVENTANA 2: PERSONALIZAR AUTOBÚS (Panel_CustomizeModal)
+            // Panel de granito a la derecha sobre el garaje 3D.
             // =========================================================
-            GameObject customizePanel = CreateLeftModalPanel(canvasGo.transform, "Panel_CustomizeModal", panelSkin, theme);
-            Button customizeBackBtn = CreateModalHeader(
+            GameObject customizePanel = CampusUiScaffoldKit.CreateRightGaragePanel(
+                canvasGo.transform,
+                "Panel_CustomizeModal",
+                panelSkin,
+                theme);
+
+            Button customizeBackBtn = CampusUiScaffoldKit.CreatePanelHeader(
                 customizePanel.transform,
                 "PERSONALIZAR AUTOBÚS",
                 iconCustomize,
@@ -2478,7 +2578,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 iconBack,
                 iconCoin,
                 theme,
-                out TextMeshProUGUI customizeBalanceText);
+                out TMP_Text customizeBalanceText);
 
             TextMeshProUGUI customizeFeedbackText = CreateText(
                 customizePanel.transform,
@@ -2488,10 +2588,11 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextRole.Body,
                 TextAlignmentOptions.MidlineLeft,
                 theme.SignalAmber,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -82f), new Vector2(-44f, 26f),
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(0f, 8f), new Vector2(-40f, 24f),
                 theme,
                 FontStyles.Italic);
+            customizeFeedbackText.gameObject.SetActive(false);
 
             IReadOnlyList<CosmeticItemDefinition> catalogItems = CosmeticCatalog.CreateDefault().Items;
             var paints = new List<CosmeticItemDefinition>();
@@ -2511,157 +2612,73 @@ namespace CampusBusDriver.Editor.Scaffolding
             int totalCosmetics = paints.Count + accessories.Count;
             Button[] cosmeticButtons = new Button[totalCosmetics];
             TextMeshProUGUI[] cosmeticButtonLabels = new TextMeshProUGUI[totalCosmetics];
+            TextMeshProUGUI[] cosmeticLabels = new TextMeshProUGUI[totalCosmetics];
             string[] cosmeticItemIds = new string[totalCosmetics];
             Image[] paintSwatchPrimary = new Image[totalCosmetics];
             Image[] paintSwatchSecondary = new Image[totalCosmetics];
 
-            CreateText(
+            CampusUiScaffoldKit.CreateVerticalScrollContent(
                 customizePanel.transform,
+                "Scroll_Customize",
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(20f, 20f),
+                new Vector2(-20f, -92f),
+                theme,
+                out RectTransform customizeContent);
+
+            GameObject paintsSection = CreateCustomizeSectionContainer(
+                customizeContent,
+                "Section_Paints",
                 "Text_PaintsSectionHeading",
                 "PINTURAS DE CARROCERÍA",
-                theme.MinTextSize,
-                TextRole.Label,
-                TextAlignmentOptions.MidlineLeft,
-                theme.OchreAccent,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -114f), new Vector2(-44f, 24f),
-                theme,
-                FontStyles.Bold);
+                paints.Count,
+                theme);
 
             int cosIdx = 0;
             for (int p = 0; p < paints.Count; p++)
             {
-                CosmeticItemDefinition item = paints[p];
-                int col = p % 2;
-                int row = p / 2;
-                float x = 22f + col * 405f;
-                float y = -146f - row * 144f;
-
-                GameObject card = CreateSkinnedBorderedPanel(
-                    customizePanel.transform,
-                    $"Card_Paint_{item.Id}",
-                    cardSkin,
-                    theme.SurfaceElevated,
-                    theme.BorderGranite,
-                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(x, y), new Vector2(391f, 130f), 1.3f);
-
-                GameObject swatchPrimaryGo = CreateSkinnedBorderedPanel(
-                    card.transform,
-                    "Swatch_Primary",
+                CreateCustomizeCard(
+                    paintsSection.transform,
+                    paints[p],
+                    cosIdx,
+                    p,
                     swatchSkin,
-                    new Color(item.PrimaryColor.R, item.PrimaryColor.G, item.PrimaryColor.B, item.PrimaryColor.A),
-                    theme.BorderGranite,
-                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(16f, -16f), new Vector2(48f, 48f), 1.4f, Image.Type.Sliced);
-                Image primarySwatch = swatchPrimaryGo.GetComponent<Image>();
-                primarySwatch.raycastTarget = false;
-
-                GameObject swatchSecondaryGo = CreateSkinnedPanel(
-                    swatchPrimaryGo.transform,
-                    "Swatch_Secondary",
-                    swatchSkin,
-                    new Color(item.SecondaryColor.R, item.SecondaryColor.G, item.SecondaryColor.B, item.SecondaryColor.A),
-                    new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
-                    new Vector2(2f, -2f), new Vector2(18f, 18f), Image.Type.Sliced);
-                Image secondarySwatch = swatchSecondaryGo.GetComponent<Image>();
-                secondarySwatch.raycastTarget = false;
-
-                CreateText(
-                    card.transform,
-                    $"Text_CosmeticTitle_{item.Id}",
-                    item.DisplayName,
-                    theme.MinTextSize,
-                    TextRole.Label,
-                    TextAlignmentOptions.MidlineLeft,
-                    theme.TextOnDark,
-                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                    new Vector2(76f, -16f), new Vector2(-92f, 46f),
+                    buttonSkin,
                     theme,
-                    FontStyles.Bold);
-
-                Button actionBtn = CreateButton(
-                    card.transform,
-                    $"Btn_Cosmetic_{item.Id}",
-                    item.DisplayName,
-                    buttonSkin, theme,
-                    new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                    new Vector2(0f, 14f), new Vector2(359f, 42f),
-                    ButtonRole.Secondary,
-                    18f);
-
-                cosmeticItemIds[cosIdx] = item.Id;
-                cosmeticButtons[cosIdx] = actionBtn;
-                cosmeticButtonLabels[cosIdx] = actionBtn.GetComponentInChildren<TextMeshProUGUI>();
-                paintSwatchPrimary[cosIdx] = primarySwatch;
-                paintSwatchSecondary[cosIdx] = secondarySwatch;
+                    cosmeticItemIds,
+                    cosmeticButtons,
+                    cosmeticButtonLabels,
+                    cosmeticLabels,
+                    paintSwatchPrimary,
+                    paintSwatchSecondary);
                 cosIdx++;
             }
 
-            CreateText(
-                customizePanel.transform,
+            GameObject accessoriesSection = CreateCustomizeSectionContainer(
+                customizeContent,
+                "Section_Accessories",
                 "Text_AccessoriesSectionHeading",
                 "ACCESORIOS EXTERIORES",
-                theme.MinTextSize,
-                TextRole.Label,
-                TextAlignmentOptions.MidlineLeft,
-                theme.SignalAmber,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -450f), new Vector2(-44f, 24f),
-                theme,
-                FontStyles.Bold);
+                accessories.Count,
+                theme);
 
             for (int a = 0; a < accessories.Count; a++)
             {
-                CosmeticItemDefinition item = accessories[a];
-                int col = a % 2;
-                int row = a / 2;
-                float x = 22f + col * 405f;
-                float y = -482f - row * 144f;
-
-                GameObject card = CreateSkinnedBorderedPanel(
-                    customizePanel.transform,
-                    $"Card_Accessory_{item.Id}",
-                    cardSkin,
-                    theme.SurfaceElevated,
-                    theme.BorderGranite,
-                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(x, y), new Vector2(391f, 130f), 1.3f);
-
-                CreateIconImage(
-                    card.transform,
-                    "Icon_Accessory",
-                    a == 0 ? iconBus : iconStar,
-                    a == 0 ? theme.TextMutedOnDark : theme.SignalAmber,
-                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(18f, -20f), new Vector2(36f, 36f));
-
-                CreateText(
-                    card.transform,
-                    $"Text_CosmeticTitle_{item.Id}",
-                    item.DisplayName,
-                    theme.MinTextSize,
-                    TextRole.Label,
-                    TextAlignmentOptions.MidlineLeft,
-                    theme.TextOnDark,
-                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                    new Vector2(68f, -16f), new Vector2(-84f, 46f),
+                CreateCustomizeCard(
+                    accessoriesSection.transform,
+                    accessories[a],
+                    cosIdx,
+                    a,
+                    swatchSkin,
+                    buttonSkin,
                     theme,
-                    FontStyles.Bold);
-
-                Button actionBtn = CreateButton(
-                    card.transform,
-                    $"Btn_Cosmetic_{item.Id}",
-                    item.DisplayName,
-                    buttonSkin, theme,
-                    new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                    new Vector2(0f, 14f), new Vector2(359f, 42f),
-                    ButtonRole.Secondary,
-                    18f);
-
-                cosmeticItemIds[cosIdx] = item.Id;
-                cosmeticButtons[cosIdx] = actionBtn;
-                cosmeticButtonLabels[cosIdx] = actionBtn.GetComponentInChildren<TextMeshProUGUI>();
+                    cosmeticItemIds,
+                    cosmeticButtons,
+                    cosmeticButtonLabels,
+                    cosmeticLabels,
+                    paintSwatchPrimary,
+                    paintSwatchSecondary);
                 cosIdx++;
             }
 
@@ -3413,6 +3430,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_gameplaySceneName").stringValue = "CaceresCampusScene";
 
             menuSo.FindProperty("_headerPanel").objectReferenceValue = headerPanel;
+            menuSo.FindProperty("_headerCanvasGroup").objectReferenceValue = headerCanvasGroup;
             menuSo.FindProperty("_navStatsButton").objectReferenceValue = navStatsBtn;
             menuSo.FindProperty("_navSettingsButton").objectReferenceValue = navSettingsBtn;
             AssignObjectProperty(menuSo, "_hubBackButton", headerBackBtn);
@@ -3531,6 +3549,7 @@ namespace CampusBusDriver.Editor.Scaffolding
 
             menuSo.FindProperty("_customizeBalanceText").objectReferenceValue = customizeBalanceText;
             menuSo.FindProperty("_customizeFeedbackText").objectReferenceValue = customizeFeedbackText;
+            AssignObjectArray(menuSo.FindProperty("_cosmeticLabels"), cosmeticLabels);
             AssignObjectArray(menuSo.FindProperty("_cosmeticButtonLabels"), cosmeticButtonLabels);
             AssignObjectArray(menuSo.FindProperty("_cosmeticButtons"), cosmeticButtons);
             AssignStringArray(menuSo.FindProperty("_cosmeticItemIds"), cosmeticItemIds);
@@ -3656,6 +3675,158 @@ namespace CampusBusDriver.Editor.Scaffolding
                 1.5f);
             SetStretchOffsets(panelGo, LeftColumnX, ModalBottomMargin, LeftColumnX + LeftColumnWidth, ModalTopOffset);
             return panelGo;
+        }
+
+        /// <summary>
+        /// Crea una seccion de la pantalla Personalizar dentro del contenido con scroll.
+        /// La altura se calcula a partir de las filas reales de tarjetas para que el
+        /// ContentSizeFitter del ScrollRect mida correctamente.
+        /// </summary>
+        private static GameObject CreateCustomizeSectionContainer(
+            Transform content,
+            string name,
+            string headingName,
+            string headingText,
+            int itemCount,
+            CampusUiThemeAsset theme)
+        {
+            int rows = Mathf.Max(1, Mathf.CeilToInt(itemCount / 2f));
+            float height = CustomizeSectionHeadingHeight +
+                           CustomizeSectionHeadingGap +
+                           (rows * CustomizeCardHeight) +
+                           (Mathf.Max(0, rows - 1) * CustomizeCardGapY) +
+                           CustomizeSectionBottomPadding;
+
+            GameObject section = new GameObject(name, typeof(RectTransform), typeof(LayoutElement));
+            section.transform.SetParent(content, false);
+            RectTransform rt = section.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = new Vector2(0f, height);
+
+            LayoutElement layoutElement = section.GetComponent<LayoutElement>();
+            layoutElement.preferredHeight = height;
+            layoutElement.minHeight = height;
+            layoutElement.flexibleWidth = 1f;
+
+            CreateText(
+                section.transform,
+                headingName,
+                headingText,
+                theme.SectionHeaderSize,
+                TextRole.SectionHeader,
+                TextAlignmentOptions.MidlineLeft,
+                theme.SignalAmber,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                new Vector2(4f, -1f), new Vector2(-8f, CustomizeSectionHeadingHeight),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            return section;
+        }
+
+        /// <summary>
+        /// Crea una tarjeta de papel con acento verde, muestras de color, nombre y estado
+        /// para un cosmetico real del catalogo (pintura o accesorio).
+        /// </summary>
+        private static void CreateCustomizeCard(
+            Transform section,
+            CosmeticItemDefinition item,
+            int index,
+            int positionInSection,
+            Sprite swatchSkin,
+            Sprite buttonSkin,
+            CampusUiThemeAsset theme,
+            string[] cosmeticItemIds,
+            Button[] cosmeticButtons,
+            TextMeshProUGUI[] cosmeticButtonLabels,
+            TextMeshProUGUI[] cosmeticLabels,
+            Image[] paintSwatchPrimary,
+            Image[] paintSwatchSecondary)
+        {
+            int column = positionInSection % 2;
+            int row = positionInSection / 2;
+            float x = CustomizeCardInsetX + (column * (CustomizeCardWidth + CustomizeCardGapX));
+            float y = -(CustomizeSectionHeadingHeight + CustomizeSectionHeadingGap) -
+                      (row * (CustomizeCardHeight + CustomizeCardGapY));
+
+            string cardPrefix = item.Category == CosmeticCategory.BusPaint ? "Card_Paint_" : "Card_Accessory_";
+            GameObject card = CampusUiScaffoldKit.CreatePaperAccentCard(
+                section,
+                $"{cardPrefix}{item.Id}",
+                new Vector2(x, y),
+                new Vector2(CustomizeCardWidth, CustomizeCardHeight),
+                theme,
+                out _);
+
+            GameObject swatchPrimaryGo = CreateSkinnedBorderedPanel(
+                card.transform,
+                "Swatch_Primary",
+                swatchSkin,
+                ToUnityColor(item.PrimaryColor),
+                theme.PaperBorder,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(24f, -18f), new Vector2(36f, 36f), 1.4f, Image.Type.Sliced);
+            Image primarySwatch = swatchPrimaryGo.GetComponent<Image>();
+            primarySwatch.raycastTarget = false;
+
+            GameObject swatchSecondaryGo = CreateSkinnedPanel(
+                swatchPrimaryGo.transform,
+                "Swatch_Secondary",
+                swatchSkin,
+                ToUnityColor(item.SecondaryColor),
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(2f, -2f), new Vector2(16f, 16f), Image.Type.Sliced);
+            Image secondarySwatch = swatchSecondaryGo.GetComponent<Image>();
+            secondarySwatch.raycastTarget = false;
+
+            TextMeshProUGUI titleText = CreateText(
+                card.transform,
+                $"Text_CosmeticTitle_{item.Id}",
+                item.DisplayName,
+                21f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkDark,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                new Vector2(24f, -70f), new Vector2(-184f, 42f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            Button actionBtn = CreateButton(
+                card.transform,
+                $"Btn_Cosmetic_{item.Id}",
+                "EQUIPAR",
+                buttonSkin,
+                theme,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-16f, -18f), new Vector2(136f, 38f),
+                ButtonRole.Secondary,
+                18f);
+
+            TextMeshProUGUI actionLabel = actionBtn.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (actionLabel != null)
+            {
+                actionLabel.overflowMode = TextOverflowModes.Overflow;
+            }
+
+            cosmeticItemIds[index] = item.Id;
+            cosmeticButtons[index] = actionBtn;
+            cosmeticButtonLabels[index] = actionLabel;
+            cosmeticLabels[index] = titleText;
+            paintSwatchPrimary[index] = primarySwatch;
+            paintSwatchSecondary[index] = secondarySwatch;
+        }
+
+        private static Color ToUnityColor(CosmeticColorRgba rgba)
+        {
+            return new Color(rgba.R, rgba.G, rgba.B, rgba.A);
         }
 
         private static void SetStretchOffsets(GameObject go, float left, float bottom, float right, float top)
