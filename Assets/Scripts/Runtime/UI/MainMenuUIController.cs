@@ -230,6 +230,8 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private TMP_Text _statEarningsValueText;
         [SerializeField] private TMP_Text _statReputationValueText;
         [SerializeField] private TMP_Text _statReputationRangeText;
+        [SerializeField] private TMP_Text _statReputationMinText;
+        [SerializeField] private TMP_Text _statReputationMaxText;
         [SerializeField] private RectTransform _statsRepMinMarker;
         [SerializeField] private Image _statsRepCurrentBar;
         [SerializeField] private RectTransform _statsRepMaxMarker;
@@ -2412,13 +2414,12 @@ namespace CampusBusDriver.Runtime.UI
 
             WriteText(
                 _statsHeaderSubtitleText,
-                string.Format(CultureInfo.InvariantCulture, "{0} · Temporada 52 semanas", career.DriverName));
+                string.Format(CultureInfo.InvariantCulture, "{0} · Temporada 1", career.DriverName));
             string progressLabel = string.Format(
                 CultureInfo.InvariantCulture,
-                "{0} / {1} ({2:F0}%)",
+                "{0} / {1}",
                 career.Calendar.TotalShiftsCompleted,
-                totalSeasonShifts,
-                seasonProgressPercent);
+                totalSeasonShifts);
             WriteText(_statProgressValueText, progressLabel);
 
             float seasonProgress01 = Mathf.Clamp01((float)career.Calendar.Progress01);
@@ -2433,9 +2434,14 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             string completedLabel = stats.TotalShiftsCompleted.ToString(CultureInfo.InvariantCulture);
-            string objectivesLabel = stats.ObjectiveMetCount.ToString(CultureInfo.InvariantCulture);
+            string objectivesLabel = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0} / {1}",
+                stats.ObjectiveMetCount,
+                stats.TotalShiftsCompleted);
             string passengersLabel = stats.TotalPassengersTransported.ToString(CultureInfo.InvariantCulture);
-            string earningsLabel = string.Format(CultureInfo.InvariantCulture, "{0:F0} €", stats.TotalEarnings);
+            CultureInfo statsCulture = CultureInfo.GetCultureInfo("es-ES");
+            string earningsLabel = string.Format(statsCulture, "{0:N2} €", stats.TotalEarnings);
             string reputationLabel = string.Format(CultureInfo.InvariantCulture, "{0:F1}", career.CurrentReputation);
             string incidentsLabel = stats.TotalIncidents.ToString(CultureInfo.InvariantCulture);
             string abandonedLabel = stats.TotalShiftsAbandoned.ToString(CultureInfo.InvariantCulture);
@@ -2448,6 +2454,8 @@ namespace CampusBusDriver.Runtime.UI
             WriteText(
                 _statReputationRangeText,
                 string.Format(CultureInfo.InvariantCulture, "Mín {0:F1} · Máx {1:F1}", stats.LowestReputation, stats.HighestReputation));
+            WriteText(_statReputationMinText, string.Format(statsCulture, "mín {0:0.#}", stats.LowestReputation));
+            WriteText(_statReputationMaxText, string.Format(statsCulture, "máx {0:0.#}", stats.HighestReputation));
             WriteText(_statIncidentsValueText, incidentsLabel);
             WriteText(_statAbandonedValueText, abandonedLabel);
 
@@ -2530,9 +2538,13 @@ namespace CampusBusDriver.Runtime.UI
                     ? def.DisplayName
                     : cat.ToString();
 
+                double nextCost = 0.0;
+                bool hasNextCost = !isMax && economy.Upgrades.TryGetNextLevelCost(cat, out nextCost);
+                bool canAfford = hasNextCost && economy.Wallet.CanAfford(nextCost);
+
                 string costLabel = isMax
                     ? "MÁX"
-                    : (economy.Upgrades.TryGetNextLevelCost(cat, out double nextCost)
+                    : (hasNextCost
                         ? string.Format(CultureInfo.InvariantCulture, "{0:F0} €", nextCost)
                         : "-");
 
@@ -2544,14 +2556,24 @@ namespace CampusBusDriver.Runtime.UI
                     _upgradeLabels[i].text = rowText;
                 }
 
-                if (_upgradeButtonLabels != null && i < _upgradeButtonLabels.Length && _upgradeButtonLabels[i] != null)
+                TMP_Text priceLabel = _upgradeButtonLabels != null && i < _upgradeButtonLabels.Length
+                    ? _upgradeButtonLabels[i]
+                    : null;
+                Button upgradeButton = _upgradeButtons != null && i < _upgradeButtons.Length
+                    ? _upgradeButtons[i]
+                    : null;
+
+                if (priceLabel != null)
                 {
-                    _upgradeButtonLabels[i].text = costLabel;
+                    priceLabel.text = costLabel;
+                    priceLabel.color = isMax
+                        ? theme.TextOnDark
+                        : (canAfford ? theme.SignalAmber : theme.ButtonDisabledForeground);
                 }
 
                 if (_upgradeCardLevelTexts != null && i < _upgradeCardLevelTexts.Length && _upgradeCardLevelTexts[i] != null)
                 {
-                    _upgradeCardLevelTexts[i].text = string.Format(CultureInfo.InvariantCulture, "Nv {0}/{1}", level, maxLevel);
+                    _upgradeCardLevelTexts[i].text = string.Format(CultureInfo.InvariantCulture, "NV {0}/{1}", level, maxLevel);
                 }
 
                 if (_upgradeLevelBlockImages != null)
@@ -2576,10 +2598,23 @@ namespace CampusBusDriver.Runtime.UI
                     }
                 }
 
-                if (_upgradeButtons != null && i < _upgradeButtons.Length && _upgradeButtons[i] != null)
+                if (upgradeButton != null)
                 {
-                    bool canAfford = !isMax && economy.Upgrades.TryGetNextLevelCost(cat, out double cost) && economy.Wallet.CanAfford(cost);
-                    _upgradeButtons[i].interactable = !isMax && canAfford;
+                    Image priceBackground = upgradeButton.GetComponent<Image>();
+                    if (priceBackground != null)
+                    {
+                        priceBackground.color = isMax
+                            ? theme.OffDutyGrey
+                            : (canAfford ? theme.SurfaceBase : theme.SurfaceElevated);
+                    }
+
+                    Outline priceBorder = upgradeButton.GetComponent<Outline>();
+                    if (priceBorder != null)
+                    {
+                        priceBorder.effectColor = isMax ? theme.OffDutyGrey : theme.BorderGranite;
+                    }
+
+                    upgradeButton.interactable = !isMax && canAfford;
                 }
             }
 
