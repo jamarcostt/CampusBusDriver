@@ -28,6 +28,7 @@ namespace CampusBusDriver.Runtime.Progression
         [Tooltip("Si es verdadero, persiste entre cargas de escena durante el juego.")]
         [SerializeField] private bool _dontDestroyOnLoad = true;
 
+        private static CareerManager _runtimeInstance;
         private ISaveGameRepository _repository;
         private GameplayTuning _gameplayTuning;
         private CareerState _activeCareer;
@@ -60,6 +61,20 @@ namespace CampusBusDriver.Runtime.Progression
 
         private void Awake()
         {
+            if (Application.isPlaying && _runtimeInstance != null && _runtimeInstance != this)
+            {
+                // Desactivar antes de Destroy evita que el duplicado de la escena recién cargada
+                // sea localizado por FindAnyObjectByType durante el resto del frame.
+                gameObject.SetActive(false);
+                Destroy(gameObject);
+                return;
+            }
+
+            if (Application.isPlaying)
+            {
+                _runtimeInstance = this;
+            }
+
             if (_dontDestroyOnLoad && Application.isPlaying && transform.parent == null)
             {
                 DontDestroyOnLoad(gameObject);
@@ -68,6 +83,14 @@ namespace CampusBusDriver.Runtime.Progression
             if (!_isInitialized)
             {
                 Initialize();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_runtimeInstance == this)
+            {
+                _runtimeInstance = null;
             }
         }
 

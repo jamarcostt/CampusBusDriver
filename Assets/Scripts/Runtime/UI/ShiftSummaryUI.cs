@@ -822,6 +822,7 @@ namespace CampusBusDriver.Runtime.UI
                 _sessionController.BoundCareer != null &&
                 Application.CanStreamedLevelBeLoaded("MainMenuScene"))
             {
+                MainMenuUIController.RequestReturnToGarage(_sessionController.BoundCareer.ProfileId);
                 SceneManager.LoadScene("MainMenuScene");
                 return;
             }

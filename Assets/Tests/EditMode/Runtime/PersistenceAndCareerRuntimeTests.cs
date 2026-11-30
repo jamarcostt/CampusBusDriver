@@ -475,7 +475,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test]
-        public void ShiftSessionController_WithCareerManager_AbandonShiftPersistsPenaltyWithoutAdvancingCalendar()
+        public void ShiftSessionController_WithCareerManager_AbandonShiftPersistsPenaltyAndAdvancesCalendar()
         {
             CareerManager careerManager = CreateCareerManager();
             CareerState career = careerManager.CreateProfile("driver_abandon_1", "Pedro Sánchez", baseSeed: 42);
@@ -493,26 +493,29 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(session.LastEarningsResult.IsAbandoned, Is.True);
             Assert.That(session.LastEarningsResult.TotalEarnings, Is.EqualTo(0.0).Within(Tolerance));
 
-            // GUA-03: saldo sigue a 0, calendario no avanza y la penalización de reputación se aplica
+            // GUA-03: saldo sigue a 0, calendario avanza al día siguiente y la penalización de reputación se aplica
             Assert.That(career.Economy.Wallet.Balance, Is.EqualTo(0.0).Within(Tolerance));
-            Assert.That(career.Calendar.TotalShiftsCompleted, Is.EqualTo(0));
+            Assert.That(career.Calendar.TotalShiftsCompleted, Is.EqualTo(1));
+            Assert.That(career.Calendar.CurrentShiftNumber, Is.EqualTo(2));
             Assert.That(career.Calendar.WeekIndex, Is.EqualTo(1));
-            Assert.That(career.Calendar.DayOfWeekIndex, Is.EqualTo(1));
+            Assert.That(career.Calendar.DayOfWeekIndex, Is.EqualTo(2));
             Assert.That(career.Stats.TotalShiftsCompleted, Is.EqualTo(0));
             Assert.That(career.Stats.TotalShiftsAbandoned, Is.EqualTo(1));
             Assert.That(career.CurrentReputation, Is.LessThan(initialReputation));
             Assert.That(career.CurrentReputation, Is.EqualTo(session.CurrentReputation).Within(Tolerance));
             Assert.That(career.History.Count, Is.EqualTo(1));
             Assert.That(career.History[0].WasAbandoned, Is.True);
+            Assert.That(career.History[0].ShiftNumber, Is.EqualTo(1));
             Assert.That(career.History[0].Earnings, Is.EqualTo(0.0).Within(Tolerance));
 
-            // Recargar desde disco y comprobar persistencia de penalización y no avance de calendario
+            // Recargar desde disco y comprobar persistencia de penalización y del avance de calendario
             CareerManager reloadedManager = CreateCareerManager("ReloadedCareerManager");
             Assert.That(reloadedManager.LoadProfile("driver_abandon_1"), Is.True);
 
             CareerState reloaded = reloadedManager.ActiveCareer;
             Assert.That(reloaded.Economy.Wallet.Balance, Is.EqualTo(0.0).Within(Tolerance));
-            Assert.That(reloaded.Calendar.TotalShiftsCompleted, Is.EqualTo(0));
+            Assert.That(reloaded.Calendar.TotalShiftsCompleted, Is.EqualTo(1));
+            Assert.That(reloaded.Calendar.CurrentShiftNumber, Is.EqualTo(2));
             Assert.That(reloaded.Stats.TotalShiftsAbandoned, Is.EqualTo(1));
             Assert.That(reloaded.CurrentReputation, Is.LessThan(initialReputation));
             Assert.That(reloaded.CurrentReputation, Is.EqualTo(career.CurrentReputation).Within(Tolerance));

@@ -125,7 +125,7 @@ namespace CampusBusDriver.Core.Progression
 
             if (record.WasAbandoned)
             {
-                // GUA-03: una jornada abandonada no consolida progreso operativo, pero sí la penalización de reputación.
+                // GUA-03: una jornada abandonada no consolida estadísticas operativas, pero la jornada se consume y el calendario avanza.
                 return new CampaignStats(
                     totalShiftsCompleted: TotalShiftsCompleted,
                     totalShiftsAbandoned: TotalShiftsAbandoned + 1,
