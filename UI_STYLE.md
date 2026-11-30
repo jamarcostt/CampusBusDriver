@@ -126,3 +126,18 @@ Las cuatro pantallas de menú comparten el tema `CampusUiThemeAsset`, tipografí
 **Sellos de evento diario:** los 35 `EventStampWidget` de la cuadrícula anual se colorean por naturaleza: `Adverse` -> `AlertRed`, `Neutral` -> `SignalAmber`, `Bonus` -> `BusGreenSoft`; cada sello muestra su icono Phosphor de `Events/` y su etiqueta corta, con rotación de sello discreta.
 
 **Reglas transversales:** sin avatar ni modelo de conductor en ninguna pantalla de menú; solo el autobús 3D. Sin emojis ni glifos Unicode decorativos. Los colores, tamaños y radios salen siempre de `CampusUiThemeAsset`.
+
+---
+
+## 11. Pantallas de Menú sin Mockup (Fase 4b)
+
+Las pantallas **Personalizar**, **Mejoras**, **Estadísticas**, **Ajustes**, **Pausa** y **Resumen de jornada** siguen el mismo lenguaje visual: granito, papel, verde autobús, ámbar de señal y rojo solo para peligro.
+
+- **Personalizar, Mejoras, Estadísticas y Ajustes**: se presentan como **panel de granito a la derecha sobre el Garaje**, manteniendo el autobús 3D a la izquierda. Cabecera propia con atrás circular y título; saldo solo en Personalizar y Mejoras. Contenido en tarjetas de papel con acento verde; scroll en Personalizar y Mejoras.
+- **Personalizar**: tarjetas de pinturas/accesorios con muestras de color y estados `EQUIPADO` (verde relleno), `EQUIPAR` (contorno) y precio (etiqueta oscura).
+- **Mejoras**: filas de papel con icono, título, descripción, cinco pips de nivel, `NV X/5`, precio o `MÁX` en gris.
+- **Estadísticas**: ocho tarjetas KPI 2×4 (progreso, jornadas, objetivos, pasajeros, ingresos, reputación con mín/máx, incidentes y abandonos).
+- **Ajustes**: bloques `SONIDO` y `JUEGO`; sliders/toggles verdes; `CALIDAD GRÁFICA` se muestra como texto **WIP** (sin slider) mientras no exista configuración real de gráficos.
+- **Pausa**: ticket de papel centrado sobre la escena atenuada, con `PARTE DE SERVICIO`, sello `EN PAUSA`, `REANUDAR` verde, `REINICIAR TURNO` con contorno oscuro y `ABANDONAR TURNO` con contorno rojo.
+- **Resumen de jornada**: ticket de papel en dos columnas; sello `COMPLETADA` verde o `ABANDONADA` rojo; pasajeros con barra, incidentes con líneas de puntos, reputación origen→destino, estrés, zona roja, ingresos y siguiente jornada.
+- **Estados y tokens**: `Adverse`→`AlertRed`, `Neutral`→`SignalAmber`, `Bonus`→`BusGreenSoft`. Todo TMP ≥18 px, sin `Ellipsis` ni avatar.
