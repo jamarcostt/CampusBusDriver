@@ -172,11 +172,11 @@ namespace CampusBusDriver.Tests.EditMode.Progression
         }
 
         [Test]
-        public void CareerState_RecordAbandonedShift_UpdatesReputationAndStatsWithoutAdvancingCalendar()
+        public void CareerState_RecordAbandonedShift_UpdatesReputationAndStatsAndAdvancesCalendar()
         {
             CareerState career = CareerState.CreateNew("driver_gua03", "Marcos", GameplayTuning.Default, baseSeed: 1234);
 
-            // Avanzamos primero una jornada completada para verificar que el abandono preserva la posición alcanzada.
+            // Avanzamos primero una jornada completada para verificar que el abandono consume la siguiente jornada.
             career.RecordCompletedShift(
                 new ReputationEvaluation(3.0, 0.0, 3.0, 3.0, 50.0, 53.0),
                 new ShiftEarningsResult(false, 8.0, 53.0, 1.03, 12.0, 98.88, 0, 0.0, 98.88),
@@ -207,10 +207,10 @@ namespace CampusBusDriver.Tests.EditMode.Progression
             Assert.That(abandonedRecord.ReputationBefore, Is.EqualTo(53.0).Within(Tolerance));
             Assert.That(abandonedRecord.ReputationAfter, Is.EqualTo(48.0).Within(Tolerance));
 
-            Assert.That(career.Calendar.TotalShiftsCompleted, Is.EqualTo(completedBeforeAbandon));
-            Assert.That(career.Calendar.CurrentShiftNumber, Is.EqualTo(shiftBeforeAbandon));
+            Assert.That(career.Calendar.TotalShiftsCompleted, Is.EqualTo(completedBeforeAbandon + 1));
+            Assert.That(career.Calendar.CurrentShiftNumber, Is.EqualTo(shiftBeforeAbandon + 1));
             Assert.That(career.Calendar.WeekIndex, Is.EqualTo(1));
-            Assert.That(career.Calendar.DayOfWeekIndex, Is.EqualTo(2));
+            Assert.That(career.Calendar.DayOfWeekIndex, Is.EqualTo(3));
 
             Assert.That(career.CurrentReputation, Is.EqualTo(48.0).Within(Tolerance));
             Assert.That(career.Stats.TotalShiftsCompleted, Is.EqualTo(1));
@@ -225,6 +225,7 @@ namespace CampusBusDriver.Tests.EditMode.Progression
             Assert.That(career.Economy.Wallet.TotalEarned, Is.EqualTo(totalEarnedBeforeAbandon).Within(Tolerance));
             Assert.That(career.History, Has.Count.EqualTo(2));
             Assert.That(careerEvents, Has.Count.EqualTo(1));
+            Assert.That(careerEvents[0].Calendar.TotalShiftsCompleted, Is.EqualTo(2));
         }
 
         [Test]

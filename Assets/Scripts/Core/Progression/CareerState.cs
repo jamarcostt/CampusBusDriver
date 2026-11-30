@@ -251,8 +251,10 @@ namespace CampusBusDriver.Core.Progression
                 wasAbandoned: true,
                 incidentsCount: incidentsCount);
 
-            // GUA-03: el progreso de una jornada abandonada no avanza el calendario; solo persiste la penalización de reputación.
+            // GUA-03: la jornada abandonada consume el día y avanza el calendario, aunque no
+            // consolide estadísticas operativas; solo persiste la penalización de reputación.
             CurrentReputation = repAfter;
+            Calendar = Calendar.Advance();
             Stats = Stats.RecordShift(record);
             _history.Add(record);
 

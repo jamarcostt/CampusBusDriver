@@ -119,10 +119,10 @@ namespace CampusBusDriver.Tests.EditMode.Persistence
             Assert.That(restored.BaseSeed, Is.EqualTo(career.BaseSeed));
             Assert.That(restored.CreatedUtcIso, Is.EqualTo(createdIso));
 
-            Assert.That(restored.Calendar.TotalShiftsCompleted, Is.EqualTo(2));
-            Assert.That(restored.Calendar.CurrentShiftNumber, Is.EqualTo(3));
+            Assert.That(restored.Calendar.TotalShiftsCompleted, Is.EqualTo(3));
+            Assert.That(restored.Calendar.CurrentShiftNumber, Is.EqualTo(4));
             Assert.That(restored.Calendar.WeekIndex, Is.EqualTo(1));
-            Assert.That(restored.Calendar.DayOfWeekIndex, Is.EqualTo(3));
+            Assert.That(restored.Calendar.DayOfWeekIndex, Is.EqualTo(4));
             Assert.That(restored.CurrentReputation, Is.EqualTo(career.CurrentReputation).Within(Tolerance));
 
             Assert.That(restored.Economy.Wallet.Balance, Is.EqualTo(career.Economy.Wallet.Balance).Within(Tolerance));
@@ -174,7 +174,7 @@ namespace CampusBusDriver.Tests.EditMode.Persistence
             Assert.That(summary.DriverName, Is.EqualTo(career.DriverName));
             Assert.That(summary.WeekIndex, Is.EqualTo(restored.Calendar.WeekIndex));
             Assert.That(summary.DayOfWeekIndex, Is.EqualTo(restored.Calendar.DayOfWeekIndex));
-            Assert.That(summary.ShiftsCompleted, Is.EqualTo(2));
+            Assert.That(summary.ShiftsCompleted, Is.EqualTo(3));
             Assert.That(summary.CurrentReputation, Is.EqualTo(restored.CurrentReputation).Within(Tolerance));
             Assert.That(summary.WalletBalance, Is.EqualTo(restored.Economy.Wallet.Balance).Within(Tolerance));
             Assert.That(summary.LastSavedUtcIso, Is.EqualTo(savedIso));

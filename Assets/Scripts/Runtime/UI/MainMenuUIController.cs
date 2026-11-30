@@ -319,6 +319,17 @@ namespace CampusBusDriver.Runtime.UI
         /// <summary>Evento emitido al cambiar la sección activa del menú.</summary>
         public event Action<MainMenuSection> OnSectionChanged;
 
+        private static string _pendingGarageProfileId;
+
+        /// <summary>
+        /// Solicita que la próxima carga del menú abra el Garaje con la partida guardada indicada.
+        /// Se usa al volver desde el resumen de jornada.
+        /// </summary>
+        public static void RequestReturnToGarage(string profileId)
+        {
+            _pendingGarageProfileId = profileId;
+        }
+
         private void Awake()
         {
             _theme = CampusUiThemeAsset.Resolve(_theme);
@@ -330,6 +341,21 @@ namespace CampusBusDriver.Runtime.UI
         {
             EnsureInitialized();
             RefreshAllUI();
+
+            if (!string.IsNullOrWhiteSpace(_pendingGarageProfileId))
+            {
+                string pendingProfileId = _pendingGarageProfileId;
+                _pendingGarageProfileId = null;
+
+                if (_careerManager != null &&
+                    (!_careerManager.HasActiveCareer ||
+                     !string.Equals(_careerManager.ActiveCareer.ProfileId, pendingProfileId, StringComparison.Ordinal)))
+                {
+                    _careerManager.LoadProfile(pendingProfileId);
+                    BindActiveCareerToSubsystems();
+                    RefreshAllUI();
+                }
+            }
 
             bool hasActiveCareer = _careerManager != null && _careerManager.HasActiveCareer;
 
@@ -1014,6 +1040,23 @@ namespace CampusBusDriver.Runtime.UI
             if (_showcaseController == null)
             {
                 _showcaseController = FindAnyObjectByType<GarageBusShowcaseController>();
+            }
+
+            // Al volver desde la escena de conducción, el CareerManager persistente conserva la
+            // carrera activa; el manager serializado de esta escena puede estar vacío o pendiente
+            // de destrucción. Se prioriza siempre el que tenga carrera cargada.
+            if (Application.isPlaying &&
+                (_careerManager == null || !_careerManager.HasActiveCareer))
+            {
+                CareerManager[] managers = FindObjectsByType<CareerManager>(FindObjectsInactive.Exclude);
+                for (int i = 0; i < managers.Length; i++)
+                {
+                    if (managers[i] != null && managers[i].HasActiveCareer)
+                    {
+                        _careerManager = managers[i];
+                        break;
+                    }
+                }
             }
         }
 
