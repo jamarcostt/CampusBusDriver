@@ -1,4 +1,6 @@
 using System;
+using CampusBusDriver.Core.Passengers;
+using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Session;
@@ -581,88 +583,383 @@ namespace CampusBusDriver.Editor.Scaffolding
             ShiftSessionController sessionController,
             CameraFollow cameraFollow)
         {
-            GameObject summaryPanel = CreateThemedPanel(
-                canvasGo.transform,
-                "Panel_ShiftSummary",
-                theme,
-                PanelVariant.Panel,
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                Vector2.zero,
-                new Vector2(760f, 640f),
-                raycastTarget: true);
+            // Overlay a pantalla completa sobre la escena de conduccion atenuada.
+            GameObject summaryPanel = CreateUiObject("Panel_ShiftSummary", canvasGo.transform);
+            RectTransform overlayRt = summaryPanel.GetComponent<RectTransform>();
+            overlayRt.anchorMin = Vector2.zero;
+            overlayRt.anchorMax = Vector2.one;
+            overlayRt.pivot = new Vector2(0.5f, 0.5f);
+            overlayRt.offsetMin = Vector2.zero;
+            overlayRt.offsetMax = Vector2.zero;
 
-            TextMeshProUGUI summaryTitleText = CreateThemedLabel(
+            Image overlayImage = summaryPanel.AddComponent<Image>();
+            overlayImage.color = theme.ModalOverlay;
+            overlayImage.raycastTarget = true;
+
+            // Ticket grande de papel centrado con franja verde, borde y sombra dura.
+            GameObject summaryTicket = CampusUiScaffoldKit.CreatePaperTicket(
                 summaryPanel.transform,
+                "Card_ShiftSummaryTicket",
+                new Vector2(1000f, 700f),
+                theme,
+                out _);
+
+            // Cabecera: titulo grande y sello girado de estado.
+            TextMeshProUGUI summaryTitleText = CreateThemedLabel(
+                summaryTicket.transform,
                 "Text_SummaryTitle",
                 "RESUMEN DE JORNADA",
                 theme,
                 TextRole.Title,
-                LabelTone.Amber,
-                30f,
-                TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0f, -36f),
-                new Vector2(700f, 50f),
+                LabelTone.OnPaper,
+                46f,
+                TextAlignmentOptions.TopLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(48f, -44f),
+                new Vector2(640f, 70f),
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
 
+            GameObject statusStamp = CampusUiScaffoldKit.CreateRotatedStamp(
+                summaryTicket.transform,
+                "Stamp_ShiftStatus",
+                "COMPLETADA",
+                theme.BusGreen,
+                -6f,
+                theme);
+            RectTransform statusStampRt = statusStamp.GetComponent<RectTransform>();
+            statusStampRt.anchorMin = new Vector2(1f, 1f);
+            statusStampRt.anchorMax = new Vector2(1f, 1f);
+            statusStampRt.pivot = new Vector2(0.5f, 0.5f);
+            statusStampRt.anchoredPosition = new Vector2(-108f, -98f);
+            statusStampRt.sizeDelta = new Vector2(172f, 172f);
+
+            TextMeshProUGUI statusStampText = statusStamp.GetComponentInChildren<TextMeshProUGUI>(true);
+            Image statusStampRing = statusStamp.GetComponentInChildren<Image>(true);
+
+            TextMeshProUGUI subtitleText = CreateThemedLabel(
+                summaryTicket.transform,
+                "Text_SummarySubtitle",
+                string.Empty,
+                theme,
+                TextRole.Label,
+                LabelTone.MutedOnPaper,
+                20f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(48f, -126f),
+                new Vector2(760f, 28f),
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
+
+            // Columna izquierda: pasajeros e incidentes.
+            CreateThemedLabel(
+                summaryTicket.transform,
+                "Text_PassengersHeader",
+                "PASAJEROS TRANSPORTADOS",
+                theme,
+                TextRole.SectionHeader,
+                LabelTone.MutedOnPaper,
+                24f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(48f, -186f),
+                new Vector2(440f, 28f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            TextMeshProUGUI passengersBigText = CreateThemedLabel(
+                summaryTicket.transform,
+                "Text_PassengersBig",
+                "0",
+                theme,
+                TextRole.Title,
+                LabelTone.OnPaper,
+                84f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(48f, -216f),
+                new Vector2(220f, 100f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            TextMeshProUGUI passengersObjectiveText = CreateThemedLabel(
+                summaryTicket.transform,
+                "Text_PassengersObjective",
+                "/ 0",
+                theme,
+                TextRole.Title,
+                LabelTone.MutedOnPaper,
+                34f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(206f, -252f),
+                new Vector2(170f, 50f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            Image passengersBarFill = CreatePaperProgressBar(
+                summaryTicket.transform,
+                "Bar_Passengers",
+                new Vector2(48f, -324f),
+                new Vector2(436f, 14f),
+                theme);
+
+            CreateThemedLabel(
+                summaryTicket.transform,
+                "Text_IncidentsHeader",
+                "INCIDENTES",
+                theme,
+                TextRole.SectionHeader,
+                LabelTone.MutedOnPaper,
+                24f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(48f, -378f),
+                new Vector2(440f, 28f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            TMP_Text mispositionedIncidentsText = CampusUiScaffoldKit.CreateDottedLeader(
+                summaryTicket.transform,
+                "Row_MispositionedStops",
+                "Parada mal",
+                new Vector2(48f, -418f),
+                new Vector2(436f, 34f),
+                theme,
+                out _);
+
+            TMP_Text collisionIncidentsText = CampusUiScaffoldKit.CreateDottedLeader(
+                summaryTicket.transform,
+                "Row_Collisions",
+                "Choque",
+                new Vector2(48f, -460f),
+                new Vector2(436f, 34f),
+                theme,
+                out _);
+
+            TMP_Text pedestrianIncidentsText = CampusUiScaffoldKit.CreateDottedLeader(
+                summaryTicket.transform,
+                "Row_PedestrianRunOvers",
+                "Atropello",
+                new Vector2(48f, -502f),
+                new Vector2(436f, 34f),
+                theme,
+                out _);
+
+            TMP_Text speedingIncidentsText = CampusUiScaffoldKit.CreateDottedLeader(
+                summaryTicket.transform,
+                "Row_SpeedingEpisodes",
+                "Exceso de velocidad",
+                new Vector2(48f, -544f),
+                new Vector2(436f, 34f),
+                theme,
+                out _);
+
+            // Columna derecha: reputacion y telemetria economica.
+            CreateThemedLabel(
+                summaryTicket.transform,
+                "Text_ReputationHeader",
+                "REPUTACIÓN",
+                theme,
+                TextRole.SectionHeader,
+                LabelTone.MutedOnPaper,
+                24f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(520f, -186f),
+                new Vector2(432f, 28f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            TextMeshProUGUI reputationFromText = CreateThemedLabel(
+                summaryTicket.transform,
+                "Text_ReputationFrom",
+                "0.0",
+                theme,
+                TextRole.Title,
+                LabelTone.OnPaper,
+                56f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(520f, -216f),
+                new Vector2(170f, 90f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            CreatePaperArrowIcon(
+                summaryTicket.transform,
+                "Icon_ReputationArrow",
+                new Vector2(690f, -264f),
+                new Vector2(52f, 36f),
+                theme);
+
+            TextMeshProUGUI reputationToText = CreateThemedLabel(
+                summaryTicket.transform,
+                "Text_ReputationTo",
+                "0.0",
+                theme,
+                TextRole.Title,
+                LabelTone.Green,
+                56f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(722f, -216f),
+                new Vector2(200f, 90f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            TextMeshProUGUI reputationVariationText = CreateThemedLabel(
+                summaryTicket.transform,
+                "Text_ReputationVariation",
+                "Variación +0.0",
+                theme,
+                TextRole.Label,
+                LabelTone.MutedOnPaper,
+                20f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(520f, -304f),
+                new Vector2(400f, 30f),
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
+
+            TMP_Text stressValueText = CampusUiScaffoldKit.CreateDottedLeader(
+                summaryTicket.transform,
+                "Row_FinalStress",
+                "Estrés final",
+                new Vector2(520f, -358f),
+                new Vector2(432f, 34f),
+                theme,
+                out _);
+
+            TMP_Text redZoneValueText = CampusUiScaffoldKit.CreateDottedLeader(
+                summaryTicket.transform,
+                "Row_RedZoneTime",
+                "Tiempo en zona roja",
+                new Vector2(520f, -402f),
+                new Vector2(432f, 34f),
+                theme,
+                out _);
+
+            TMP_Text earningsValueText = CampusUiScaffoldKit.CreateDottedLeader(
+                summaryTicket.transform,
+                "Row_Earnings",
+                "Ingresos",
+                new Vector2(520f, -446f),
+                new Vector2(432f, 34f),
+                theme,
+                out _);
+            earningsValueText.color = theme.BusGreen;
+
+            // Pie: siguiente jornada y boton continuar.
+            TextMeshProUGUI nextShiftText = CreateThemedLabel(
+                summaryTicket.transform,
+                "Text_NextShift",
+                string.Empty,
+                theme,
+                TextRole.Label,
+                LabelTone.MutedOnPaper,
+                20f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 0f),
+                new Vector2(0f, 0f),
+                new Vector2(0f, 0f),
+                new Vector2(48f, 50f),
+                new Vector2(560f, 30f),
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap);
+
+            Button summaryContinueButton = CreateThemedButton(
+                summaryTicket.transform,
+                "Btn_Continue",
+                "CONTINUAR",
+                new Vector2(1f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(-48f, 40f),
+                new Vector2(300f, 66f),
+                ButtonRole.Primary,
+                theme);
+
+            // Textos-resumen heredados: se conservan enlazados y con su formateo original,
+            // pero quedan ocultos en el ticket visual para no romper la compatibilidad.
             TextMeshProUGUI passengersSummaryText = CreateThemedLabel(
-                summaryPanel.transform,
+                summaryTicket.transform,
                 "Text_PassengersSummary",
                 "Pasajeros transportados: 0 / 0 (NO ALCANZADO)\nNo transportados: 0 (En espera: 0, A bordo: 0)",
                 theme,
                 TextRole.Body,
-                LabelTone.OnDark,
+                LabelTone.OnPaper,
                 18f,
                 TextAlignmentOptions.TopLeft,
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0f, -104f),
-                new Vector2(700f, 70f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(48f, -600f),
+                new Vector2(2f, 2f),
                 FontStyles.Normal,
-                TextWrappingModes.Normal);
+                TextWrappingModes.NoWrap);
+            passengersSummaryText.gameObject.SetActive(false);
 
             TextMeshProUGUI incidentsSummaryText = CreateThemedLabel(
-                summaryPanel.transform,
+                summaryTicket.transform,
                 "Text_IncidentsSummary",
                 "Choques: 0\nAtropellos: 0\nParadas saltadas: 0\nParadas mal posicionadas: 0\nArranques indebidos: 0\nExcesos de velocidad: 0\nTotal incidentes: 0",
                 theme,
                 TextRole.Body,
-                LabelTone.MutedOnDark,
+                LabelTone.MutedOnPaper,
                 18f,
                 TextAlignmentOptions.TopLeft,
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0f, -192f),
-                new Vector2(700f, 175f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(48f, -600f),
+                new Vector2(2f, 2f),
                 FontStyles.Normal,
-                TextWrappingModes.Normal);
+                TextWrappingModes.NoWrap);
+            incidentsSummaryText.gameObject.SetActive(false);
 
             TextMeshProUGUI reputationSummaryText = CreateThemedLabel(
-                summaryPanel.transform,
+                summaryTicket.transform,
                 "Text_ReputationSummary",
-                "Reputación inicial: 50.0\nVariación: +0.0 pts\nReputación final: 50.0",
+                "Reputación inicial: 0.0\nVariación: +0.0 pts\nReputación final: 0.0",
                 theme,
                 TextRole.Data,
                 LabelTone.Green,
                 18f,
                 TextAlignmentOptions.TopLeft,
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0f, -382f),
-                new Vector2(700f, 82f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(48f, -600f),
+                new Vector2(2f, 2f),
                 FontStyles.Bold,
-                TextWrappingModes.Normal);
+                TextWrappingModes.NoWrap);
+            reputationSummaryText.gameObject.SetActive(false);
 
             TextMeshProUGUI stressSummaryText = CreateThemedLabel(
-                summaryPanel.transform,
+                summaryTicket.transform,
                 "Text_StressSummary",
                 "Estrés final: 0.0 / 100 (Zona roja: 0.0 s)",
                 theme,
@@ -670,25 +967,14 @@ namespace CampusBusDriver.Editor.Scaffolding
                 LabelTone.Amber,
                 18f,
                 TextAlignmentOptions.TopLeft,
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0f, -476f),
-                new Vector2(700f, 40f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(48f, -600f),
+                new Vector2(2f, 2f),
                 FontStyles.Bold,
-                TextWrappingModes.Normal);
-
-            Button summaryContinueButton = CreateThemedButton(
-                summaryPanel.transform,
-                "Btn_Continue",
-                "Continuar / Reiniciar",
-                new Vector2(0.5f, 0f),
-                new Vector2(0.5f, 0f),
-                new Vector2(0.5f, 0f),
-                new Vector2(0f, 40f),
-                new Vector2(280f, 52f),
-                ButtonRole.Primary,
-                theme);
+                TextWrappingModes.NoWrap);
+            stressSummaryText.gameObject.SetActive(false);
 
             ShiftSummaryUI summaryUI = canvasGo.AddComponent<ShiftSummaryUI>();
             SerializedObject summarySo = new SerializedObject(summaryUI);
@@ -700,12 +986,93 @@ namespace CampusBusDriver.Editor.Scaffolding
             summarySo.FindProperty("_incidentsText").objectReferenceValue = incidentsSummaryText;
             summarySo.FindProperty("_reputationText").objectReferenceValue = reputationSummaryText;
             summarySo.FindProperty("_stressSummaryText").objectReferenceValue = stressSummaryText;
+            summarySo.FindProperty("_statusStampText").objectReferenceValue = statusStampText;
+            summarySo.FindProperty("_statusStampRing").objectReferenceValue = statusStampRing;
+            summarySo.FindProperty("_subtitleText").objectReferenceValue = subtitleText;
+            summarySo.FindProperty("_passengersBigText").objectReferenceValue = passengersBigText;
+            summarySo.FindProperty("_passengersObjectiveText").objectReferenceValue = passengersObjectiveText;
+            summarySo.FindProperty("_passengersBarFill").objectReferenceValue = passengersBarFill;
+            summarySo.FindProperty("_mispositionedIncidentsText").objectReferenceValue = mispositionedIncidentsText;
+            summarySo.FindProperty("_collisionIncidentsText").objectReferenceValue = collisionIncidentsText;
+            summarySo.FindProperty("_pedestrianIncidentsText").objectReferenceValue = pedestrianIncidentsText;
+            summarySo.FindProperty("_speedingIncidentsText").objectReferenceValue = speedingIncidentsText;
+            summarySo.FindProperty("_reputationFromText").objectReferenceValue = reputationFromText;
+            summarySo.FindProperty("_reputationToText").objectReferenceValue = reputationToText;
+            summarySo.FindProperty("_reputationVariationText").objectReferenceValue = reputationVariationText;
+            summarySo.FindProperty("_stressValueText").objectReferenceValue = stressValueText;
+            summarySo.FindProperty("_redZoneValueText").objectReferenceValue = redZoneValueText;
+            summarySo.FindProperty("_earningsValueText").objectReferenceValue = earningsValueText;
+            summarySo.FindProperty("_nextShiftText").objectReferenceValue = nextShiftText;
             summarySo.FindProperty("_continueButton").objectReferenceValue = summaryContinueButton;
             summarySo.FindProperty("_cameraFollow").objectReferenceValue = cameraFollow;
             summarySo.ApplyModifiedPropertiesWithoutUndo();
             summaryPanel.SetActive(false);
 
             return summaryUI;
+        }
+
+        private static Image CreatePaperProgressBar(
+            Transform parent,
+            string name,
+            Vector2 anchoredPosition,
+            Vector2 size,
+            CampusUiThemeAsset theme)
+        {
+            GameObject track = CreateUiObject(name, parent);
+            RectTransform trackRt = track.GetComponent<RectTransform>();
+            trackRt.anchorMin = new Vector2(0f, 1f);
+            trackRt.anchorMax = new Vector2(0f, 1f);
+            trackRt.pivot = new Vector2(0f, 1f);
+            trackRt.anchoredPosition = anchoredPosition;
+            trackRt.sizeDelta = size;
+
+            Image trackImage = track.AddComponent<Image>();
+            CampusUiTheme.ApplyImageSkin(
+                trackImage,
+                theme.PillSkin,
+                theme.PaperBorder,
+                theme.PillSkin != null ? Image.Type.Sliced : Image.Type.Simple);
+            trackImage.raycastTarget = false;
+
+            GameObject fillGo = CreateUiObject("Fill", track.transform);
+            RectTransform fillRt = fillGo.GetComponent<RectTransform>();
+            fillRt.anchorMin = Vector2.zero;
+            fillRt.anchorMax = Vector2.one;
+            fillRt.offsetMin = new Vector2(1f, 1f);
+            fillRt.offsetMax = new Vector2(-1f, -1f);
+
+            Image fill = fillGo.AddComponent<Image>();
+            fill.sprite = theme.PillSkin != null ? theme.PillSkin : theme.PanelSkin;
+            fill.color = theme.BusGreen;
+            fill.type = Image.Type.Filled;
+            fill.fillMethod = Image.FillMethod.Horizontal;
+            fill.fillOrigin = (int)Image.OriginHorizontal.Left;
+            fill.fillAmount = 0f;
+            fill.raycastTarget = false;
+            return fill;
+        }
+
+        private static void CreatePaperArrowIcon(
+            Transform parent,
+            string name,
+            Vector2 anchoredPosition,
+            Vector2 size,
+            CampusUiThemeAsset theme)
+        {
+            GameObject arrowGo = CreateUiObject(name, parent);
+            RectTransform arrowRt = arrowGo.GetComponent<RectTransform>();
+            arrowRt.anchorMin = new Vector2(0f, 1f);
+            arrowRt.anchorMax = new Vector2(0f, 1f);
+            arrowRt.pivot = new Vector2(0.5f, 0.5f);
+            arrowRt.anchoredPosition = anchoredPosition;
+            arrowRt.sizeDelta = size;
+            arrowRt.localRotation = Quaternion.Euler(0f, 0f, 180f);
+
+            Image arrow = arrowGo.AddComponent<Image>();
+            arrow.sprite = LoadIconSprite("arrow-left.png");
+            arrow.color = theme.InkMuted;
+            arrow.preserveAspect = true;
+            arrow.raycastTarget = false;
         }
 
         private static PauseMenuController BuildPauseMenuModal(
@@ -715,85 +1082,134 @@ namespace CampusBusDriver.Editor.Scaffolding
             ShiftSummaryUI summaryUI,
             CameraFollow cameraFollow)
         {
-            GameObject pausePanel = CreateThemedPanel(
-                canvasGo.transform,
-                "Panel_PauseMenu",
+            // Overlay a pantalla completa sobre la escena de conduccion atenuada.
+            GameObject pausePanel = CreateUiObject("Panel_PauseMenu", canvasGo.transform);
+            RectTransform overlayRt = pausePanel.GetComponent<RectTransform>();
+            overlayRt.anchorMin = Vector2.zero;
+            overlayRt.anchorMax = Vector2.one;
+            overlayRt.pivot = new Vector2(0.5f, 0.5f);
+            overlayRt.offsetMin = Vector2.zero;
+            overlayRt.offsetMax = Vector2.zero;
+
+            Image overlayImage = pausePanel.AddComponent<Image>();
+            overlayImage.color = theme.ModalOverlay;
+            overlayImage.raycastTarget = true;
+
+            // Ticket de papel centrado con franja verde superior, borde y sombra dura.
+            GameObject pauseTicket = CampusUiScaffoldKit.CreatePaperTicket(
+                pausePanel.transform,
+                "Card_PauseTicket",
+                new Vector2(480f, 620f),
                 theme,
-                PanelVariant.Panel,
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                Vector2.zero,
-                new Vector2(480f, 420f),
-                raycastTarget: true);
+                out _);
 
             CreateThemedLabel(
-                pausePanel.transform,
+                pauseTicket.transform,
+                "Text_PauseKicker",
+                "PARTE DE SERVICIO",
+                theme,
+                TextRole.Label,
+                LabelTone.MutedOnPaper,
+                18f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(32f, -38f),
+                new Vector2(300f, 24f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            CreateThemedLabel(
+                pauseTicket.transform,
                 "Text_PauseTitle",
                 "JUEGO EN PAUSA",
                 theme,
                 TextRole.Title,
-                LabelTone.OnDark,
-                32f,
-                TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0f, -38f),
-                new Vector2(440f, 50f),
+                LabelTone.OnPaper,
+                56f,
+                TextAlignmentOptions.TopLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(32f, -68f),
+                new Vector2(300f, 150f),
                 FontStyles.Bold,
-                TextWrappingModes.NoWrap);
+                TextWrappingModes.Normal);
+
+            GameObject pauseStamp = CampusUiScaffoldKit.CreateRotatedStamp(
+                pauseTicket.transform,
+                "Stamp_Pause",
+                "EN PAUSA",
+                theme.SignalAmber,
+                -7f,
+                theme);
+            RectTransform stampRt = pauseStamp.GetComponent<RectTransform>();
+            stampRt.anchorMin = new Vector2(1f, 1f);
+            stampRt.anchorMax = new Vector2(1f, 1f);
+            stampRt.pivot = new Vector2(0.5f, 0.5f);
+            stampRt.anchoredPosition = new Vector2(-92f, -96f);
+            stampRt.sizeDelta = new Vector2(176f, 176f);
+
+            Sprite playIcon = LoadIconSprite("play.png");
+            Sprite exitIcon = LoadIconSprite("sign-out.png");
 
             Button resumeButton = CreateThemedButton(
-                pausePanel.transform,
+                pauseTicket.transform,
                 "Btn_Resume",
-                "Reanudar",
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0f, 52f),
-                new Vector2(280f, 52f),
+                "REANUDAR",
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0f, -286f),
+                new Vector2(416f, 64f),
                 ButtonRole.Primary,
-                theme);
+                theme,
+                playIcon,
+                -78f);
 
-            Button restartButton = CreateThemedButton(
-                pausePanel.transform,
+            Button restartButton = CreatePaperOutlineButton(
+                pauseTicket.transform,
                 "Btn_Restart",
-                "Reiniciar Turno",
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0f, -18f),
-                new Vector2(280f, 52f),
-                ButtonRole.Secondary,
+                "REINICIAR TURNO",
+                null,
+                LabelTone.OnPaper,
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0f, -368f),
+                new Vector2(416f, 62f),
+                0f,
                 theme);
 
-            Button abandonButton = CreateThemedButton(
-                pausePanel.transform,
+            Button abandonButton = CreatePaperOutlineButton(
+                pauseTicket.transform,
                 "Btn_Abandon",
-                "Abandonar Turno",
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0f, -88f),
-                new Vector2(280f, 52f),
-                ButtonRole.Danger,
+                "ABANDONAR TURNO",
+                exitIcon,
+                LabelTone.Alert,
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0f, -448f),
+                new Vector2(416f, 62f),
+                -104f,
                 theme);
 
             CreateThemedLabel(
-                pausePanel.transform,
+                pauseTicket.transform,
                 "Text_PauseHint",
                 "Pulsa Escape o P para alternar la pausa",
                 theme,
                 TextRole.Body,
-                LabelTone.MutedOnDark,
+                LabelTone.MutedOnPaper,
                 18f,
                 TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0f),
                 new Vector2(0.5f, 0f),
                 new Vector2(0.5f, 0f),
-                new Vector2(0f, 24f),
-                new Vector2(440f, 34f),
+                new Vector2(0f, 22f),
+                new Vector2(440f, 30f),
                 FontStyles.Normal,
                 TextWrappingModes.NoWrap);
 
@@ -875,6 +1291,24 @@ namespace CampusBusDriver.Editor.Scaffolding
             promptPanel.SetActive(true);
 
             return promptUI;
+        }
+
+        private static Sprite LoadIconSprite(string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                return null;
+            }
+
+            Sprite direct = AssetDatabase.LoadAssetAtPath<Sprite>(
+                $"{CampusUiAssetPipeline.IconsRootDir}/{fileName}");
+            if (direct != null)
+            {
+                return direct;
+            }
+
+            return AssetDatabase.LoadAssetAtPath<Sprite>(
+                $"{CampusUiAssetPipeline.IconsRootDir}/Events/{fileName}");
         }
 
         private static CampusUiThemeAsset LoadOrCreateThemeAsset()
@@ -981,7 +1415,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             Vector2 anchoredPosition,
             Vector2 sizeDelta,
             ButtonRole role,
-            CampusUiThemeAsset theme)
+            CampusUiThemeAsset theme,
+            Sprite icon = null,
+            float iconOffsetX = 0f,
+            float iconSize = 0f)
         {
             GameObject btnGo = CreateUiObject(name, parent);
             RectTransform rt = btnGo.GetComponent<RectTransform>();
@@ -996,6 +1433,27 @@ namespace CampusBusDriver.Editor.Scaffolding
 
             Button btn = btnGo.AddComponent<Button>();
 
+            Image iconImage = null;
+            if (icon != null)
+            {
+                float resolvedIconSize = iconSize > 0f
+                    ? iconSize
+                    : Mathf.Clamp(sizeDelta.y * 0.38f, 18f, 26f);
+                GameObject iconGo = CreateUiObject("Icon", btnGo.transform);
+                RectTransform iconRt = iconGo.GetComponent<RectTransform>();
+                iconRt.anchorMin = new Vector2(0.5f, 0.5f);
+                iconRt.anchorMax = new Vector2(0.5f, 0.5f);
+                iconRt.pivot = new Vector2(0.5f, 0.5f);
+                iconRt.anchoredPosition = new Vector2(iconOffsetX, 0f);
+                iconRt.sizeDelta = new Vector2(resolvedIconSize, resolvedIconSize);
+
+                iconImage = iconGo.AddComponent<Image>();
+                iconImage.sprite = icon;
+                iconImage.color = theme.GetButtonForegroundColor(role);
+                iconImage.preserveAspect = true;
+                iconImage.raycastTarget = false;
+            }
+
             GameObject labelGo = CreateUiObject("Label", btnGo.transform);
             StretchFill(labelGo.GetComponent<RectTransform>());
             TextMeshProUGUI labelTmp = labelGo.AddComponent<TextMeshProUGUI>();
@@ -1007,7 +1465,95 @@ namespace CampusBusDriver.Editor.Scaffolding
             labelTmp.raycastTarget = false;
 
             ThemedButton themedButton = btnGo.AddComponent<ThemedButton>();
-            themedButton.Configure(theme, role, labelTmp, null);
+            themedButton.Configure(theme, role, labelTmp, iconImage);
+
+            return btn;
+        }
+
+        /// <summary>
+        /// Boton de contorno sobre papel (secundario o peligro) con etiqueta y icono tintados
+        /// desde el tema. Mantiene el interior transparente y el borde de 2 px.
+        /// </summary>
+        private static Button CreatePaperOutlineButton(
+            Transform parent,
+            string name,
+            string labelText,
+            Sprite icon,
+            LabelTone tone,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 pivot,
+            Vector2 anchoredPosition,
+            Vector2 sizeDelta,
+            float iconOffsetX,
+            CampusUiThemeAsset theme)
+        {
+            GameObject btnGo = CreateUiObject(name, parent);
+            RectTransform rt = btnGo.GetComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.pivot = pivot;
+            rt.anchoredPosition = anchoredPosition;
+            rt.sizeDelta = sizeDelta;
+
+            Color accent = theme.GetLabelColor(tone);
+            Sprite skin = theme.OutlineButtonSkin != null ? theme.OutlineButtonSkin : theme.ButtonSkin;
+
+            Image img = btnGo.AddComponent<Image>();
+            CampusUiTheme.ApplyImageSkin(
+                img,
+                skin,
+                Color.white,
+                skin != null ? Image.Type.Sliced : Image.Type.Simple);
+            img.raycastTarget = true;
+
+            Button btn = btnGo.AddComponent<Button>();
+            btn.targetGraphic = img;
+            CampusUiTheme.ApplyBorder(btnGo, accent, 2f);
+            btn.transition = Selectable.Transition.ColorTint;
+            ColorBlock colors = btn.colors;
+            colors.normalColor = accent;
+            colors.highlightedColor = Color.Lerp(accent, Color.white, 0.22f);
+            colors.pressedColor = Color.Lerp(accent, Color.black, 0.20f);
+            colors.selectedColor = accent;
+            colors.disabledColor = theme.OffDutyGrey;
+            colors.colorMultiplier = 1f;
+            colors.fadeDuration = theme.HoverTransitionSeconds;
+            btn.colors = colors;
+
+            if (icon != null)
+            {
+                GameObject iconGo = CreateUiObject("Icon", btnGo.transform);
+                RectTransform iconRt = iconGo.GetComponent<RectTransform>();
+                iconRt.anchorMin = new Vector2(0.5f, 0.5f);
+                iconRt.anchorMax = new Vector2(0.5f, 0.5f);
+                iconRt.pivot = new Vector2(0.5f, 0.5f);
+                iconRt.anchoredPosition = new Vector2(iconOffsetX, 0f);
+                iconRt.sizeDelta = new Vector2(22f, 22f);
+
+                Image iconImage = iconGo.AddComponent<Image>();
+                iconImage.sprite = icon;
+                iconImage.color = accent;
+                iconImage.preserveAspect = true;
+                iconImage.raycastTarget = false;
+            }
+
+            CreateThemedLabel(
+                btnGo.transform,
+                "Label",
+                labelText,
+                theme,
+                TextRole.Label,
+                tone,
+                22f,
+                TextAlignmentOptions.Center,
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(0.5f, 0.5f),
+                Vector2.zero,
+                new Vector2(-12f, -4f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
 
             return btn;
         }
@@ -1022,6 +1568,156 @@ namespace CampusBusDriver.Editor.Scaffolding
             EditorCaptureUtility.CaptureGameView("_Capturas/Fase3_HUD_Caceres_1080.png", 1920, 1080);
             EditorCaptureUtility.CaptureGameView("_Capturas/Fase3_HUD_Caceres_720.png", 1280, 720);
             return "Capturadas: _Capturas/Fase3_HUD_Caceres_1080.png y _Capturas/Fase3_HUD_Caceres_720.png";
+        }
+
+        /// <summary>
+        /// Captura el menu de pausa de la Fase 4b en 1080p y 720p sobre CaceresCampusScene.
+        /// Abre el panel con <see cref="PauseMenuController.Pause"/> y lo cierra siempre en <c>finally</c>.
+        /// </summary>
+        [MenuItem("CampusBusDriver/Capture Phase 4b Pausa Screenshots")]
+        public static string CapturePhase4bPausaScreenshots()
+        {
+            try
+            {
+                EditorSceneManager.OpenScene("Assets/Scenes/CaceresCampusScene.unity", OpenSceneMode.Single);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[CapturePhase4bPausa] No se pudo abrir la escena: {exception.Message}");
+                return "{\"status\":\"error\",\"reason\":\"scene_open_failed\"}";
+            }
+
+            Canvas.ForceUpdateCanvases();
+
+            PauseMenuController pauseController = UnityEngine.Object.FindAnyObjectByType<PauseMenuController>();
+            if (pauseController == null)
+            {
+                Debug.LogWarning("[CapturePhase4bPausa] No se encontro PauseMenuController en la escena.");
+                return "{\"status\":\"error\",\"reason\":\"pause_controller_missing\"}";
+            }
+
+            StartShiftPromptUI startPrompt = UnityEngine.Object.FindAnyObjectByType<StartShiftPromptUI>();
+            GameObject startPromptPanel = startPrompt != null ? startPrompt.PromptPanel : null;
+            bool startPromptWasActive = startPromptPanel != null && startPromptPanel.activeSelf;
+            if (startPromptPanel != null)
+            {
+                startPromptPanel.SetActive(false);
+            }
+
+            try
+            {
+                pauseController.Pause();
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Pausa_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Pausa_720.png", 1280, 720);
+            }
+            finally
+            {
+                try
+                {
+                    pauseController.Resume();
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning($"[CapturePhase4bPausa] No se pudo reanudar la escena: {exception.Message}");
+                }
+
+                if (startPromptPanel != null && startPromptWasActive)
+                {
+                    startPromptPanel.SetActive(true);
+                }
+            }
+
+            return "{\"status\":\"success\",\"folder\":\"_Capturas\"}";
+        }
+
+        /// <summary>
+        /// Captura el resumen de jornada de la Fase 4b en 1080p y 720p sobre CaceresCampusScene.
+        /// Muestra un resumen completado de ejemplo y oculta el panel siempre en <c>finally</c>.
+        /// </summary>
+        [MenuItem("CampusBusDriver/Capture Phase 4b Resumen Screenshots")]
+        public static string CapturePhase4bResumenScreenshots()
+        {
+            try
+            {
+                EditorSceneManager.OpenScene("Assets/Scenes/CaceresCampusScene.unity", OpenSceneMode.Single);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[CapturePhase4bResumen] No se pudo abrir la escena: {exception.Message}");
+                return "{\"status\":\"error\",\"reason\":\"scene_open_failed\"}";
+            }
+
+            Canvas.ForceUpdateCanvases();
+
+            ShiftSummaryUI summaryUI = UnityEngine.Object.FindAnyObjectByType<ShiftSummaryUI>();
+            if (summaryUI == null)
+            {
+                Debug.LogWarning("[CapturePhase4bResumen] No se encontro ShiftSummaryUI en la escena.");
+                return "{\"status\":\"error\",\"reason\":\"summary_ui_missing\"}";
+            }
+
+            StartShiftPromptUI startPrompt = UnityEngine.Object.FindAnyObjectByType<StartShiftPromptUI>();
+            GameObject startPromptPanel = startPrompt != null ? startPrompt.PromptPanel : null;
+            bool startPromptWasActive = startPromptPanel != null && startPromptPanel.activeSelf;
+            if (startPromptPanel != null)
+            {
+                startPromptPanel.SetActive(false);
+            }
+
+            try
+            {
+                var evaluation = new ReputationEvaluation(
+                    passengerComponent: 12.0,
+                    incidentComponent: -2.0,
+                    rawDelta: 2.5,
+                    clampedDelta: 2.5,
+                    previousReputation: 50.0,
+                    newReputation: 52.5);
+
+                var passengerSummary = new ShiftPassengerSummary(
+                    totalGenerated: 30,
+                    objective: 30,
+                    transported: 24,
+                    notTransported: 6,
+                    stillOnBoard: 0,
+                    stillWaiting: 6,
+                    objectiveMet: false);
+
+                var tally = new IncidentTally(
+                    mispositionedStops: 1,
+                    improperDepartures: 0,
+                    skippedStops: 0,
+                    collisions: 0,
+                    pedestrianRunOvers: 0,
+                    speedingEpisodes: 2);
+
+                summaryUI.ShowSummary(evaluation, passengerSummary, tally, abandoned: false);
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Resumen_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Resumen_720.png", 1280, 720);
+            }
+            finally
+            {
+                try
+                {
+                    if (summaryUI.SummaryPanel != null)
+                    {
+                        summaryUI.SummaryPanel.SetActive(false);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning($"[CapturePhase4bResumen] No se pudo ocultar el resumen: {exception.Message}");
+                }
+
+                if (startPromptPanel != null && startPromptWasActive)
+                {
+                    startPromptPanel.SetActive(true);
+                }
+            }
+
+            return "{\"status\":\"success\",\"folder\":\"_Capturas\"}";
         }
     }
 }

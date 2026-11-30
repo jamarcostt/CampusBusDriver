@@ -59,12 +59,66 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Texto opcional con la semana y jornada actual del calendario de carrera (JUG-05).")]
         [SerializeField] private TMP_Text _calendarText;
 
+        [Header("Visual Summary Layout (Fase 4b)")]
+        [Tooltip("Etiqueta del sello girado de estado (COMPLETADA / ABANDONADA).")]
+        [SerializeField] private TMP_Text _statusStampText;
+
+        [Tooltip("Grafico del sello girado que se tine en verde o rojo segun el estado.")]
+        [SerializeField] private Image _statusStampRing;
+
+        [Tooltip("Subtitulo del ticket con dia, jornada y evento diario.")]
+        [SerializeField] private TMP_Text _subtitleText;
+
+        [Tooltip("Numero grande de pasajeros transportados.")]
+        [SerializeField] private TMP_Text _passengersBigText;
+
+        [Tooltip("Objetivo de pasajeros junto al numero grande (por ejemplo '/ 30').")]
+        [SerializeField] private TMP_Text _passengersObjectiveText;
+
+        [Tooltip("Relleno de la barra de progreso de pasajeros (Image.Type.Filled).")]
+        [SerializeField] private Image _passengersBarFill;
+
+        [Tooltip("Valor de paradas mal posicionadas en la fila de incidentes.")]
+        [SerializeField] private TMP_Text _mispositionedIncidentsText;
+
+        [Tooltip("Valor de choques en la fila de incidentes.")]
+        [SerializeField] private TMP_Text _collisionIncidentsText;
+
+        [Tooltip("Valor de atropellos en la fila de incidentes.")]
+        [SerializeField] private TMP_Text _pedestrianIncidentsText;
+
+        [Tooltip("Valor de excesos de velocidad en la fila de incidentes.")]
+        [SerializeField] private TMP_Text _speedingIncidentsText;
+
+        [Tooltip("Reputacion de origen mostrada en la columna derecha.")]
+        [SerializeField] private TMP_Text _reputationFromText;
+
+        [Tooltip("Reputacion de destino mostrada en la columna derecha.")]
+        [SerializeField] private TMP_Text _reputationToText;
+
+        [Tooltip("Variacion de reputacion de la jornada.")]
+        [SerializeField] private TMP_Text _reputationVariationText;
+
+        [Tooltip("Valor del estres final en porcentaje.")]
+        [SerializeField] private TMP_Text _stressValueText;
+
+        [Tooltip("Tiempo acumulado en zona roja en formato m:ss.")]
+        [SerializeField] private TMP_Text _redZoneValueText;
+
+        [Tooltip("Ingresos economicos de la jornada en verde.")]
+        [SerializeField] private TMP_Text _earningsValueText;
+
+        [Tooltip("Pie del ticket con la siguiente jornada del calendario.")]
+        [SerializeField] private TMP_Text _nextShiftText;
+
         [Tooltip("Botón para reiniciar o continuar la partida tras ver el resumen.")]
         [SerializeField] private Button _continueButton;
 
         [Header("Navigation")]
         [Tooltip("Nombre de la escena a cargar al pulsar Continuar. Si está vacío, recarga la escena actual.")]
         [SerializeField] private string _continueSceneName;
+
+        private static readonly CultureInfo SpanishCulture = CultureInfo.GetCultureInfo("es-ES");
 
         private bool _isSubscribed;
 
@@ -100,6 +154,27 @@ namespace CampusBusDriver.Runtime.UI
 
         /// <summary>Texto opcional del calendario de carrera.</summary>
         public TMP_Text CalendarText => _calendarText;
+
+        /// <summary>Etiqueta del sello de estado del ticket.</summary>
+        public TMP_Text StatusStampText => _statusStampText;
+
+        /// <summary>Subtitulo del ticket con dia, jornada y evento.</summary>
+        public TMP_Text SubtitleText => _subtitleText;
+
+        /// <summary>Numero grande de pasajeros transportados.</summary>
+        public TMP_Text PassengersBigText => _passengersBigText;
+
+        /// <summary>Objetivo de pasajeros mostrado junto al numero grande.</summary>
+        public TMP_Text PassengersObjectiveText => _passengersObjectiveText;
+
+        /// <summary>Relleno de la barra de progreso de pasajeros.</summary>
+        public Image PassengersBarFill => _passengersBarFill;
+
+        /// <summary>Valor visual de ingresos economicos.</summary>
+        public TMP_Text EarningsValueText => _earningsValueText;
+
+        /// <summary>Pie del ticket con la siguiente jornada.</summary>
+        public TMP_Text NextShiftText => _nextShiftText;
 
         /// <summary>Nombre opcional de la escena de destino al pulsar continuar.</summary>
         public string ContinueSceneName => _continueSceneName;
@@ -363,6 +438,193 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             UpdateEarningsDisplay(evaluation, passengerSummary, abandoned);
+            UpdateVisualSummary(evaluation, passengerSummary, tally, abandoned);
+        }
+
+        private void UpdateVisualSummary(
+            ReputationEvaluation evaluation,
+            ShiftPassengerSummary passengerSummary,
+            IncidentTally tally,
+            bool abandoned)
+        {
+            CampusUiThemeAsset resolvedTheme = Theme;
+
+            if (_statusStampText != null)
+            {
+                Color stampColor = abandoned ? resolvedTheme.AlertRed : resolvedTheme.BusGreen;
+                _statusStampText.text = abandoned ? "ABANDONADA" : "COMPLETADA";
+                _statusStampText.color = stampColor;
+            }
+
+            if (_statusStampRing != null)
+            {
+                _statusStampRing.color = abandoned ? resolvedTheme.AlertRed : resolvedTheme.BusGreen;
+            }
+
+            UpdateSubtitleDisplay(abandoned);
+
+            if (_passengersBigText != null)
+            {
+                _passengersBigText.text = passengerSummary.Transported.ToString(CultureInfo.InvariantCulture);
+            }
+
+            if (_passengersObjectiveText != null)
+            {
+                _passengersObjectiveText.text = "/ " + passengerSummary.Objective.ToString(CultureInfo.InvariantCulture);
+            }
+
+            if (_passengersBarFill != null)
+            {
+                _passengersBarFill.fillAmount = passengerSummary.Objective > 0
+                    ? Mathf.Clamp01((float)passengerSummary.Transported / passengerSummary.Objective)
+                    : 0f;
+            }
+
+            UpdateIncidentValue(_mispositionedIncidentsText, tally.MispositionedStops, resolvedTheme);
+            UpdateIncidentValue(_collisionIncidentsText, tally.Collisions, resolvedTheme);
+            UpdateIncidentValue(_pedestrianIncidentsText, tally.PedestrianRunOvers, resolvedTheme);
+            UpdateIncidentValue(_speedingIncidentsText, tally.SpeedingEpisodes, resolvedTheme);
+
+            if (_reputationFromText != null)
+            {
+                _reputationFromText.text = evaluation.PreviousReputation.ToString("F1", CultureInfo.InvariantCulture);
+            }
+
+            if (_reputationToText != null)
+            {
+                _reputationToText.text = evaluation.NewReputation.ToString("F1", CultureInfo.InvariantCulture);
+            }
+
+            if (_reputationVariationText != null)
+            {
+                string sign = evaluation.ClampedDelta >= 0 ? "+" : string.Empty;
+                _reputationVariationText.text = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Variación {0}{1:F1}",
+                    sign,
+                    evaluation.ClampedDelta);
+            }
+
+            double finalStress = _sessionController != null ? _sessionController.CurrentStress : 0.0;
+            if (_stressValueText != null)
+            {
+                _stressValueText.text = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0:F0} %",
+                    finalStress);
+            }
+
+            double redZoneSeconds = _sessionController != null ? _sessionController.RedZoneStressSeconds : 0.0;
+            if (_redZoneValueText != null)
+            {
+                int totalSeconds = Mathf.Max(0, (int)Math.Floor(redZoneSeconds));
+                int minutes = totalSeconds / 60;
+                int seconds = totalSeconds % 60;
+                _redZoneValueText.text = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0}:{1:00}",
+                    minutes,
+                    seconds);
+            }
+
+            UpdateEarningsValue(evaluation, passengerSummary, abandoned, resolvedTheme);
+            UpdateNextShiftDisplay();
+        }
+
+        private void UpdateSubtitleDisplay(bool abandoned)
+        {
+            if (_subtitleText == null)
+            {
+                return;
+            }
+
+            string subtitle = string.Empty;
+
+            if (_sessionController != null && _sessionController.BoundCareer != null)
+            {
+                CalendarPosition calendar = _sessionController.BoundCareer.Calendar;
+                CalendarPosition shiftPosition = calendar;
+
+                if (!abandoned && calendar.TotalShiftsCompleted > 0)
+                {
+                    shiftPosition = new CalendarPosition(calendar.TotalShiftsCompleted - 1, calendar.Config);
+                }
+
+                subtitle = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0} · Jornada {1}/{2}",
+                    shiftPosition.DayName,
+                    shiftPosition.CurrentShiftNumber,
+                    shiftPosition.Config.TotalShifts);
+            }
+
+            if (_sessionController != null)
+            {
+                DailyEventDefinition dailyEvent = _sessionController.ActiveDailyEvent;
+                if (dailyEvent != null && dailyEvent.Id != DailyEventDefinition.None.Id)
+                {
+                    subtitle = string.IsNullOrEmpty(subtitle)
+                        ? dailyEvent.Title
+                        : subtitle + " · " + dailyEvent.Title;
+                }
+            }
+
+            _subtitleText.text = subtitle;
+        }
+
+        private void UpdateNextShiftDisplay()
+        {
+            if (_nextShiftText == null)
+            {
+                return;
+            }
+
+            if (_sessionController != null && _sessionController.BoundCareer != null)
+            {
+                CalendarPosition calendar = _sessionController.BoundCareer.Calendar;
+                _nextShiftText.text = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Siguiente: {0} · Jor {1}/{2}",
+                    calendar.DayName,
+                    calendar.CurrentShiftNumber,
+                    calendar.Config.TotalShifts);
+                return;
+            }
+
+            _nextShiftText.text = string.Empty;
+        }
+
+        private void UpdateEarningsValue(
+            ReputationEvaluation evaluation,
+            ShiftPassengerSummary passengerSummary,
+            bool abandoned,
+            CampusUiThemeAsset resolvedTheme)
+        {
+            if (_earningsValueText == null)
+            {
+                return;
+            }
+
+            double earningsValue = 0.0;
+            if (TryResolveEarnings(evaluation, passengerSummary, abandoned, out ShiftEarningsResult earnings))
+            {
+                earningsValue = abandoned || earnings.IsAbandoned ? 0.0 : earnings.TotalEarnings;
+            }
+
+            string sign = earningsValue > 0.0 ? "+" : string.Empty;
+            _earningsValueText.text = sign + earningsValue.ToString("N2", SpanishCulture) + " €";
+            _earningsValueText.color = resolvedTheme.BusGreen;
+        }
+
+        private static void UpdateIncidentValue(TMP_Text target, int value, CampusUiThemeAsset resolvedTheme)
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            target.text = value.ToString(CultureInfo.InvariantCulture);
+            target.color = value > 0 ? resolvedTheme.AlertRed : resolvedTheme.InkDark;
         }
 
         private void UpdateEarningsDisplay(
