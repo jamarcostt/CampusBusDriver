@@ -12,6 +12,7 @@ using UnityEngine.UI;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Progression;
+using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Tuning;
@@ -60,6 +61,20 @@ namespace CampusBusDriver.Editor.Scaffolding
         private const float CustomizeSectionHeadingHeight = 30f;
         private const float CustomizeSectionHeadingGap = 10f;
         private const float CustomizeSectionBottomPadding = 8f;
+
+        private const float UpgradeRowWidth = 982f;
+        private const float UpgradeRowHeight = 126f;
+        private const float UpgradePipWidth = 34f;
+        private const float UpgradePipHeight = 12f;
+        private const float UpgradePipGap = 6f;
+        private const float UpgradePipsEndX = 314f;
+
+        private const float StatsKpiCardWidth = 484f;
+        private const float StatsKpiCardHeight = 193f;
+        private const float StatsKpiColumnGap = 16f;
+        private const float StatsKpiRowGap = 16f;
+        private const float StatsKpiLeftX = 28f;
+        private const float StatsKpiTopY = -126f;
 
         private static readonly string[] UpgradeDisplayTitles =
         {
@@ -347,6 +362,303 @@ namespace CampusBusDriver.Editor.Scaffolding
             }
 
             return "{\"status\":\"success\",\"folder\":\"_Capturas\"}";
+        }
+
+        /// <summary>
+        /// Captura la pantalla Mejoras de la Fase 4b en 1080p y 720p sobre el Garaje.
+        /// Crea y elimina un perfil temporal con niveles y saldo variados para que los
+        /// estados de precio, maximo y no asequible sean reales.
+        /// </summary>
+        [MenuItem("CampusBusDriver/Capture Phase 4b Mejoras Screenshots")]
+        public static string CapturePhase4bMejorasScreenshots()
+        {
+            try
+            {
+                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[CapturePhase4b] No se pudo abrir '{ScenePath}': {exception.Message}");
+                return "{\"status\":\"error\",\"reason\":\"scene_open_failed\"}";
+            }
+
+            Canvas.ForceUpdateCanvases();
+
+            MainMenuUIController menuController = UnityEngine.Object.FindAnyObjectByType<MainMenuUIController>();
+            CareerManager careerManager = UnityEngine.Object.FindAnyObjectByType<CareerManager>();
+
+            const string tempProfileId = "__phase4b_upgrades_capture_profile";
+            try
+            {
+                try
+                {
+                    if (careerManager != null)
+                    {
+                        careerManager.Initialize();
+
+                        PurgeCaptureProfile(careerManager, tempProfileId);
+                        CareerState career = careerManager.CreateProfile(tempProfileId, "Conductor de prueba");
+                        if (career != null)
+                        {
+                            career.Economy.Upgrades.SetLevel(UpgradeCategory.Speed, 1);
+                            career.Economy.Upgrades.SetLevel(UpgradeCategory.Acceleration, 2);
+                            career.Economy.Upgrades.SetLevel(UpgradeCategory.Comfort, 5);
+                            career.Economy.Wallet.Credit(250.0);
+                        }
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning($"[CapturePhase4b] No se pudo preparar el perfil de prueba: {exception.Message}");
+                }
+
+                GameObject upgradesPanel = FindSceneGameObject("Panel_UpgradesModal");
+                if (upgradesPanel == null)
+                {
+                    Debug.LogWarning("[CapturePhase4b] No existe 'Panel_UpgradesModal'; se omite la captura.");
+                    return "{\"status\":\"error\",\"reason\":\"upgrades_panel_missing\"}";
+                }
+
+                if (menuController != null)
+                {
+                    menuController.ShowSection(MainMenuSection.Shop);
+                }
+                else
+                {
+                    Debug.LogWarning("[CapturePhase4b] No se encontró MainMenuUIController; se activa el panel directamente.");
+                    upgradesPanel.SetActive(true);
+                }
+
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Mejoras_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Mejoras_720.png", 1280, 720);
+            }
+            finally
+            {
+                if (careerManager != null)
+                {
+                    try
+                    {
+                        PurgeCaptureProfile(careerManager, tempProfileId);
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogWarning($"[CapturePhase4b] No se pudo eliminar el perfil temporal: {exception.Message}");
+                    }
+                }
+            }
+
+            return "{\"status\":\"success\",\"folder\":\"_Capturas\"}";
+        }
+
+        /// <summary>
+        /// Captura la pantalla Estadísticas de la Fase 4b en 1080p y 720p sobre el Garaje.
+        /// Crea un perfil temporal con jornadas, reputación e ingresos reales y lo elimina al terminar.
+        /// </summary>
+        [MenuItem("CampusBusDriver/Capture Phase 4b Estadisticas Screenshots")]
+        public static string CapturePhase4bEstadisticasScreenshots()
+        {
+            try
+            {
+                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[CapturePhase4b] No se pudo abrir '{ScenePath}': {exception.Message}");
+                return "{\"status\":\"error\",\"reason\":\"scene_open_failed\"}";
+            }
+
+            Canvas.ForceUpdateCanvases();
+
+            MainMenuUIController menuController = UnityEngine.Object.FindAnyObjectByType<MainMenuUIController>();
+            CareerManager careerManager = UnityEngine.Object.FindAnyObjectByType<CareerManager>();
+
+            const string tempProfileId = "__phase4b_stats_capture_profile";
+            try
+            {
+                try
+                {
+                    if (careerManager != null)
+                    {
+                        careerManager.Initialize();
+                        PurgeCaptureProfile(careerManager, tempProfileId);
+                        careerManager.CreateProfile(tempProfileId, "Javier");
+                        SeedStatsCaptureData(careerManager);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning($"[CapturePhase4b] No se pudo preparar el perfil de prueba: {exception.Message}");
+                }
+
+                GameObject statsPanel = FindSceneGameObject("Panel_StatsModal");
+                if (statsPanel == null)
+                {
+                    Debug.LogWarning("[CapturePhase4b] No existe 'Panel_StatsModal'; se omite la captura.");
+                    return "{\"status\":\"error\",\"reason\":\"stats_panel_missing\"}";
+                }
+
+                if (menuController != null)
+                {
+                    menuController.ShowSection(MainMenuSection.Stats);
+                }
+                else
+                {
+                    Debug.LogWarning("[CapturePhase4b] No se encontró MainMenuUIController; se activa el panel directamente.");
+                    statsPanel.SetActive(true);
+                }
+
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Estadisticas_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Estadisticas_720.png", 1280, 720);
+            }
+            finally
+            {
+                if (careerManager != null)
+                {
+                    try
+                    {
+                        PurgeCaptureProfile(careerManager, tempProfileId);
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogWarning($"[CapturePhase4b] No se pudo eliminar el perfil temporal: {exception.Message}");
+                    }
+                }
+            }
+
+            return "{\"status\":\"success\",\"folder\":\"_Capturas\"}";
+        }
+
+        /// <summary>
+        /// Captura la pantalla Ajustes de la Fase 4b en 1080p y 720p sobre el Garaje.
+        /// Crea un perfil temporal para que la cabecera y los valores reales estén activos.
+        /// </summary>
+        [MenuItem("CampusBusDriver/Capture Phase 4b Ajustes Screenshots")]
+        public static string CapturePhase4bAjustesScreenshots()
+        {
+            try
+            {
+                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[CapturePhase4b] No se pudo abrir '{ScenePath}': {exception.Message}");
+                return "{\"status\":\"error\",\"reason\":\"scene_open_failed\"}";
+            }
+
+            Canvas.ForceUpdateCanvases();
+
+            MainMenuUIController menuController = UnityEngine.Object.FindAnyObjectByType<MainMenuUIController>();
+            CareerManager careerManager = UnityEngine.Object.FindAnyObjectByType<CareerManager>();
+
+            const string tempProfileId = "__phase4b_settings_capture_profile";
+            try
+            {
+                try
+                {
+                    if (careerManager != null)
+                    {
+                        careerManager.Initialize();
+                        PurgeCaptureProfile(careerManager, tempProfileId);
+                        careerManager.CreateProfile(tempProfileId, "Conductor de prueba");
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning($"[CapturePhase4b] No se pudo preparar el perfil de prueba: {exception.Message}");
+                }
+
+                GameObject settingsPanel = FindSceneGameObject("Panel_SettingsModal");
+                if (settingsPanel == null)
+                {
+                    Debug.LogWarning("[CapturePhase4b] No existe 'Panel_SettingsModal'; se omite la captura.");
+                    return "{\"status\":\"error\",\"reason\":\"settings_panel_missing\"}";
+                }
+
+                if (menuController != null)
+                {
+                    menuController.ShowSection(MainMenuSection.Settings);
+                }
+                else
+                {
+                    Debug.LogWarning("[CapturePhase4b] No se encontró MainMenuUIController; se activa el panel directamente.");
+                    settingsPanel.SetActive(true);
+                }
+
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Ajustes_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase4b_Ajustes_720.png", 1280, 720);
+            }
+            finally
+            {
+                if (careerManager != null)
+                {
+                    try
+                    {
+                        PurgeCaptureProfile(careerManager, tempProfileId);
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogWarning($"[CapturePhase4b] No se pudo eliminar el perfil temporal: {exception.Message}");
+                    }
+                }
+            }
+
+            return "{\"status\":\"success\",\"folder\":\"_Capturas\"}";
+        }
+
+        /// <summary>
+        /// Registra jornadas reales en la carrera activa para que la captura muestre
+        /// progreso de temporada, objetivos, pasajeros, ingresos, reputación e incidentes.
+        /// </summary>
+        private static void SeedStatsCaptureData(CareerManager careerManager)
+        {
+            if (careerManager == null)
+            {
+                return;
+            }
+
+            double[] reputationCurve = { 32.0, 48.0, 50.0, 52.0, 47.0, 55.0, 61.0, 58.0, 54.0, 56.0, 50.0 };
+            for (int i = 0; i < reputationCurve.Length; i++)
+            {
+                int passengers = (i == 4 || i == 8) ? 18 : 32;
+                int incidents = i == 5 ? 1 : 0;
+                double earnings = i == reputationCurve.Length - 1 ? 130.50 : 112.0;
+
+                var reputation = new ReputationEvaluation(
+                    passengerComponent: 1.0,
+                    incidentComponent: incidents > 0 ? -0.5 : 0.0,
+                    rawDelta: 1.0,
+                    clampedDelta: 1.0,
+                    previousReputation: 50.0,
+                    newReputation: reputationCurve[i]);
+                var shiftEarnings = new ShiftEarningsResult(
+                    isAbandoned: false,
+                    shiftHours: 3.0,
+                    finalReputation: reputationCurve[i],
+                    reputationMultiplier: 1.0,
+                    baseHourlyPay: 30.0,
+                    basePay: 90.0,
+                    extraPassengers: 2,
+                    passengerBonus: 22.0,
+                    totalEarnings: earnings);
+
+                careerManager.RecordAndSaveCompletedShift(
+                    reputation,
+                    shiftEarnings,
+                    DailyEventDefinition.None,
+                    passengersTransported: passengers,
+                    passengerObjective: 30,
+                    incidentsCount: incidents);
+            }
+
+            careerManager.RecordAndSaveAbandonedShift(
+                newReputation: 50.0,
+                dailyEvent: DailyEventDefinition.None,
+                passengersTransported: 12,
+                passengerObjective: 30,
+                incidentsCount: 1);
         }
 
         private static GameObject FindSceneGameObject(string name)
@@ -2390,7 +2702,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 "Btn_OpenAnnualCalendar",
                 theme.SurfaceElevated,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(1400f, -860f), new Vector2(460f, 90f));
+                new Vector2(1400f, -760f), new Vector2(460f, 90f));
             Image annualButtonBg = annualButtonGo.GetComponent<Image>();
             annualButtonBg.raycastTarget = true;
             CampusUiTheme.ApplyBorder(annualButtonGo, theme.SignalAmber, 2f);
@@ -2431,9 +2743,15 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextWrappingModes.NoWrap);
             // =========================================================
             // SUBVENTANA 1: TIENDA DE MEJORAS (Panel_UpgradesModal)
+            // Panel de granito a la derecha sobre el garaje 3D.
             // =========================================================
-            GameObject shopPanel = CreateLeftModalPanel(canvasGo.transform, "Panel_UpgradesModal", panelSkin, theme);
-            Button shopBackBtn = CreateModalHeader(
+            GameObject shopPanel = CampusUiScaffoldKit.CreateRightGaragePanel(
+                canvasGo.transform,
+                "Panel_UpgradesModal",
+                panelSkin,
+                theme);
+
+            Button shopBackBtn = CampusUiScaffoldKit.CreatePanelHeader(
                 shopPanel.transform,
                 "TIENDA DE MEJORAS",
                 iconWrench,
@@ -2441,7 +2759,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 iconBack,
                 iconCoin,
                 theme,
-                out TextMeshProUGUI upgradesBalanceText);
+                out TMP_Text upgradesBalanceText);
 
             TextMeshProUGUI upgradesFeedbackText = CreateText(
                 shopPanel.transform,
@@ -2452,9 +2770,44 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextAlignmentOptions.MidlineLeft,
                 theme.SignalAmber,
                 new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -82f), new Vector2(-44f, 26f),
+                new Vector2(0f, -80f), new Vector2(-44f, 26f),
                 theme,
-                FontStyles.Italic);
+                FontStyles.Italic,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            // Resumen textual de la tienda (oculto). Conserva el contrato de datos con los tests.
+            TextMeshProUGUI upgradesSummaryText = CreateText(
+                shopPanel.transform,
+                "Text_ShopSummary",
+                string.Empty,
+                theme.BodySize,
+                TextRole.Body,
+                TextAlignmentOptions.TopLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -112f), new Vector2(-44f, 80f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.Normal,
+                TextOverflowModes.Overflow);
+            upgradesSummaryText.gameObject.SetActive(false);
+
+            GameObject upgradesScroll = CampusUiScaffoldKit.CreateVerticalScrollContent(
+                shopPanel.transform,
+                "Scroll_Upgrades",
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(20f, 20f),
+                new Vector2(-20f, -112f),
+                theme,
+                out RectTransform upgradesContent);
+
+            ScrollRect upgradesScrollRect = upgradesScroll.GetComponent<ScrollRect>();
+            if (upgradesScrollRect != null)
+            {
+                upgradesScrollRect.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+            }
 
             Button[] upgradeButtons = new Button[UpgradeDisplayTitles.Length];
             TextMeshProUGUI[] upgradeButtonLabels = new TextMeshProUGUI[UpgradeDisplayTitles.Length];
@@ -2463,94 +2816,140 @@ namespace CampusBusDriver.Editor.Scaffolding
 
             for (int i = 0; i < UpgradeDisplayTitles.Length; i++)
             {
-                float y = -112f - (i * 134f);
-                GameObject card = CreateSkinnedBorderedPanel(
-                    shopPanel.transform,
+                GameObject card = CampusUiScaffoldKit.CreatePaperAccentCard(
+                    upgradesContent,
                     $"Card_Upgrade_{i}",
-                    cardSkin,
-                    theme.SurfaceElevated,
-                    theme.BorderGranite,
-                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                    new Vector2(0f, y), new Vector2(-44f, 118f), 1.3f);
+                    Vector2.zero,
+                    new Vector2(UpgradeRowWidth, UpgradeRowHeight),
+                    theme,
+                    out _);
 
-                CreateIconImage(
+                LayoutElement rowLayout = card.AddComponent<LayoutElement>();
+                rowLayout.preferredHeight = UpgradeRowHeight;
+                rowLayout.minHeight = UpgradeRowHeight;
+                rowLayout.flexibleWidth = 1f;
+
+                GameObject iconBox = CreateSkinnedBorderedPanel(
                     card.transform,
                     "Icon_Upgrade",
+                    pillSkin,
+                    theme.SurfaceBase,
+                    theme.BorderGranite,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                    new Vector2(24f, -25f), new Vector2(76f, 76f),
+                    1.4f);
+
+                CreateIconImage(
+                    iconBox.transform,
+                    "Glyph",
                     iconWrench,
                     theme.OchreAccent,
-                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(18f, -18f), new Vector2(28f, 28f));
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    Vector2.zero, new Vector2(38f, 38f));
 
                 CreateText(
                     card.transform,
                     $"Text_UpgradeTitle_{i}",
-                    UpgradeDisplayTitles[i],
-                    20f,
-                    TextRole.Label,
+                    UpgradeDisplayTitles[i].ToUpperInvariant(),
+                    theme.SectionHeaderSize,
+                    TextRole.SectionHeader,
                     TextAlignmentOptions.MidlineLeft,
-                    theme.TextOnDark,
-                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(56f, -14f), new Vector2(210f, 28f),
+                    theme.InkDark,
+                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                    new Vector2(120f, -12f), new Vector2(-320f, 34f),
                     theme,
                     FontStyles.Bold,
-                    TextWrappingModes.NoWrap);
+                    TextWrappingModes.NoWrap,
+                    TextOverflowModes.Overflow);
 
                 CreateText(
                     card.transform,
                     $"Text_UpgradeDesc_{i}",
                     UpgradeSubtitles[i],
-                    theme.MinTextSize,
+                    theme.BodySize,
                     TextRole.Body,
                     TextAlignmentOptions.MidlineLeft,
-                    theme.TextMutedOnDark,
-                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                    new Vector2(270f, -14f), new Vector2(338f, 28f),
+                    theme.InkMuted,
+                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                    new Vector2(120f, -48f), new Vector2(-320f, 24f),
                     theme,
                     FontStyles.Normal,
-                    TextWrappingModes.NoWrap);
+                    TextWrappingModes.NoWrap,
+                    TextOverflowModes.Overflow);
 
-                for (int b = 0; b < 5; b++)
+                CampusUiScaffoldKit.CreateLevelPips(
+                    card.transform,
+                    $"LevelPips_{i}",
+                    5,
+                    UpgradePipWidth,
+                    UpgradePipHeight,
+                    UpgradePipGap,
+                    new Vector2(120f, -84f),
+                    theme,
+                    out Image[] levelPips);
+
+                for (int b = 0; b < levelPips.Length; b++)
                 {
-                    float bx = 56f + b * 68f;
-                    GameObject blockGo = CreateSkinnedPanel(
-                        card.transform,
-                        $"LevelBlock_{i}_{b}",
-                        progressSkin,
-                        theme.ProgressTrackBackground,
-                        new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
-                        new Vector2(bx, 20f), new Vector2(60f, 16f));
-                    Image blockImg = blockGo.GetComponent<Image>();
-                    blockImg.raycastTarget = false;
-                    CampusUiTheme.ApplyBorder(blockGo, theme.BorderGranite, 1f);
-                    upgradeLevelBlockImages[(i * 5) + b] = blockImg;
+                    upgradeLevelBlockImages[(i * 5) + b] = levelPips[b];
                 }
 
                 upgradeCardLevelTexts[i] = CreateText(
                     card.transform,
                     $"Text_UpgradeLevel_{i}",
-                    "Nv 0/5",
-                    theme.MinTextSize,
-                    TextRole.Data,
+                    "NV 0/5",
+                    theme.LabelSize,
+                    TextRole.Label,
                     TextAlignmentOptions.MidlineLeft,
-                    theme.TextOnDark,
-                    new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
-                    new Vector2(408f, 16f), new Vector2(96f, 24f),
+                    theme.InkDark,
+                    new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                    new Vector2(UpgradePipsEndX + 12f, -76f), new Vector2(120f, 28f),
                     theme,
                     FontStyles.Bold,
-                    TextWrappingModes.NoWrap);
+                    TextWrappingModes.NoWrap,
+                    TextOverflowModes.Overflow);
 
-                Button buyBtn = CreateButton(
+                GameObject priceTagGo = CreateSkinnedBorderedPanel(
                     card.transform,
                     $"Btn_Upgrade_{i}",
-                    "200 €",
-                    buttonSkin, theme,
+                    pillSkin,
+                    theme.SurfaceBase,
+                    theme.BorderGranite,
                     new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                    new Vector2(-18f, 0f), new Vector2(148f, 52f),
-                    ButtonRole.Secondary,
-                    19f);
+                    new Vector2(-24f, 0f), new Vector2(148f, 48f),
+                    1.5f);
+                Image priceBackground = priceTagGo.GetComponent<Image>();
+                priceBackground.raycastTarget = true;
+
+                Button buyBtn = priceTagGo.AddComponent<Button>();
+                buyBtn.targetGraphic = priceBackground;
+                buyBtn.transition = Selectable.Transition.ColorTint;
+                ColorBlock priceColors = buyBtn.colors;
+                priceColors.normalColor = Color.white;
+                priceColors.highlightedColor = Color.Lerp(Color.white, theme.SignalAmber, 0.18f);
+                priceColors.pressedColor = Color.Lerp(Color.white, theme.SurfaceBase, 0.35f);
+                priceColors.selectedColor = Color.white;
+                priceColors.disabledColor = Color.white;
+                priceColors.colorMultiplier = 1f;
+                priceColors.fadeDuration = theme.HoverTransitionSeconds;
+                buyBtn.colors = priceColors;
+
+                TextMeshProUGUI priceLabel = CreateText(
+                    priceTagGo.transform,
+                    "Label",
+                    "200 €",
+                    theme.LabelSize,
+                    TextRole.Label,
+                    TextAlignmentOptions.Center,
+                    theme.SignalAmber,
+                    Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f),
+                    Vector2.zero, new Vector2(-8f, -4f),
+                    theme,
+                    FontStyles.Bold,
+                    TextWrappingModes.NoWrap,
+                    TextOverflowModes.Overflow);
 
                 upgradeButtons[i] = buyBtn;
-                upgradeButtonLabels[i] = buyBtn.GetComponentInChildren<TextMeshProUGUI>();
+                upgradeButtonLabels[i] = priceLabel;
             }
 
             GarageShopUI garageShopUI = canvasGo.AddComponent<GarageShopUI>();
@@ -2684,13 +3083,20 @@ namespace CampusBusDriver.Editor.Scaffolding
 
             // =========================================================
             // SUBVENTANA 3: ESTADÍSTICAS GLOBALES (Panel_StatsModal)
+            // Panel de granito a la derecha sobre el garaje 3D: 8 tarjetas KPI
+            // de papel en 2 columnas x 4 filas, sin scroll.
             // =========================================================
-            GameObject statsPanel = CreateLeftModalPanel(canvasGo.transform, "Panel_StatsModal", panelSkin, theme);
-            Button statsBackBtn = CreateModalHeader(
+            GameObject statsPanel = CampusUiScaffoldKit.CreateRightGaragePanel(
+                canvasGo.transform,
+                "Panel_StatsModal",
+                panelSkin,
+                theme);
+
+            Button statsBackBtn = CampusUiScaffoldKit.CreatePanelHeader(
                 statsPanel.transform,
                 "ESTADÍSTICAS GLOBALES",
                 iconChart,
-                theme.OchreAccent,
+                theme.SignalAmber,
                 iconBack,
                 null,
                 theme,
@@ -2699,34 +3105,57 @@ namespace CampusBusDriver.Editor.Scaffolding
             TextMeshProUGUI statsHeaderSubtitle = CreateText(
                 statsPanel.transform,
                 "Text_StatsHeaderSubtitle",
-                "Conductor · Temporada 52 semanas",
+                "Conductor · Temporada 1",
                 theme.MinTextSize,
                 TextRole.Body,
-                TextAlignmentOptions.MidlineRight,
+                TextAlignmentOptions.MidlineLeft,
                 theme.TextMutedOnDark,
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-24f, -24f), new Vector2(280f, 26f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(28f, -84f), new Vector2(640f, 26f),
                 theme,
                 FontStyles.Normal,
-                TextWrappingModes.NoWrap);
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            // Resumen textual oculto: conserva el contrato de datos con los tests.
+            TextMeshProUGUI statsSummaryText = CreateText(
+                statsPanel.transform,
+                "Text_StatsSummary",
+                string.Empty,
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.TopLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -124f), new Vector2(-48f, 360f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.Normal,
+                TextOverflowModes.Overflow);
+            statsSummaryText.gameObject.SetActive(false);
 
             var statsKpiValues = new TextMeshProUGUI[8];
 
-            // KPI 0: Progreso de Temporada (con barra progressSkin)
-            GameObject kpi1 = CreateKpiCard(statsPanel.transform, "KPI_SeasonProgress", 0, 0,
-                "PROGRESO TEMPORADA", iconCalendar, theme.CalendarCurrentAccent,
-                cardSkin, theme, out TextMeshProUGUI statProgressValueText, out _);
+            // KPI 0: Progreso de temporada (barra verde).
+            GameObject kpiSeason = CreateStatsKpiTile(
+                statsPanel.transform,
+                "KPI_SeasonProgress",
+                StatsKpiPosition(0, 0),
+                "PROGRESO DE TEMPORADA",
+                theme,
+                out TextMeshProUGUI statProgressValueText);
             statsKpiValues[0] = statProgressValueText;
+            RaiseStatsKpiValue(statProgressValueText, theme);
 
             GameObject progTrack = CreateSkinnedPanel(
-                kpi1.transform,
+                kpiSeason.transform,
                 "ProgressBar_Track",
                 progressSkin,
                 theme.ProgressTrackBackground,
                 new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 20f), new Vector2(-36f, 16f));
+                new Vector2(0f, 42f), new Vector2(-48f, 14f));
             progTrack.GetComponent<Image>().raycastTarget = false;
-            CampusUiTheme.ApplyBorder(progTrack, theme.BorderGranite, 1f);
+            CampusUiTheme.ApplyBorder(progTrack, theme.PaperBorder, 1f);
 
             GameObject progFillGo = new GameObject("ProgressBar_Fill", typeof(RectTransform), typeof(Image));
             progFillGo.transform.SetParent(progTrack.transform, false);
@@ -2737,56 +3166,89 @@ namespace CampusBusDriver.Editor.Scaffolding
             progFillRt.offsetMax = Vector2.zero;
             Image statProgressBarFill = progFillGo.GetComponent<Image>();
             statProgressBarFill.sprite = progressSkin;
-            statProgressBarFill.color = theme.BusGreenSoft;
+            statProgressBarFill.color = theme.BusGreen;
             statProgressBarFill.type = Image.Type.Filled;
             statProgressBarFill.fillMethod = Image.FillMethod.Horizontal;
             statProgressBarFill.fillOrigin = (int)Image.OriginHorizontal.Left;
             statProgressBarFill.fillAmount = 0f;
             statProgressBarFill.raycastTarget = false;
 
-            // KPI 1: Jornadas Completadas
-            CreateKpiCard(statsPanel.transform, "KPI_ShiftsCompleted", 1, 0,
-                "JORNADAS COMPLETADAS", iconCheck, theme.BusGreenSoft,
-                cardSkin, theme, out TextMeshProUGUI statCompletedValueText, out _);
+            // KPI 1: Jornadas completadas.
+            CreateStatsKpiTile(
+                statsPanel.transform,
+                "KPI_ShiftsCompleted",
+                StatsKpiPosition(1, 0),
+                "JORNADAS COMPLETADAS",
+                theme,
+                out TextMeshProUGUI statCompletedValueText);
             statsKpiValues[1] = statCompletedValueText;
 
-            // KPI 2: Objetivos Cumplidos
-            CreateKpiCard(statsPanel.transform, "KPI_ObjectivesMet", 0, 1,
-                "OBJETIVOS CUMPLIDOS", iconStar, theme.SignalAmber,
-                cardSkin, theme, out TextMeshProUGUI statObjectivesValueText, out _);
+            // KPI 2: Objetivos cumplidos.
+            CreateStatsKpiTile(
+                statsPanel.transform,
+                "KPI_ObjectivesMet",
+                StatsKpiPosition(0, 1),
+                "OBJETIVOS CUMPLIDOS",
+                theme,
+                out TextMeshProUGUI statObjectivesValueText);
             statsKpiValues[2] = statObjectivesValueText;
 
-            // KPI 3: Pasajeros Transportados
-            CreateKpiCard(statsPanel.transform, "KPI_Passengers", 1, 1,
-                "PASAJEROS TRANSPORTADOS", iconUser, theme.OchreAccent,
-                cardSkin, theme, out TextMeshProUGUI statPassengersValueText, out _);
+            // KPI 3: Pasajeros transportados.
+            CreateStatsKpiTile(
+                statsPanel.transform,
+                "KPI_Passengers",
+                StatsKpiPosition(1, 1),
+                "PASAJEROS TRANSPORTADOS",
+                theme,
+                out TextMeshProUGUI statPassengersValueText);
             statsKpiValues[3] = statPassengersValueText;
 
-            // KPI 4: Ingresos Acumulados
-            CreateKpiCard(statsPanel.transform, "KPI_Earnings", 0, 2,
-                "INGRESOS ACUMULADOS", iconCoin, theme.BusGreenSoft,
-                cardSkin, theme, out TextMeshProUGUI statEarningsValueText, out _);
+            // KPI 4: Ingresos totales.
+            CreateStatsKpiTile(
+                statsPanel.transform,
+                "KPI_Earnings",
+                StatsKpiPosition(0, 2),
+                "INGRESOS TOTALES",
+                theme,
+                out TextMeshProUGUI statEarningsValueText);
             statsKpiValues[4] = statEarningsValueText;
 
-            // KPI 5: Reputación (Actual + Barra de Rango Min/Current/Max)
-            GameObject kpiRep = CreateKpiCard(statsPanel.transform, "KPI_Reputation", 1, 2,
-                "REPUTACIÓN ACTUAL", iconStar, theme.SignalAmber,
-                cardSkin, theme, out TextMeshProUGUI statReputationValueText, out TextMeshProUGUI statReputationRangeText, includeSubtext: true);
+            // KPI 5: Reputación con barra mín / actual / máx.
+            GameObject kpiReputation = CreateStatsKpiTile(
+                statsPanel.transform,
+                "KPI_Reputation",
+                StatsKpiPosition(1, 2),
+                "REPUTACIÓN",
+                theme,
+                out TextMeshProUGUI statReputationValueText);
             statsKpiValues[5] = statReputationValueText;
+            RaiseStatsKpiValue(statReputationValueText, theme);
 
-            // Reacomoda subtexto ligeramente arriba de la barra de rango
-            RectTransform repSubRt = statReputationRangeText.GetComponent<RectTransform>();
-            repSubRt.anchoredPosition = new Vector2(20f, 36f);
+            TextMeshProUGUI statReputationRangeText = CreateText(
+                kpiReputation.transform,
+                "Text_KPIRangeSummary",
+                string.Empty,
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkMuted,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f),
+                Vector2.zero, Vector2.zero,
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+            statReputationRangeText.gameObject.SetActive(false);
 
             GameObject repTrack = CreateSkinnedPanel(
-                kpiRep.transform,
+                kpiReputation.transform,
                 "RepRangeBar_Track",
                 progressSkin,
                 theme.ProgressTrackBackground,
                 new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 14f), new Vector2(-36f, 14f));
+                new Vector2(0f, 52f), new Vector2(-48f, 12f));
             repTrack.GetComponent<Image>().raycastTarget = false;
-            CampusUiTheme.ApplyBorder(repTrack, theme.BorderGranite, 1f);
+            CampusUiTheme.ApplyBorder(repTrack, theme.PaperBorder, 1f);
 
             GameObject repCurrentGo = new GameObject("RepRangeBar_Current", typeof(RectTransform), typeof(Image));
             repCurrentGo.transform.SetParent(repTrack.transform, false);
@@ -2797,7 +3259,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             repCurrentRt.offsetMax = Vector2.zero;
             Image statsRepCurrentBar = repCurrentGo.GetComponent<Image>();
             statsRepCurrentBar.sprite = progressSkin;
-            statsRepCurrentBar.color = theme.SignalAmber;
+            statsRepCurrentBar.color = theme.BusGreenSoft;
             statsRepCurrentBar.type = Image.Type.Filled;
             statsRepCurrentBar.fillMethod = Image.FillMethod.Horizontal;
             statsRepCurrentBar.fillOrigin = (int)Image.OriginHorizontal.Left;
@@ -2805,18 +3267,56 @@ namespace CampusBusDriver.Editor.Scaffolding
             statsRepCurrentBar.raycastTarget = false;
 
             RectTransform statsRepMinMarker = CreateRangeMarker(repTrack.transform, "Marker_RepMin", theme.AlertRed, 0.5f);
-            RectTransform statsRepMaxMarker = CreateRangeMarker(repTrack.transform, "Marker_RepMax", theme.BusGreenSoft, 0.5f);
+            RectTransform statsRepMaxMarker = CreateRangeMarker(repTrack.transform, "Marker_RepMax", theme.BusGreen, 0.5f);
 
-            // KPI 6: Incidentes Totales
-            CreateKpiCard(statsPanel.transform, "KPI_Incidents", 0, 3,
-                "INCIDENTES TOTALES", iconWarning, theme.AlertRed,
-                cardSkin, theme, out TextMeshProUGUI statIncidentsValueText, out _);
+            TextMeshProUGUI statReputationMinText = CreateText(
+                kpiReputation.transform,
+                "Text_ReputationMin",
+                "mín 0",
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkMuted,
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f),
+                new Vector2(24f, 20f), new Vector2(140f, 24f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            TextMeshProUGUI statReputationMaxText = CreateText(
+                kpiReputation.transform,
+                "Text_ReputationMax",
+                "máx 0",
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.MidlineRight,
+                theme.InkMuted,
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(-24f, 20f), new Vector2(140f, 24f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            // KPI 6: Incidentes.
+            CreateStatsKpiTile(
+                statsPanel.transform,
+                "KPI_Incidents",
+                StatsKpiPosition(0, 3),
+                "INCIDENTES",
+                theme,
+                out TextMeshProUGUI statIncidentsValueText);
             statsKpiValues[6] = statIncidentsValueText;
 
-            // KPI 7: Abandonos
-            CreateKpiCard(statsPanel.transform, "KPI_Abandoned", 1, 3,
-                "JORNADAS ABANDONADAS", iconExit, theme.AlertRed,
-                cardSkin, theme, out TextMeshProUGUI statAbandonedValueText, out _);
+            // KPI 7: Jornadas abandonadas.
+            CreateStatsKpiTile(
+                statsPanel.transform,
+                "KPI_Abandoned",
+                StatsKpiPosition(1, 3),
+                "JORNADAS ABANDONADAS",
+                theme,
+                out TextMeshProUGUI statAbandonedValueText);
             statsKpiValues[7] = statAbandonedValueText;
 
             // =========================================================
@@ -3286,34 +3786,177 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextWrappingModes.Normal);
             // =========================================================
             // SUBVENTANA 5: CONFIGURACIÓN (Panel_SettingsModal)
+            // Panel de granito a la derecha sobre el garaje 3D: dos bloques
+            // de papel con acento verde (SONIDO y JUEGO) y botón de guardado.
+            // La calidad gráfica queda como WIP: el slider y su valor siguen
+            // existiendo pero ocultos para conservar el resumen y los tests.
             // =========================================================
-            GameObject settingsPanel = CreateLeftModalPanel(canvasGo.transform, "Panel_SettingsModal", panelSkin, theme);
-            Button settingsBackBtn = CreateModalHeader(
+            GameObject settingsPanel = CampusUiScaffoldKit.CreateRightGaragePanel(
+                canvasGo.transform,
+                "Panel_SettingsModal",
+                panelSkin,
+                theme);
+
+            Button settingsBackBtn = CampusUiScaffoldKit.CreatePanelHeader(
                 settingsPanel.transform,
                 "CONFIGURACIÓN",
                 iconGear,
-                theme.TextMutedOnDark,
+                theme.OchreAccent,
                 iconBack,
                 null,
                 theme,
                 out _);
 
-            Slider masterSlider = CreateLabeledSlider(settingsPanel.transform, "Slider_MasterVolume", "Volumen Maestro",
-                0f, 1f, false, -110f, cardSkin, progressSkin, swatchSkin, theme, out TextMeshProUGUI masterValText);
-            Slider musicSlider = CreateLabeledSlider(settingsPanel.transform, "Slider_MusicVolume", "Volumen Música",
-                0f, 1f, false, -196f, cardSkin, progressSkin, swatchSkin, theme, out TextMeshProUGUI musicValText);
-            Slider sfxSlider = CreateLabeledSlider(settingsPanel.transform, "Slider_SfxVolume", "Volumen Efectos",
-                0f, 1f, false, -282f, cardSkin, progressSkin, swatchSkin, theme, out TextMeshProUGUI sfxValText);
-            Slider sensSlider = CreateLabeledSlider(settingsPanel.transform, "Slider_CameraSensitivity", "Sensibilidad Cámara",
-                0.25f, 3.0f, false, -368f, cardSkin, progressSkin, swatchSkin, theme, out TextMeshProUGUI sensValText);
-            int maxQuality = QualitySettings.names != null ? Mathf.Max(0, QualitySettings.names.Length - 1) : 5;
-            Slider qualitySlider = CreateLabeledSlider(settingsPanel.transform, "Slider_QualityLevel", "Calidad Gráfica",
-                0f, maxQuality, true, -454f, cardSkin, progressSkin, swatchSkin, theme, out TextMeshProUGUI qualityValText);
+            GameObject soundCard = CampusUiScaffoldKit.CreatePaperAccentCard(
+                settingsPanel.transform,
+                "Card_SettingsSound",
+                new Vector2(28f, -88f),
+                new Vector2(984f, 300f),
+                theme,
+                out _);
 
-            Toggle invertToggle = CreateToggleCard(settingsPanel.transform, "Toggle_InvertSteering", "Invertir Dirección",
-                new Vector2(22f, -552f), new Vector2(391f, 64f), cardSkin, iconCheck, theme);
-            Toggle fullScreenToggle = CreateToggleCard(settingsPanel.transform, "Toggle_FullScreen", "Pantalla Completa",
-                new Vector2(427f, -552f), new Vector2(391f, 64f), cardSkin, iconCheck, theme);
+            CreateText(
+                soundCard.transform,
+                "Text_SoundSection",
+                "SONIDO",
+                theme.SectionHeaderSize,
+                TextRole.SectionHeader,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkMuted,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(24f, -18f), new Vector2(440f, 30f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            Slider masterSlider = CampusUiScaffoldKit.CreateSettingSliderRow(
+                soundCard.transform,
+                "Slider_MasterVolume",
+                "Volumen Maestro",
+                0f, 1f, false,
+                new Vector2(20f, -58f),
+                new Vector2(944f, 64f),
+                theme,
+                out _,
+                out TMP_Text masterValText);
+
+            Slider musicSlider = CampusUiScaffoldKit.CreateSettingSliderRow(
+                soundCard.transform,
+                "Slider_MusicVolume",
+                "Volumen Música",
+                0f, 1f, false,
+                new Vector2(20f, -126f),
+                new Vector2(944f, 64f),
+                theme,
+                out _,
+                out TMP_Text musicValText);
+
+            Slider sfxSlider = CampusUiScaffoldKit.CreateSettingSliderRow(
+                soundCard.transform,
+                "Slider_SfxVolume",
+                "Volumen Efectos",
+                0f, 1f, false,
+                new Vector2(20f, -194f),
+                new Vector2(944f, 64f),
+                theme,
+                out _,
+                out TMP_Text sfxValText);
+
+            GameObject gameCard = CampusUiScaffoldKit.CreatePaperAccentCard(
+                settingsPanel.transform,
+                "Card_SettingsGame",
+                new Vector2(28f, -402f),
+                new Vector2(984f, 360f),
+                theme,
+                out _);
+
+            CreateText(
+                gameCard.transform,
+                "Text_GameSection",
+                "JUEGO",
+                theme.SectionHeaderSize,
+                TextRole.SectionHeader,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkMuted,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(24f, -18f), new Vector2(440f, 30f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            Slider sensSlider = CampusUiScaffoldKit.CreateSettingSliderRow(
+                gameCard.transform,
+                "Slider_CameraSensitivity",
+                "Sensibilidad Cámara",
+                0.25f, 3.0f, false,
+                new Vector2(20f, -58f),
+                new Vector2(944f, 64f),
+                theme,
+                out _,
+                out TMP_Text sensValText);
+
+            int maxQuality = QualitySettings.names != null ? Mathf.Max(0, QualitySettings.names.Length - 1) : 5;
+            Slider qualitySlider = CampusUiScaffoldKit.CreateSettingSliderRow(
+                gameCard.transform,
+                "Slider_QualityLevel",
+                "Calidad Gráfica",
+                0f, maxQuality, true,
+                new Vector2(20f, -126f),
+                new Vector2(944f, 64f),
+                theme,
+                out _,
+                out TMP_Text qualityValText);
+
+            // Calidad gráfica WIP: sin funcionalidad real todavía. Se ocultan el
+            // slider y su valor, pero se conserva el control interno y su campo.
+            qualitySlider.gameObject.SetActive(false);
+            qualityValText.gameObject.SetActive(false);
+            GameObject qualityRow = qualitySlider.transform.parent.gameObject;
+            CampusUiScaffoldKit.CreateStateTag(
+                qualityRow.transform,
+                "Tag_QualityWip",
+                "WIP",
+                StateTagStyle.Wip,
+                new Vector2(824f, -12f),
+                new Vector2(96f, 40f),
+                theme);
+
+            Toggle invertToggle = CampusUiScaffoldKit.CreateSettingToggleRow(
+                gameCard.transform,
+                "Toggle_InvertSteering",
+                "Invertir Dirección",
+                new Vector2(20f, -194f),
+                new Vector2(944f, 64f),
+                theme,
+                out _);
+
+            Toggle fullScreenToggle = CampusUiScaffoldKit.CreateSettingToggleRow(
+                gameCard.transform,
+                "Toggle_FullScreen",
+                "Pantalla Completa",
+                new Vector2(20f, -262f),
+                new Vector2(944f, 64f),
+                theme,
+                out _);
+
+            // Resumen textual oculto: conserva el contrato de datos con el controller.
+            TextMeshProUGUI settingsSummaryText = CreateText(
+                settingsPanel.transform,
+                "Text_SettingsSummary",
+                string.Empty,
+                theme.MinTextSize,
+                TextRole.Body,
+                TextAlignmentOptions.TopLeft,
+                theme.TextMutedOnDark,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -92f), new Vector2(-48f, 320f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.Normal,
+                TextOverflowModes.Overflow);
+            settingsSummaryText.gameObject.SetActive(false);
 
             TextMeshProUGUI settingsSavedFeedbackText = CreateText(
                 settingsPanel.transform,
@@ -3324,20 +3967,25 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextAlignmentOptions.Center,
                 theme.BusGreenSoft,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 118f), new Vector2(560f, 30f),
+                new Vector2(0f, 116f), new Vector2(560f, 30f),
                 theme,
                 FontStyles.Bold);
 
-            Button saveSettingsBtn = CreateIconButton(
+            Button saveSettingsBtn = CreateButton(
                 settingsPanel.transform,
                 "Btn_SaveSettings",
-                "Guardar y Aplicar",
-                iconPlay,
+                "GUARDAR AJUSTES",
                 buttonSkin, theme,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 32f), new Vector2(420f, 68f),
+                new Vector2(0f, 28f), new Vector2(984f, 72f),
                 ButtonRole.Primary,
-                20f);
+                24f);
+
+            TextMeshProUGUI saveSettingsLabel = saveSettingsBtn.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (saveSettingsLabel != null)
+            {
+                saveSettingsLabel.overflowMode = TextOverflowModes.Overflow;
+            }
 
             // =========================================================
             // MODAL DE CONFIRMACIÓN DE BORRADO (inactivo, sobre el Canvas)
@@ -3540,6 +4188,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_eventIconCloudRain").objectReferenceValue = LoadIconSprite("Events/cloud-rain.png");
 
             // Shop & Customize
+            menuSo.FindProperty("_shopText").objectReferenceValue = upgradesSummaryText;
             menuSo.FindProperty("_upgradesBalanceText").objectReferenceValue = upgradesBalanceText;
             menuSo.FindProperty("_upgradesFeedbackText").objectReferenceValue = upgradesFeedbackText;
             AssignObjectArray(menuSo.FindProperty("_upgradeButtonLabels"), upgradeButtonLabels);
@@ -3557,6 +4206,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             AssignObjectArray(menuSo.FindProperty("_paintSwatchSecondaryImages"), paintSwatchSecondary);
 
             // Stats KPI Cards & Visual Bars
+            menuSo.FindProperty("_statsText").objectReferenceValue = statsSummaryText;
             menuSo.FindProperty("_statsHeaderSubtitleText").objectReferenceValue = statsHeaderSubtitle;
             menuSo.FindProperty("_statProgressValueText").objectReferenceValue = statProgressValueText;
             menuSo.FindProperty("_statProgressBarFill").objectReferenceValue = statProgressBarFill;
@@ -3567,6 +4217,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_statEarningsValueText").objectReferenceValue = statEarningsValueText;
             menuSo.FindProperty("_statReputationValueText").objectReferenceValue = statReputationValueText;
             menuSo.FindProperty("_statReputationRangeText").objectReferenceValue = statReputationRangeText;
+            menuSo.FindProperty("_statReputationMinText").objectReferenceValue = statReputationMinText;
+            menuSo.FindProperty("_statReputationMaxText").objectReferenceValue = statReputationMaxText;
             menuSo.FindProperty("_statsRepMinMarker").objectReferenceValue = statsRepMinMarker;
             menuSo.FindProperty("_statsRepCurrentBar").objectReferenceValue = statsRepCurrentBar;
             menuSo.FindProperty("_statsRepMaxMarker").objectReferenceValue = statsRepMaxMarker;
@@ -3588,6 +4240,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_sfxVolumeValueText").objectReferenceValue = sfxValText;
             menuSo.FindProperty("_cameraSensitivityValueText").objectReferenceValue = sensValText;
             menuSo.FindProperty("_qualityLevelValueText").objectReferenceValue = qualityValText;
+            menuSo.FindProperty("_settingsSummaryText").objectReferenceValue = settingsSummaryText;
             menuSo.FindProperty("_settingsSavedFeedbackText").objectReferenceValue = settingsSavedFeedbackText;
             menuSo.ApplyModifiedPropertiesWithoutUndo();
             menuController.SetStartPanel(startPanel);
@@ -4021,87 +4674,47 @@ namespace CampusBusDriver.Editor.Scaffolding
             return backBtn;
         }
 
-        private static GameObject CreateKpiCard(
+        private static Vector2 StatsKpiPosition(int column, int row)
+        {
+            float x = StatsKpiLeftX + (column * (StatsKpiCardWidth + StatsKpiColumnGap));
+            float y = StatsKpiTopY - (row * (StatsKpiCardHeight + StatsKpiRowGap));
+            return new Vector2(x, y);
+        }
+
+        private static GameObject CreateStatsKpiTile(
             Transform parent,
             string name,
-            int col,
-            int row,
+            Vector2 anchoredPosition,
             string label,
-            Sprite icon,
-            Color accentColor,
-            Sprite cardSkin,
             CampusUiThemeAsset theme,
-            out TextMeshProUGUI valueText,
-            out TextMeshProUGUI subText,
-            bool includeSubtext = false)
+            out TextMeshProUGUI valueText)
         {
-            float x = 22f + col * 405f;
-            float y = -94f - row * 208f;
-
-            GameObject card = CreateSkinnedBorderedPanel(
+            GameObject card = CampusUiScaffoldKit.CreateKpiTile(
                 parent,
                 name,
-                cardSkin,
-                theme.SurfaceElevated,
-                theme.BorderGranite,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(x, y), new Vector2(391f, 192f), 1.3f);
-
-            CreateIconImage(
-                card.transform,
-                "Icon_KPI",
-                icon,
-                accentColor,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(20f, -18f), new Vector2(28f, 28f));
-
-            CreateText(
-                card.transform,
-                "Text_KPILabel",
+                anchoredPosition,
+                new Vector2(StatsKpiCardWidth, StatsKpiCardHeight),
                 label,
-                theme.MinTextSize,
-                TextRole.Label,
-                TextAlignmentOptions.MidlineLeft,
-                theme.TextMutedOnDark,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                new Vector2(58f, -18f), new Vector2(-74f, 28f),
                 theme,
-                FontStyles.Bold,
-                TextWrappingModes.NoWrap);
+                out TMP_Text tileValue);
+            valueText = tileValue as TextMeshProUGUI;
+            return card;
+        }
 
-            valueText = CreateText(
-                card.transform,
-                "Text_KPIValue",
-                "0",
-                36f,
-                TextRole.Title,
-                TextAlignmentOptions.MidlineLeft,
-                theme.TextOnDark,
-                new Vector2(0f, 0.5f), new Vector2(1f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(20f, 4f), new Vector2(-40f, 52f),
-                theme,
-                FontStyles.Bold,
-                TextWrappingModes.NoWrap);
-
-            subText = null;
-            if (includeSubtext)
+        private static void RaiseStatsKpiValue(TextMeshProUGUI valueText, CampusUiThemeAsset theme)
+        {
+            if (valueText == null)
             {
-                subText = CreateText(
-                    card.transform,
-                    "Text_KPISubtext",
-                    string.Empty,
-                    theme.MinTextSize,
-                    TextRole.Body,
-                    TextAlignmentOptions.MidlineLeft,
-                    accentColor,
-                    new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f),
-                    new Vector2(20f, 16f), new Vector2(-40f, 24f),
-                    theme,
-                    FontStyles.Normal,
-                    TextWrappingModes.NoWrap);
+                return;
             }
 
-            return card;
+            float padding = theme.CardPadding;
+            RectTransform rt = valueText.rectTransform;
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(padding + 8f, -54f);
+            rt.sizeDelta = new Vector2(-(padding * 2f + 8f), 58f);
         }
 
         private static RectTransform CreateRangeMarker(Transform parent, string name, Color color, float initialNormalized)
