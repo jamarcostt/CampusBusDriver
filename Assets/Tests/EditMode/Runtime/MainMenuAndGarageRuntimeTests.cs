@@ -34,7 +34,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
     public sealed class MainMenuAndGarageRuntimeTests
     {
         private const string MainMenuScenePath = "Assets/Scenes/MainMenuScene.unity";
-        private const string CaceresScenePath = "Assets/Scenes/CaceresCampusScene.unity";
+        private const string CaceresScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
         private const string ThemeAssetPath = "Assets/UI/Theme/CampusUiTheme.asset";
         private const string BusIconPath = "Assets/UI/Icons/bus.png";
         private const string CardRoundedSkinPath = "Assets/UI/Textures/Tex_Card_9Slice.png";
@@ -952,11 +952,11 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
             Scene caceresScene = OpenSceneAdditiveForInspection(CaceresScenePath);
             GameObject campusBus = FindGameObjectInScene(caceresScene, "CampusBus");
-            Assert.That(campusBus, Is.Not.Null, "La escena CaceresCampusScene debe contener 'CampusBus'.");
+            Assert.That(campusBus, Is.Not.Null, "La escena CaceresCampusIntegrated debe contener 'CampusBus'.");
             Assert.That(
                 campusBus.GetComponent<BusCosmeticsVisualizer>(),
                 Is.Not.Null,
-                "'CampusBus' en CaceresCampusScene debe disponer de BusCosmeticsVisualizer.");
+                "'CampusBus' en CaceresCampusIntegrated debe disponer de BusCosmeticsVisualizer.");
         }
 
         [Test]
