@@ -1559,11 +1559,11 @@ namespace CampusBusDriver.Editor.Scaffolding
         }
 
         /// <summary>
-        /// Abre CaceresCampusScene y captura el HUD en 1920x1080 y 1280x720 en _Capturas/.
+        /// Abre CaceresCampusIntegrated y captura el HUD en 1920x1080 y 1280x720 en _Capturas/.
         /// </summary>
         public static string CaptureCaceresHudScreenshots()
         {
-            EditorSceneManager.OpenScene("Assets/Scenes/CaceresCampusScene.unity", OpenSceneMode.Single);
+            EditorSceneManager.OpenScene("Assets/Scenes/CaceresCampusIntegrated.unity", OpenSceneMode.Single);
             Canvas.ForceUpdateCanvases();
             EditorCaptureUtility.CaptureGameView("_Capturas/Fase3_HUD_Caceres_1080.png", 1920, 1080);
             EditorCaptureUtility.CaptureGameView("_Capturas/Fase3_HUD_Caceres_720.png", 1280, 720);
@@ -1571,7 +1571,7 @@ namespace CampusBusDriver.Editor.Scaffolding
         }
 
         /// <summary>
-        /// Captura el menu de pausa de la Fase 4b en 1080p y 720p sobre CaceresCampusScene.
+        /// Captura el menu de pausa de la Fase 4b en 1080p y 720p sobre CaceresCampusIntegrated.
         /// Abre el panel con <see cref="PauseMenuController.Pause"/> y lo cierra siempre en <c>finally</c>.
         /// </summary>
         [MenuItem("CampusBusDriver/Capture Phase 4b Pausa Screenshots")]
@@ -1579,7 +1579,7 @@ namespace CampusBusDriver.Editor.Scaffolding
         {
             try
             {
-                EditorSceneManager.OpenScene("Assets/Scenes/CaceresCampusScene.unity", OpenSceneMode.Single);
+                EditorSceneManager.OpenScene("Assets/Scenes/CaceresCampusIntegrated.unity", OpenSceneMode.Single);
             }
             catch (Exception exception)
             {
@@ -1632,7 +1632,7 @@ namespace CampusBusDriver.Editor.Scaffolding
         }
 
         /// <summary>
-        /// Captura el resumen de jornada de la Fase 4b en 1080p y 720p sobre CaceresCampusScene.
+        /// Captura el resumen de jornada de la Fase 4b en 1080p y 720p sobre CaceresCampusIntegrated.
         /// Muestra un resumen completado de ejemplo y oculta el panel siempre en <c>finally</c>.
         /// </summary>
         [MenuItem("CampusBusDriver/Capture Phase 4b Resumen Screenshots")]
@@ -1640,7 +1640,7 @@ namespace CampusBusDriver.Editor.Scaffolding
         {
             try
             {
-                EditorSceneManager.OpenScene("Assets/Scenes/CaceresCampusScene.unity", OpenSceneMode.Single);
+                EditorSceneManager.OpenScene("Assets/Scenes/CaceresCampusIntegrated.unity", OpenSceneMode.Single);
             }
             catch (Exception exception)
             {

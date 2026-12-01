@@ -167,6 +167,37 @@ namespace CampusBusDriver.Runtime.Progression
         }
 
         /// <summary>
+        /// Carga el perfil guardado más reciente cuando no hay una carrera activa.
+        /// Permite arrancar directamente en una escena de conducción sin pasar por el menú.
+        /// </summary>
+        public bool LoadMostRecentProfile()
+        {
+            EnsureInitialized();
+
+            if (_activeCareer != null)
+            {
+                return true;
+            }
+
+            IReadOnlyList<ProfileSlotSummary> profiles = _repository.ListProfiles();
+            if (profiles == null || profiles.Count == 0)
+            {
+                return false;
+            }
+
+            ProfileSlotSummary mostRecent = profiles[0];
+            for (int i = 1; i < profiles.Count; i++)
+            {
+                if (string.CompareOrdinal(profiles[i].LastSavedUtcIso, mostRecent.LastSavedUtcIso) > 0)
+                {
+                    mostRecent = profiles[i];
+                }
+            }
+
+            return LoadProfile(mostRecent.ProfileId);
+        }
+
+        /// <summary>
         /// Elimina un perfil del repositorio y limpia la carrera activa si coincide con el eliminado.
         /// </summary>
         public bool DeleteProfile(string profileId)

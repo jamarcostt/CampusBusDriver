@@ -4075,7 +4075,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_careerManager").objectReferenceValue = careerManager;
             menuSo.FindProperty("_garageShopUI").objectReferenceValue = garageShopUI;
             menuSo.FindProperty("_showcaseController").objectReferenceValue = showcaseController;
-            menuSo.FindProperty("_gameplaySceneName").stringValue = "CaceresCampusScene";
+            menuSo.FindProperty("_gameplaySceneName").stringValue = "CaceresCampusIntegrated";
 
             menuSo.FindProperty("_headerPanel").objectReferenceValue = headerPanel;
             menuSo.FindProperty("_headerCanvasGroup").objectReferenceValue = headerCanvasGroup;

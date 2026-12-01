@@ -415,6 +415,22 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test]
+        public void CareerManager_LoadMostRecentProfile_LoadsLatestSavedWhenNoActiveCareer()
+        {
+            CareerManager careerManager = CreateCareerManager();
+            careerManager.CreateProfile("driver_old", "Conductor antiguo", baseSeed: 11);
+            System.Threading.Thread.Sleep(10);
+            careerManager.CreateProfile("driver_new", "Conductor reciente", baseSeed: 22);
+
+            careerManager.SetActiveCareer(null, saveImmediately: false);
+            Assert.That(careerManager.HasActiveCareer, Is.False);
+
+            Assert.That(careerManager.LoadMostRecentProfile(), Is.True);
+            Assert.That(careerManager.HasActiveCareer, Is.True);
+            Assert.That(careerManager.ActiveCareer.ProfileId, Is.EqualTo("driver_new"));
+        }
+
+        [Test]
         public void ShiftSessionController_WithCareerManager_AutoSavesAndAdvancesCalendarWithoutDoubleCredit()
         {
             CareerManager careerManager = CreateCareerManager();
