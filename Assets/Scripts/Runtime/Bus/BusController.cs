@@ -33,8 +33,11 @@ namespace CampusBusDriver.Runtime.Bus
         [Tooltip("Torque máximo del motor en Nm aplicado a las ruedas motrices.")]
         [SerializeField] private float _motorTorque = 8500f;
 
-        [Tooltip("Torque máximo aplicado en reversa en Nm.")]
-        [SerializeField] private float _reverseTorque = 2500f;
+        [Tooltip("Torque máximo aplicado en reversa en Nm por rueda motriz.")]
+        [SerializeField] private float _reverseTorque = ReverseDriveConstants.DefaultReverseWheelTorqueNm;
+
+        [Tooltip("Velocidad máxima permitida en marcha atrás en km/h.")]
+        [SerializeField] private float _maxReverseSpeedKmh = ReverseDriveConstants.DefaultMaxReverseSpeedKmh;
 
         [Tooltip("Torque máximo de frenado de servicio en Nm por rueda (tecla S / pedal de freno).")]
         [SerializeField] private float _brakeTorque = 20000f;
@@ -113,6 +116,7 @@ namespace CampusBusDriver.Runtime.Bus
         public float HandbrakeTorque => _handbrakeTorque;
         public float MaxSteerAngle => _maxSteerAngle;
         public float MaxSpeedKmh => _maxSpeedKmh;
+        public float MaxReverseSpeedKmh => _maxReverseSpeedKmh;
 
         /// <summary>Multiplicador efectivo aplicado al ángulo máximo de dirección (ECO-05).</summary>
         public float SteeringMultiplier => _steeringMultiplier;
@@ -137,8 +141,14 @@ namespace CampusBusDriver.Runtime.Bus
             EnsureInitialized();
         }
 
+        private void OnValidate()
+        {
+            SanitizeReverseSettings();
+        }
+
         private void EnsureInitialized()
         {
+            SanitizeReverseSettings();
             if (_rigidbody == null)
             {
                 _rigidbody = GetComponent<Rigidbody>();
@@ -168,6 +178,15 @@ namespace CampusBusDriver.Runtime.Bus
             if (_transmission == null)
             {
                 _transmission = new AutomaticTransmission(TransmissionTuning.Default);
+            }
+        }
+
+        private void SanitizeReverseSettings()
+        {
+            _reverseTorque = ReverseDriveControl.SanitizeReverseWheelTorqueNm(_reverseTorque);
+            if (float.IsNaN(_maxReverseSpeedKmh) || float.IsInfinity(_maxReverseSpeedKmh) || _maxReverseSpeedKmh <= 0.1f)
+            {
+                _maxReverseSpeedKmh = ReverseDriveConstants.DefaultMaxReverseSpeedKmh;
             }
         }
 
@@ -219,16 +238,19 @@ namespace CampusBusDriver.Runtime.Bus
                 throttle = 0f;
             }
 
-            // Determinar velocidad en el eje hacia adelante (positivo = avance, negativo = retroceso)
-            float forwardSpeed = GetRigidbody() != null ? Vector3.Dot(_rigidbody.linearVelocity, transform.forward) : 0f;
+            // Determinar velocidad longitudinal en el eje hacia adelante (positivo = avance, negativo = retroceso)
+            float forwardSpeedMs = GetRigidbody() != null ? Vector3.Dot(_rigidbody.linearVelocity, transform.forward) : 0f;
+            float forwardSpeedKmh = forwardSpeedMs * 3.6f;
+            float reverseSpeedKmh = -forwardSpeedKmh;
 
             // Desacoplamiento de RPM del patinaje de ruedas: velocidad sobre el suelo
-            float groundWheelRpm = (Mathf.Abs(forwardSpeed) / (Mathf.PI * 1.0f)) * 60f;
+            float groundWheelRpm = (Mathf.Abs(forwardSpeedMs) / (Mathf.PI * 1.0f)) * 60f;
             float simulationWheelRpm = groundWheelRpm;
 
             // Simulación de convertidor de par a baja velocidad (< 15 km/h):
             // con acelerador o pedal de reversa, el motor sube de vueltas elásticamente hasta ~1400 RPM
-            bool isLaunching = CurrentSpeedKmh < 15f && (throttle > 0.05f || (brake > 0.05f && forwardSpeed <= 0.3f));
+            bool isLaunching = CurrentSpeedKmh < 15f &&
+                               (throttle > 0.05f || (brake > 0.05f && forwardSpeedMs <= ReverseDriveConstants.DirectionSwitchHysteresisSpeedMs));
             if (isLaunching)
             {
                 float launchPedal = throttle > 0.05f ? throttle : brake;
@@ -245,90 +267,102 @@ namespace CampusBusDriver.Runtime.Bus
             float rearBrakeTorque = 0f;
             float frontBrakeTorque = 0f;
 
-            if (handbrake)
-            {
-                // Freno de mano: bloqueo potente en ruedas traseras con asistencia delantera para parada segura y retención en pendientes
-                _transmission.SetMode(IsStopped ? TransmissionMode.Neutral : _transmission.CurrentMode);
-                _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
+            ContextualPedalAction pedalAction = ReverseDriveControl.ResolveContextualPedalAction(
+                throttle,
+                brake,
+                handbrake,
+                forwardSpeedMs);
 
-                rearBrakeTorque = _handbrakeTorque;
-                frontBrakeTorque = _brakeTorque;
-                motorTorque = 0f;
-
-                // Asistencia moderada de retención de emergencia a velocidades medias/altas (> 20 km/h)
-                if (forwardSpeed > 3f && GetRigidbody() != null)
-                {
-                    float speedFactor = Mathf.Clamp01((forwardSpeed - 3f) / 20f);
-                    float emergencyForce = speedFactor * 16000f;
-                    _rigidbody.AddForce(-transform.forward * emergencyForce, ForceMode.Force);
-                }
-            }
-            else if (brake > 0.05f)
+            switch (pedalAction)
             {
-                if (forwardSpeed > 0.3f)
+                case ContextualPedalAction.Handbrake:
                 {
-                    // Si el autobús va hacia adelante a más de ~1 km/h: aplicar frenado normal en 4 ruedas
-                    _transmission.SetMode(TransmissionMode.Drive);
+                    // Freno de mano: precedencia absoluta sobre el par motor y retención en pendientes
+                    _transmission.SetMode(IsStopped ? TransmissionMode.Neutral : _transmission.CurrentMode);
                     _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
 
-                    float appliedBrake = brake * _brakeTorque;
-                    rearBrakeTorque = appliedBrake;
-                    frontBrakeTorque = appliedBrake;
+                    rearBrakeTorque = _handbrakeTorque;
+                    frontBrakeTorque = _brakeTorque;
                     motorTorque = 0f;
 
-                    // Asistencia moderada y progresiva de retardador a velocidades medias/altas (> 25 km/h)
-                    if (forwardSpeed > 3f && GetRigidbody() != null)
+                    // Asistencia moderada de retención de emergencia a velocidades medias/altas (> 20 km/h)
+                    if (forwardSpeedMs > 3f && GetRigidbody() != null)
                     {
-                        float speedFactor = Mathf.Clamp01((forwardSpeed - 3f) / 22f);
-                        float retarderForce = brake * (speedFactor * 12000f);
-                        _rigidbody.AddForce(-transform.forward * retarderForce, ForceMode.Force);
+                        float speedFactor = Mathf.Clamp01((forwardSpeedMs - 3f) / 20f);
+                        float emergencyForce = speedFactor * 16000f;
+                        _rigidbody.AddForce(-transform.forward * emergencyForce, ForceMode.Force);
                     }
+                    break;
                 }
-                else
+
+                case ContextualPedalAction.ReverseDrive:
                 {
-                    // Si está detenido o ya yendo marcha atrás: aplicar torque de marcha atrás
-                    _transmission.SetMode(TransmissionMode.Reverse);
+                    // Marcha atrás contextual con limitador progresivo de velocidad
+                    _transmission.SetReverse();
                     _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
 
                     rearBrakeTorque = 0f;
                     frontBrakeTorque = 0f;
 
                     float powerRetention = _transmission.IsShifting ? _transmission.Tuning.ShiftPowerRetention : 1.0f;
-                    motorTorque = -(brake * _reverseTorque * powerRetention) * 0.5f;
+                    motorTorque = ReverseDriveControl.ComputeReverseMotorTorque(
+                        brake,
+                        _reverseTorque * _accelerationMultiplier,
+                        reverseSpeedKmh,
+                        _maxReverseSpeedKmh,
+                        ReverseDriveConstants.ReverseSpeedTaperWindowKmh,
+                        powerRetention);
+                    break;
                 }
-            }
-            else if (throttle > 0.05f)
-            {
-                _transmission.SetMode(TransmissionMode.Drive);
-                _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
 
-                if (forwardSpeed < -0.3f)
+                case ContextualPedalAction.ServiceBrake:
                 {
-                    // Si retrocede y pisamos acelerador: frenar primero antes de avanzar
-                    float appliedBrake = throttle * _brakeTorque;
+                    _transmission.SetMode(TransmissionMode.Drive);
+                    _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
+
+                    bool brakingFromReverse = forwardSpeedMs < -ReverseDriveConstants.DirectionSwitchHysteresisSpeedMs && throttle > 0.05f;
+                    float brakePedal = brakingFromReverse ? throttle : brake;
+                    float appliedBrake = brakePedal * _brakeTorque;
                     rearBrakeTorque = appliedBrake;
                     frontBrakeTorque = appliedBrake;
                     motorTorque = 0f;
+
+                    // Asistencia moderada y progresiva de retardador a velocidades medias/altas (> 25 km/h)
+                    if (!brakingFromReverse && forwardSpeedMs > 3f && GetRigidbody() != null)
+                    {
+                        float speedFactor = Mathf.Clamp01((forwardSpeedMs - 3f) / 22f);
+                        float retarderForce = brake * (speedFactor * 12000f);
+                        _rigidbody.AddForce(-transform.forward * retarderForce, ForceMode.Force);
+                    }
+                    break;
                 }
-                else
+
+                case ContextualPedalAction.ForwardDrive:
                 {
                     // Tracción trasera hacia adelante con escalado equilibrado de par por marcha
+                    _transmission.SetMode(TransmissionMode.Drive);
+                    _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
+
                     rearBrakeTorque = 0f;
                     frontBrakeTorque = 0f;
 
                     float gearScale = GetGearTorqueScale(_transmission.CurrentGearIndex);
                     float powerRetention = _transmission.IsShifting ? _transmission.Tuning.ShiftPowerRetention : 1.0f;
                     motorTorque = throttle * EffectiveMotorTorque * gearScale * powerRetention;
+                    break;
                 }
-            }
-            else
-            {
-                // Sin entradas: rodar libre sin torque de freno ni motor
-                _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
 
-                motorTorque = 0f;
-                rearBrakeTorque = 0f;
-                frontBrakeTorque = 0f;
+                case ContextualPedalAction.Coast:
+                default:
+                {
+                    // Sin entradas: rodar libre sin torque de freno ni motor
+                    _transmission.Update(Time.fixedDeltaTime, simulationWheelRpm);
+
+                    motorTorque = 0f;
+                    rearBrakeTorque = 0f;
+                    frontBrakeTorque = 0f;
+                    break;
+                }
             }
 
             // Aplicación a ruedas delanteras
