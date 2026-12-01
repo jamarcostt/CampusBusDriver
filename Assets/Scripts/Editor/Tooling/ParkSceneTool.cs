@@ -13,6 +13,53 @@ namespace CampusBusDriver.Editor.Tooling
     /// </summary>
     public static class ParkSceneTool
     {
+        public static string InspectDevelopSceneRoots(string argsJson = null)
+        {
+            StringBuilder sb = new StringBuilder();
+            UnityEngine.SceneManagement.Scene prev = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(
+                "Assets/Scenes/CaceresCampusScene.unity",
+                UnityEditor.SceneManagement.OpenSceneMode.Additive);
+            try
+            {
+                sb.AppendLine($"CaceresCampusScene.unity roots ({prev.rootCount}):");
+                foreach (GameObject r in prev.GetRootGameObjects())
+                {
+                    Component[] comps = r.GetComponentsInChildren<Component>(true);
+                    List<string> types = new List<string>();
+                    foreach (Component c in comps)
+                    {
+                        if (c == null) continue;
+                        string tn = c.GetType().Name;
+                        if (tn != "Transform" && tn != "RectTransform" && tn != "MeshFilter" && tn != "MeshRenderer" && !types.Contains(tn))
+                            types.Add(tn);
+                    }
+                    sb.AppendLine($"  {r.name} (children={r.transform.childCount}) | comps=[{string.Join(", ", types)}]");
+                }
+            }
+            finally
+            {
+                UnityEditor.SceneManagement.EditorSceneManager.CloseScene(prev, true);
+            }
+
+            UnityEngine.SceneManagement.Scene def1 = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(
+                "Assets/Scenes/CaceresCampusDef1.unity",
+                UnityEditor.SceneManagement.OpenSceneMode.Additive);
+            try
+            {
+                sb.AppendLine($"CaceresCampusDef1.unity roots ({def1.rootCount}):");
+                foreach (GameObject r in def1.GetRootGameObjects())
+                {
+                    sb.AppendLine($"  {r.name} (children={r.transform.childCount})");
+                }
+            }
+            finally
+            {
+                UnityEditor.SceneManagement.EditorSceneManager.CloseScene(def1, true);
+            }
+
+            return sb.ToString();
+        }
+
         public static string InspectAdditionalFences7(string argsJson = null)
         {
             StringBuilder sb = new StringBuilder();
