@@ -1,0 +1,291 @@
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Passengers;
+using CampusBusDriver.Runtime.Pedestrians;
+using CampusBusDriver.Runtime.Session;
+
+namespace CampusBusDriver.Editor.Tooling
+{
+    /// <summary>
+    /// Crea una nueva escena integrada combinando el mapa decorado de CaceresCampusDef1
+    /// con el vehículo, lógica de sesión, peatones, iluminación y HUD temático de CaceresCampusScene.
+    /// </summary>
+    public static class SceneIntegrationTool
+    {
+        private const string DecoratedScenePath = "Assets/Scenes/CaceresCampusDef1.unity";
+        private const string DevelopScenePath = "Assets/Scenes/CaceresCampusScene.unity";
+        private const string IntegratedScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
+
+        public static string FinalizeIntegrationAndMenuFlow(string argsJson = null)
+        {
+            // 1. Mover Panel_PassengersAndDoors en CaceresCampusIntegrated.unity debajo de Panel_StressAndHorn
+            Scene integrated = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Single);
+            GameObject canvas = FindRoot(integrated, "Canvas_HUD");
+            if (canvas == null)
+            {
+                return "{\"status\":\"error\",\"message\":\"No se encontró Canvas_HUD en CaceresCampusIntegrated.unity.\"}";
+            }
+
+            Transform passTr = canvas.transform.Find("Panel_PassengersAndDoors");
+            if (passTr is RectTransform passRt)
+            {
+                passRt.anchorMin = new Vector2(0f, 1f);
+                passRt.anchorMax = new Vector2(0f, 1f);
+                passRt.pivot = new Vector2(0f, 1f);
+                passRt.anchoredPosition = new Vector2(24f, -140f);
+            }
+
+            EditorSceneManager.MarkSceneDirty(integrated);
+            EditorSceneManager.SaveScene(integrated, IntegratedScenePath);
+
+            // 2. Añadir CaceresCampusIntegrated.unity a EditorBuildSettings.scenes si no está
+            var buildScenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
+            bool foundInBuild = false;
+            for (int i = 0; i < buildScenes.Count; i++)
+            {
+                if (buildScenes[i].path == IntegratedScenePath)
+                {
+                    buildScenes[i].enabled = true;
+                    foundInBuild = true;
+                    break;
+                }
+            }
+            if (!foundInBuild)
+            {
+                buildScenes.Add(new EditorBuildSettingsScene(IntegratedScenePath, true));
+                EditorBuildSettings.scenes = buildScenes.ToArray();
+            }
+
+            // 3. Actualizar MainMenuUIController._gameplaySceneName en MainMenuScene.unity
+            const string mainMenuPath = "Assets/Scenes/MainMenuScene.unity";
+            Scene menuScene = EditorSceneManager.OpenScene(mainMenuPath, OpenSceneMode.Additive);
+            bool updatedMenu = false;
+            try
+            {
+                foreach (GameObject root in menuScene.GetRootGameObjects())
+                {
+                    var menuCtrl = root.GetComponentInChildren<CampusBusDriver.Runtime.UI.MainMenuUIController>(true);
+                    if (menuCtrl != null)
+                    {
+                        SerializedObject mso = new SerializedObject(menuCtrl);
+                        mso.FindProperty("_gameplaySceneName").stringValue = "CaceresCampusIntegrated";
+                        mso.ApplyModifiedPropertiesWithoutUndo();
+                        updatedMenu = true;
+                        break;
+                    }
+                }
+
+                if (updatedMenu)
+                {
+                    EditorSceneManager.MarkSceneDirty(menuScene);
+                    EditorSceneManager.SaveScene(menuScene, mainMenuPath);
+                }
+            }
+            finally
+            {
+                EditorSceneManager.CloseScene(menuScene, true);
+            }
+
+            return $"{{\"status\":\"success\",\"integratedScene\":\"{IntegratedScenePath}\",\"addedToBuild\":true,\"menuUpdated\":{(updatedMenu ? "true" : "false")}}}";
+        }
+
+        public static string InspectHudLayout(string argsJson = null)
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            GameObject canvas = FindRoot(scene, "Canvas_HUD");
+            if (canvas == null) return "Canvas_HUD not found in active scene: " + scene.path;
+
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.AppendLine($"Scene: {scene.path} | Canvas_HUD children ({canvas.transform.childCount}):");
+            for (int i = 0; i < canvas.transform.childCount; i++)
+            {
+                RectTransform rt = canvas.transform.GetChild(i) as RectTransform;
+                if (rt == null) continue;
+                sb.AppendLine($"  {rt.name}: anchorMin={rt.anchorMin} anchorMax={rt.anchorMax} pivot={rt.pivot} pos={rt.anchoredPosition} size={rt.sizeDelta}");
+            }
+            return sb.ToString();
+        }
+
+        public static string BuildIntegratedScene(string argsJson = null)
+        {
+            // 1. Abrir la escena decorada y guardarla inmediatamente como nueva escena integrada (sin tocar el original)
+            Scene targetScene = EditorSceneManager.OpenScene(DecoratedScenePath, OpenSceneMode.Single);
+            EditorSceneManager.SaveScene(targetScene, IntegratedScenePath);
+            targetScene = SceneManager.GetActiveScene();
+
+            // Guardar transform del autobús de la escena decorada
+            Vector3 busSpawnPos = new Vector3(1887.04f, 462.90f, 1065.41f);
+            Quaternion busSpawnRot = Quaternion.identity;
+            GameObject oldBus = FindRoot(targetScene, "CampusBus");
+            if (oldBus != null)
+            {
+                busSpawnPos = oldBus.transform.position;
+                busSpawnRot = oldBus.transform.rotation;
+            }
+
+            // Eliminar sistemas antiguos de la nueva escena que serán sustituidos por los de develop
+            string[] oldSystemRoots =
+            {
+                "Directional Light",
+                "CampusBus",
+                "SessionManager",
+                "Main Camera",
+                "Canvas_HUD",
+                "EventSystem",
+                "MinimapCamera"
+            };
+            foreach (string name in oldSystemRoots)
+            {
+                GameObject go = FindRoot(targetScene, name);
+                if (go != null) Object.DestroyImmediate(go);
+            }
+
+            // 2. Abrir CaceresCampusScene.unity de forma aditiva y trasladar sus sistemas actualizados
+            Scene devScene = EditorSceneManager.OpenScene(DevelopScenePath, OpenSceneMode.Additive);
+            Material devSkybox = RenderSettings.skybox;
+            Color devAmbient = RenderSettings.ambientLight;
+            bool devFog = RenderSettings.fog;
+
+            string[] devSystemRoots =
+            {
+                "Directional Light",
+                "Caceres_PostProcessVolume",
+                "CampusBus",
+                "SessionManager",
+                "NpcCoordinator",
+                "Main Camera",
+                "Canvas_HUD",
+                "EventSystem"
+            };
+
+            List<GameObject> moved = new List<GameObject>();
+            foreach (string name in devSystemRoots)
+            {
+                GameObject go = FindRoot(devScene, name);
+                if (go != null)
+                {
+                    SceneManager.MoveGameObjectToScene(go, targetScene);
+                    moved.Add(go);
+                }
+            }
+
+            EditorSceneManager.CloseScene(devScene, true);
+
+            // Restaurar configuración de iluminación/skybox de la escena de develop
+            if (devSkybox != null) RenderSettings.skybox = devSkybox;
+            RenderSettings.ambientLight = devAmbient;
+            RenderSettings.fog = devFog;
+
+            // 3. Reenlazar referencias entre los sistemas movidos y el mapa decorado
+            GameObject newBusGo = FindRoot(targetScene, "CampusBus");
+            BusController busCtrl = newBusGo != null ? newBusGo.GetComponent<BusController>() : null;
+            BusDoorController doorCtrl = newBusGo != null ? newBusGo.GetComponent<BusDoorController>() : null;
+            BusOccupancyDynamics occDyn = newBusGo != null ? newBusGo.GetComponent<BusOccupancyDynamics>() : null;
+
+            if (newBusGo != null)
+            {
+                newBusGo.transform.position = busSpawnPos;
+                newBusGo.transform.rotation = busSpawnRot;
+            }
+
+            GameObject camGo = FindRoot(targetScene, "Main Camera");
+            if (camGo != null && newBusGo != null && camGo.TryGetComponent<CameraFollow>(out var camFollow))
+            {
+                camFollow.Target = newBusGo.transform;
+                camFollow.SnapToTarget();
+            }
+
+            GameObject sessionGo = FindRoot(targetScene, "SessionManager");
+            ShiftSessionController sessionCtrl = sessionGo != null ? sessionGo.GetComponent<ShiftSessionController>() : null;
+            if (sessionCtrl != null)
+            {
+                SerializedObject sso = new SerializedObject(sessionCtrl);
+                sso.FindProperty("_busController").objectReferenceValue = busCtrl;
+                sso.FindProperty("_doorController").objectReferenceValue = doorCtrl;
+                sso.FindProperty("_occupancyDynamics").objectReferenceValue = occDyn;
+                sso.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            GameObject npcGo = FindRoot(targetScene, "NpcCoordinator");
+            if (npcGo != null && npcGo.TryGetComponent<StopPassengerVisualizer>(out var passengerVis))
+            {
+                passengerVis.SetReferences(sessionCtrl, busCtrl);
+            }
+
+            // 4. Integrar CrosswalkZone en todos los pasos de peatones físicos
+            int crosswalkZonesAdded = AttachCrosswalkZones(targetScene, sessionCtrl);
+
+            // 5. Configurar el minimapa sobre el nuevo Canvas_HUD y el nuevo CampusBus
+            MinimapSetupTool.SetupMinimapInActiveScene();
+
+            EditorSceneManager.MarkSceneDirty(targetScene);
+            EditorSceneManager.SaveScene(targetScene, IntegratedScenePath);
+
+            return $"{{\"status\":\"success\",\"scene\":\"{IntegratedScenePath}\",\"movedRoots\":{moved.Count},\"crosswalkZones\":{crosswalkZonesAdded}}}";
+        }
+
+        private static int AttachCrosswalkZones(Scene scene, ShiftSessionController sessionCtrl)
+        {
+            GameObject cwRoot = FindRoot(scene, "Crosswalks");
+            if (cwRoot == null) return 0;
+
+            int count = 0;
+            for (int i = 0; i < cwRoot.transform.childCount; i++)
+            {
+                Transform cw = cwRoot.transform.GetChild(i);
+                if (cw.childCount < 2) continue;
+
+                Vector3 firstWorld = cw.GetChild(0).position;
+                Vector3 lastWorld = cw.GetChild(cw.childCount - 1).position;
+                Vector3 dir = (lastWorld - firstWorld);
+                dir.y = 0f;
+                if (dir.sqrMagnitude < 0.1f) continue;
+                dir.Normalize();
+
+                Vector3 startLocal = cw.InverseTransformPoint(firstWorld - dir * 1.5f);
+                Vector3 endLocal = cw.InverseTransformPoint(lastWorld + dir * 1.5f);
+
+                CrosswalkZone zone = cw.GetComponent<CrosswalkZone>();
+                if (zone == null)
+                {
+                    zone = cw.gameObject.AddComponent<CrosswalkZone>();
+                }
+
+                zone.Configure(
+                    startLocal,
+                    endLocal,
+                    useLocalOffsets: true,
+                    pedestrianCount: 1,
+                    startAtOppositeCurb: (i % 2 == 1),
+                    sessionController: sessionCtrl);
+
+                SerializedObject zso = new SerializedObject(zone);
+                zso.FindProperty("_startCurbPoint").vector3Value = startLocal;
+                zso.FindProperty("_endCurbPoint").vector3Value = endLocal;
+                zso.FindProperty("_useLocalOffsets").boolValue = true;
+                zso.FindProperty("_pedestrianCount").intValue = 1;
+                zso.FindProperty("_startAtOppositeCurb").boolValue = (i % 2 == 1);
+                zso.FindProperty("_sessionController").objectReferenceValue = sessionCtrl;
+                zso.ApplyModifiedPropertiesWithoutUndo();
+
+                count++;
+            }
+
+            return count;
+        }
+
+        private static GameObject FindRoot(Scene scene, string name)
+        {
+            foreach (GameObject go in scene.GetRootGameObjects())
+            {
+                if (go.name == name) return go;
+            }
+            return null;
+        }
+    }
+}
