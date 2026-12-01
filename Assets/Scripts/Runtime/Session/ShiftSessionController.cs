@@ -354,6 +354,19 @@ namespace CampusBusDriver.Runtime.Session
                 _careerManager = FindAnyObjectByType<CareerManager>();
             }
 
+            // Arranque directo en una escena de conducción sin pasar por el menú:
+            // se crea el manager persistente y se recupera el último perfil guardado.
+            if (_careerManager == null && Application.isPlaying && careerState == null)
+            {
+                var managerGo = new GameObject("CareerManager");
+                _careerManager = managerGo.AddComponent<CareerManager>();
+            }
+
+            if (_careerManager != null && !_careerManager.HasActiveCareer && careerState == null)
+            {
+                _careerManager.LoadMostRecentProfile();
+            }
+
             _boundCareer = careerState ?? (_careerManager != null ? _careerManager.ActiveCareer : null);
 
             if (seed.HasValue)
