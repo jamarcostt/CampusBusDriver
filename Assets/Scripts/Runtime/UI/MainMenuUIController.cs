@@ -201,6 +201,17 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private Sprite _eventIconConfetti;
         [SerializeField] private Sprite _eventIconCloudRain;
 
+        [Header("Annual Calendar Modifiers List")]
+        [SerializeField] private GameObject _annualModifiersContainer;
+        [SerializeField] private GameObject[] _annualModifierRows;
+        [SerializeField] private Image[] _annualModifierIcons;
+        [SerializeField] private TMP_Text[] _annualModifierLabels;
+        [SerializeField] private TMP_Text[] _annualModifierValues;
+        [SerializeField] private Sprite _iconStarSprite;
+        [SerializeField] private Sprite _iconUsersSprite;
+        [SerializeField] private Sprite _iconSpeedGaugeSprite;
+        [SerializeField] private Sprite _iconPedestrianSprite;
+
         [Header("Shop & Customize UI (INT-09)")]
         [SerializeField] private TMP_Text _shopText;
         [SerializeField] private TMP_Text[] _upgradeLabels;
@@ -2303,15 +2314,14 @@ namespace CampusBusDriver.Runtime.UI
                 DailyEventDefinition ev = cell.DailyEvent;
                 bool isAdverse = IsAdverseEvent(ev);
                 bool hasSpecialEvent = !string.Equals(ev.Id, DailyEventDefinition.None.Id, StringComparison.Ordinal);
-                string chips = BuildEventEffectChips(ev);
-                WriteText(_annualDetailEventText, $"{ev.Description} · {chips}");
+                WriteText(_annualDetailEventText, ev.Description);
 
                 if (_annualDetailEventText != null)
                 {
-                    _annualDetailEventText.color = isAdverse
-                        ? theme.AlertRed
-                        : (hasSpecialEvent ? theme.OchreAccent : theme.TextMutedOnDark);
+                    _annualDetailEventText.color = theme.InkMuted;
                 }
+
+                RefreshAnnualModifiers(ev, theme);
 
                 if (_annualDetailIcon != null)
                 {
@@ -2358,8 +2368,10 @@ namespace CampusBusDriver.Runtime.UI
 
                 if (_annualDetailEventText != null)
                 {
-                    _annualDetailEventText.color = theme.CalendarWeekendText;
+                    _annualDetailEventText.color = theme.InkMuted;
                 }
+
+                DeactivateAnnualModifierRows();
 
                 if (_annualDetailScheduleIcon != null && _iconCalendarSprite != null)
                 {
@@ -2371,6 +2383,152 @@ namespace CampusBusDriver.Runtime.UI
                 {
                     _annualDetailIcon.sprite = _iconCalendarSprite;
                     _annualDetailIcon.color = theme.CalendarWeekendText;
+                }
+            }
+        }
+
+        private readonly struct AnnualModifierItem
+        {
+            public readonly Sprite Icon;
+            public readonly Color IconColor;
+            public readonly string Label;
+            public readonly string Value;
+
+            public AnnualModifierItem(Sprite icon, Color iconColor, string label, string value)
+            {
+                Icon = icon;
+                IconColor = iconColor;
+                Label = label;
+                Value = value;
+            }
+        }
+
+        private void DeactivateAnnualModifierRows()
+        {
+            if (_annualModifiersContainer != null)
+            {
+                _annualModifiersContainer.SetActive(false);
+            }
+
+            if (_annualModifierRows == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _annualModifierRows.Length; i++)
+            {
+                if (_annualModifierRows[i] != null)
+                {
+                    _annualModifierRows[i].SetActive(false);
+                }
+            }
+        }
+
+        private void RefreshAnnualModifiers(DailyEventDefinition ev, CampusUiThemeAsset theme)
+        {
+            if (_annualModifiersContainer != null)
+            {
+                _annualModifiersContainer.SetActive(true);
+            }
+
+            if (_annualModifierRows == null || _annualModifierRows.Length == 0)
+            {
+                return;
+            }
+
+            var items = new List<AnnualModifierItem>(4);
+            CultureInfo esEs = CultureInfo.GetCultureInfo("es-ES");
+
+            if (ev != null)
+            {
+                if (Math.Abs(ev.ReputationDelta) > 0.001)
+                {
+                    items.Add(new AnnualModifierItem(
+                        _iconStarSprite,
+                        ev.ReputationDelta > 0.0 ? theme.BusGreenSoft : theme.AlertRed,
+                        "Reputación",
+                        string.Format(CultureInfo.InvariantCulture, "{0}{1:0.##}", ev.ReputationDelta > 0 ? "+" : string.Empty, ev.ReputationDelta)));
+                }
+
+                if (Math.Abs(ev.PassengerDemandMultiplier - 1.0) > 0.001)
+                {
+                    items.Add(new AnnualModifierItem(
+                        _iconUsersSprite,
+                        theme.SignalAmber,
+                        "Demanda de pasajeros",
+                        string.Format(esEs, "x{0:0.##}", ev.PassengerDemandMultiplier)));
+                }
+
+                if (Math.Abs(ev.SpeedLimitOffsetKmh) > 0.001)
+                {
+                    items.Add(new AnnualModifierItem(
+                        _iconSpeedGaugeSprite,
+                        ev.SpeedLimitOffsetKmh < 0.0 ? theme.AlertRed : theme.BusGreenSoft,
+                        "Límite de velocidad",
+                        string.Format(esEs, "{0}{1:0} km/h", ev.SpeedLimitOffsetKmh > 0 ? "+" : string.Empty, ev.SpeedLimitOffsetKmh)));
+                }
+
+                if (Math.Abs(ev.PedestrianActivityMultiplier - 1.0) > 0.001)
+                {
+                    items.Add(new AnnualModifierItem(
+                        _iconPedestrianSprite,
+                        ev.PedestrianActivityMultiplier > 1.0 ? theme.AlertRed : theme.BusGreenSoft,
+                        "Actividad peatonal",
+                        string.Format(esEs, "x{0:0.##}", ev.PedestrianActivityMultiplier)));
+                }
+            }
+
+            if (items.Count == 0)
+            {
+                items.Add(new AnnualModifierItem(null, Color.white, "Sin modificaciones especiales", string.Empty));
+            }
+
+            for (int i = 0; i < _annualModifierRows.Length; i++)
+            {
+                GameObject row = _annualModifierRows[i];
+                if (i >= items.Count)
+                {
+                    if (row != null)
+                    {
+                        row.SetActive(false);
+                    }
+                    continue;
+                }
+
+                if (row != null)
+                {
+                    row.SetActive(true);
+                }
+
+                AnnualModifierItem item = items[i];
+
+                if (_annualModifierIcons != null && i < _annualModifierIcons.Length && _annualModifierIcons[i] != null)
+                {
+                    Image icon = _annualModifierIcons[i];
+                    if (item.Icon != null)
+                    {
+                        icon.enabled = true;
+                        icon.sprite = item.Icon;
+                        icon.color = item.IconColor;
+                    }
+                    else
+                    {
+                        icon.enabled = false;
+                    }
+                }
+
+                if (_annualModifierLabels != null && i < _annualModifierLabels.Length && _annualModifierLabels[i] != null)
+                {
+                    TMP_Text label = _annualModifierLabels[i];
+                    WriteText(label, item.Label);
+                    label.color = theme.InkMuted;
+                }
+
+                if (_annualModifierValues != null && i < _annualModifierValues.Length && _annualModifierValues[i] != null)
+                {
+                    TMP_Text valueText = _annualModifierValues[i];
+                    WriteText(valueText, item.Value);
+                    valueText.color = theme.InkDark;
                 }
             }
         }
