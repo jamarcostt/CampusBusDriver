@@ -168,6 +168,14 @@ namespace CampusBusDriver.Core.Powertrain
         }
 
         /// <summary>
+        /// Conmuta directamente la transmisión a marcha atrás (Reverse, marcha -1, indicador "R").
+        /// </summary>
+        public void SetReverse()
+        {
+            SetMode(TransmissionMode.Reverse);
+        }
+
+        /// <summary>
         /// Actualiza la simulación de la transmisión en cada tick del juego.
         /// </summary>
         /// <param name="deltaTime">Tiempo transcurrido en segundos.</param>
