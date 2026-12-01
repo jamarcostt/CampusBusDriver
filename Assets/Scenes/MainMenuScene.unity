@@ -27040,7 +27040,7 @@ MonoBehaviour:
   _careerManager: {fileID: 1655304352}
   _garageShopUI: {fileID: 441295191}
   _showcaseController: {fileID: 144250693}
-  _gameplaySceneName: CaceresCampusScene
+  _gameplaySceneName: CaceresCampusIntegrated
   _headerPanel: {fileID: 374072108}
   _headerCanvasGroup: {fileID: 374072110}
   _navProfilesButton: {fileID: 0}
