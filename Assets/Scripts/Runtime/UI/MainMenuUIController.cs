@@ -83,7 +83,7 @@ namespace CampusBusDriver.Runtime.UI
 
         [Header("Navigation & Scene Flow")]
         [Tooltip("Nombre de la escena de conducción a cargar al pulsar Jugar Jornada.")]
-        [SerializeField] private string _gameplaySceneName = "CaceresCampusScene";
+        [SerializeField] private string _gameplaySceneName = "CaceresCampusIntegrated";
 
         [SerializeField] private GameObject _headerPanel;
         [SerializeField] private CanvasGroup _headerCanvasGroup;
