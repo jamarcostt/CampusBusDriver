@@ -546,6 +546,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             GameObject sliderGo = new GameObject(name + "_Slider", typeof(RectTransform), typeof(Slider));
             sliderGo.transform.SetParent(rowCard.transform, false);
 
+            Image hitTarget = sliderGo.AddComponent<Image>();
+            hitTarget.color = Color.clear;
+            hitTarget.raycastTarget = true;
+
             RectTransform sliderRt = sliderGo.GetComponent<RectTransform>();
             sliderRt.anchorMin = new Vector2(0f, 0.5f);
             sliderRt.anchorMax = new Vector2(1f, 0.5f);
@@ -566,6 +570,11 @@ namespace CampusBusDriver.Editor.Scaffolding
                 Vector2.zero,
                 Vector2.zero);
             CampusUiTheme.ApplyBorder(trackGo, resolved.PaperBorder, 1f);
+            Image trackImg = trackGo.GetComponent<Image>();
+            if (trackImg != null)
+            {
+                trackImg.raycastTarget = true;
+            }
 
             GameObject fillArea = CreateUiObject("Fill Area", sliderGo.transform);
             RectTransform fillAreaRt = fillArea.GetComponent<RectTransform>();
@@ -604,6 +613,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 Vector2.zero,
                 new Vector2(24f, 0f));
             Image handleImg = handleGo.GetComponent<Image>();
+            if (handleImg != null)
+            {
+                handleImg.raycastTarget = true;
+            }
 
             slider = sliderGo.GetComponent<Slider>();
             slider.fillRect = fillRt;
