@@ -2467,14 +2467,6 @@ namespace CampusBusDriver.Editor.Scaffolding
             customizeColors.fadeDuration = theme.HoverTransitionSeconds;
             customizeActionBtn.colors = customizeColors;
 
-            GameObject customizeAccent = CreatePanel(
-                customizeCard.transform,
-                "Accent_ActionCustomize",
-                theme.BusGreen,
-                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f),
-                Vector2.zero, new Vector2(6f, 0f));
-            customizeAccent.GetComponent<Image>().raycastTarget = false;
-
             CreateIconImage(
                 customizeCard.transform,
                 "Icon_ActionCustomize",
@@ -2537,14 +2529,6 @@ namespace CampusBusDriver.Editor.Scaffolding
             upgradesColors.fadeDuration = theme.HoverTransitionSeconds;
             upgradesActionBtn.colors = upgradesColors;
 
-            GameObject upgradesAccent = CreatePanel(
-                upgradesCard.transform,
-                "Accent_ActionUpgrades",
-                theme.OchreAccent,
-                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f),
-                Vector2.zero, new Vector2(6f, 0f));
-            upgradesAccent.GetComponent<Image>().raycastTarget = false;
-
             CreateIconImage(
                 upgradesCard.transform,
                 "Icon_ActionUpgrades",
@@ -2593,14 +2577,6 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
                 new Vector2(1400f, -130f), new Vector2(460f, 340f),
                 2f);
-
-            GameObject nextShiftStripe = CreatePanel(
-                nextShiftCard.transform,
-                "Stripe_NextShift",
-                theme.BusGreen,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                Vector2.zero, new Vector2(0f, 6f));
-            nextShiftStripe.GetComponent<Image>().raycastTarget = false;
 
             CreateText(
                 nextShiftCard.transform,
@@ -2822,7 +2798,11 @@ namespace CampusBusDriver.Editor.Scaffolding
                     Vector2.zero,
                     new Vector2(UpgradeRowWidth, UpgradeRowHeight),
                     theme,
-                    out _);
+                    out Image accentStripe);
+                if (accentStripe != null)
+                {
+                    accentStripe.gameObject.SetActive(false);
+                }
 
                 LayoutElement rowLayout = card.AddComponent<LayoutElement>();
                 rowLayout.preferredHeight = UpgradeRowHeight;
@@ -3813,7 +3793,11 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(28f, -88f),
                 new Vector2(984f, 300f),
                 theme,
-                out _);
+                out Image soundAccentStripe);
+            if (soundAccentStripe != null)
+            {
+                soundAccentStripe.gameObject.SetActive(false);
+            }
 
             CreateText(
                 soundCard.transform,
@@ -3869,7 +3853,11 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(28f, -402f),
                 new Vector2(984f, 360f),
                 theme,
-                out _);
+                out Image gameAccentStripe);
+            if (gameAccentStripe != null)
+            {
+                gameAccentStripe.gameObject.SetActive(false);
+            }
 
             CreateText(
                 gameCard.transform,
