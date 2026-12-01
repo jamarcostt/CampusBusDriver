@@ -1333,6 +1333,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             Sprite iconWarning = LoadIconSprite("warning.png");
             Sprite iconLock = LoadIconSprite("lock.png");
             Sprite iconCheck = LoadIconSprite("star.png");
+            Sprite iconUsers = LoadIconSprite("users.png") ?? iconUser;
+            Sprite iconGauge = LoadIconSprite("gauge.png") ?? iconClock;
 
             // =========================================================
             // ZONA DE ARRASTRE DEL AUTOBÚS 3D (capa inferior, mitad derecha)
@@ -3755,15 +3757,96 @@ namespace CampusBusDriver.Editor.Scaffolding
                 annualDetailStrip.transform,
                 "Text_AnnualDetailEvent",
                 "Sin eventos especiales previstos en la línea durante la jornada.",
-                18f,
+                theme.BodySize,
                 TextRole.Body,
                 TextAlignmentOptions.TopLeft,
                 theme.InkMuted,
                 new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                new Vector2(28f, -252f), new Vector2(-72f, 440f),
+                new Vector2(28f, -240f), new Vector2(-56f, 64f),
                 theme,
                 FontStyles.Normal,
-                TextWrappingModes.Normal);
+                TextWrappingModes.Normal,
+                TextOverflowModes.Overflow);
+
+            CreateText(
+                annualDetailStrip.transform,
+                "Text_AnnualModifiersHeading",
+                "MODIFICACIONES DEL EVENTO",
+                theme.LabelSize,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkMuted,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                new Vector2(28f, -314f), new Vector2(-56f, 28f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            GameObject annualModifiersContainer = new GameObject("Container_AnnualModifiers", typeof(RectTransform));
+            annualModifiersContainer.transform.SetParent(annualDetailStrip.transform, false);
+            RectTransform annualModifiersContainerRt = annualModifiersContainer.GetComponent<RectTransform>();
+            annualModifiersContainerRt.anchorMin = new Vector2(0f, 1f);
+            annualModifiersContainerRt.anchorMax = new Vector2(1f, 1f);
+            annualModifiersContainerRt.pivot = new Vector2(0f, 1f);
+            annualModifiersContainerRt.anchoredPosition = new Vector2(28f, -344f);
+            annualModifiersContainerRt.sizeDelta = new Vector2(-56f, 380f);
+
+            const int annualModifierRowCount = 4;
+            GameObject[] annualModifierRows = new GameObject[annualModifierRowCount];
+            Image[] annualModifierIcons = new Image[annualModifierRowCount];
+            TMP_Text[] annualModifierLabels = new TMP_Text[annualModifierRowCount];
+            TMP_Text[] annualModifierValues = new TMP_Text[annualModifierRowCount];
+
+            for (int i = 0; i < annualModifierRowCount; i++)
+            {
+                GameObject rowGo = new GameObject($"Row_AnnualModifier_{i}", typeof(RectTransform));
+                rowGo.transform.SetParent(annualModifiersContainer.transform, false);
+                RectTransform rowRt = rowGo.GetComponent<RectTransform>();
+                rowRt.anchorMin = new Vector2(0f, 1f);
+                rowRt.anchorMax = new Vector2(1f, 1f);
+                rowRt.pivot = new Vector2(0f, 1f);
+                rowRt.anchoredPosition = new Vector2(0f, -i * 52f);
+                rowRt.sizeDelta = new Vector2(0f, 44f);
+
+                annualModifierRows[i] = rowGo;
+                annualModifierIcons[i] = CreateIconImage(
+                    rowGo.transform,
+                    $"Icon_Modifier_{i}",
+                    iconStar,
+                    theme.InkMuted,
+                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                    Vector2.zero, new Vector2(28f, 28f));
+
+                annualModifierLabels[i] = CreateText(
+                    rowGo.transform,
+                    $"Text_ModifierLabel_{i}",
+                    "Modificador",
+                    20f,
+                    TextRole.Body,
+                    TextAlignmentOptions.MidlineLeft,
+                    theme.InkMuted,
+                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                    new Vector2(42f, 0f), new Vector2(380f, 44f),
+                    theme,
+                    FontStyles.Normal,
+                    TextWrappingModes.Normal,
+                    TextOverflowModes.Overflow);
+
+                annualModifierValues[i] = CreateText(
+                    rowGo.transform,
+                    $"Text_ModifierValue_{i}",
+                    string.Empty,
+                    22f,
+                    TextRole.Title,
+                    TextAlignmentOptions.MidlineRight,
+                    theme.InkDark,
+                    new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+                    Vector2.zero, new Vector2(180f, 44f),
+                    theme,
+                    FontStyles.Bold,
+                    TextWrappingModes.NoWrap,
+                    TextOverflowModes.Overflow);
+            }
             // =========================================================
             // SUBVENTANA 5: CONFIGURACIÓN (Panel_SettingsModal)
             // Panel de granito a la derecha sobre el garaje 3D: dos bloques
@@ -4168,6 +4251,15 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_annualDetailScheduleIcon").objectReferenceValue = annualDetailScheduleIcon;
             menuSo.FindProperty("_annualDetailScheduleText").objectReferenceValue = annualDetailScheduleText;
             menuSo.FindProperty("_annualDetailEventText").objectReferenceValue = annualDetailEventText;
+            menuSo.FindProperty("_annualModifiersContainer").objectReferenceValue = annualModifiersContainer;
+            AssignObjectArray(menuSo.FindProperty("_annualModifierRows"), annualModifierRows);
+            AssignObjectArray(menuSo.FindProperty("_annualModifierIcons"), annualModifierIcons);
+            AssignObjectArray(menuSo.FindProperty("_annualModifierLabels"), annualModifierLabels);
+            AssignObjectArray(menuSo.FindProperty("_annualModifierValues"), annualModifierValues);
+            menuSo.FindProperty("_iconStarSprite").objectReferenceValue = iconStar;
+            menuSo.FindProperty("_iconUsersSprite").objectReferenceValue = iconUsers;
+            menuSo.FindProperty("_iconSpeedGaugeSprite").objectReferenceValue = iconGauge;
+            menuSo.FindProperty("_iconPedestrianSprite").objectReferenceValue = iconUser;
             AssignObjectArray(menuSo.FindProperty("_annualEventStamps"), annualStamps);
             menuSo.FindProperty("_eventIconMegaphone").objectReferenceValue = LoadIconSprite("Events/megaphone.png");
             menuSo.FindProperty("_eventIconGraduationCap").objectReferenceValue = LoadIconSprite("Events/graduation-cap.png");
