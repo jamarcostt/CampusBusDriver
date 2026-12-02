@@ -66,9 +66,9 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
             Assert.That(tuning.Stress.CleanTimeReductionPerSecond, Is.EqualTo(0.5).Within(Tolerance));
             Assert.That(tuning.Stress.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.05).Within(Tolerance));
 
-            Assert.That(tuning.Horn.BaseCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
-            Assert.That(tuning.Horn.CooldownReductionPerLevel, Is.EqualTo(0.35).Within(Tolerance));
-            Assert.That(tuning.Horn.MinCooldownSeconds, Is.EqualTo(0.75).Within(Tolerance));
+            Assert.That(tuning.Horn.BaseCooldownSeconds, Is.EqualTo(30.0).Within(Tolerance));
+            Assert.That(tuning.Horn.CooldownReductionPerLevel, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(tuning.Horn.MinCooldownSeconds, Is.EqualTo(10.0).Within(Tolerance));
             Assert.That(tuning.Horn.MaxHornUpgradeLevel, Is.EqualTo(5));
 
             Assert.That(tuning.Pedestrians.CrossingSpeedMetersPerSecond, Is.EqualTo(1.4).Within(Tolerance));
@@ -249,7 +249,7 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
             Assert.That(tuning.Stops.StoppedSpeedThresholdKmh, Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(tuning.Stops.CurbToleranceMeters, Is.EqualTo(1.5).Within(Tolerance));
             Assert.That(tuning.Stress.RedThreshold, Is.EqualTo(80.0).Within(Tolerance));
-            Assert.That(tuning.Horn.BaseCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(tuning.Horn.BaseCooldownSeconds, Is.EqualTo(30.0).Within(Tolerance));
         }
 
         [Test]
@@ -277,16 +277,16 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
         {
             HornTuning horn = HornTuning.Default;
 
-            Assert.That(horn.BaseCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
-            Assert.That(horn.CooldownReductionPerLevel, Is.EqualTo(0.35).Within(Tolerance));
-            Assert.That(horn.MinCooldownSeconds, Is.EqualTo(0.75).Within(Tolerance));
+            Assert.That(horn.BaseCooldownSeconds, Is.EqualTo(30.0).Within(Tolerance));
+            Assert.That(horn.CooldownReductionPerLevel, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(horn.MinCooldownSeconds, Is.EqualTo(10.0).Within(Tolerance));
             Assert.That(horn.MaxHornUpgradeLevel, Is.EqualTo(5));
 
-            Assert.That(horn.GetEffectiveCooldownSeconds(0), Is.EqualTo(3.0).Within(Tolerance));
-            Assert.That(horn.GetEffectiveCooldownSeconds(2), Is.EqualTo(2.3).Within(Tolerance));
-            Assert.That(horn.GetEffectiveCooldownSeconds(5), Is.EqualTo(1.25).Within(Tolerance));
-            Assert.That(horn.GetEffectiveCooldownSeconds(99), Is.EqualTo(1.25).Within(Tolerance));
-            Assert.That(horn.GetEffectiveCooldownSeconds(-1), Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(horn.GetEffectiveCooldownSeconds(0), Is.EqualTo(30.0).Within(Tolerance));
+            Assert.That(horn.GetEffectiveCooldownSeconds(2), Is.EqualTo(24.0).Within(Tolerance));
+            Assert.That(horn.GetEffectiveCooldownSeconds(5), Is.EqualTo(15.0).Within(Tolerance));
+            Assert.That(horn.GetEffectiveCooldownSeconds(99), Is.EqualTo(15.0).Within(Tolerance));
+            Assert.That(horn.GetEffectiveCooldownSeconds(-1), Is.EqualTo(30.0).Within(Tolerance));
         }
 
         [Test]
@@ -379,7 +379,7 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
             Assert.That(custom.Stress.YellowThreshold, Is.EqualTo(40.0).Within(Tolerance));
             Assert.That(custom.Horn.BaseCooldownSeconds, Is.EqualTo(4.0).Within(Tolerance));
             Assert.That(GameplayTuning.Default.Stress.YellowThreshold, Is.EqualTo(50.0).Within(Tolerance));
-            Assert.That(GameplayTuning.Default.Horn.BaseCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(GameplayTuning.Default.Horn.BaseCooldownSeconds, Is.EqualTo(30.0).Within(Tolerance));
         }
 
         [Test]

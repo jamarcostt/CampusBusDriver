@@ -48,36 +48,57 @@ namespace CampusBusDriver.Editor.Scaffolding
             scaler.matchWidthOrHeight = 0.5f;
 
             CreateEventSystemIfNeeded();
+            HudIconGenerator.EnsureIconsGenerated();
 
-            // 1. Superior izquierda: Estrés y Claxon
-            BuildStressAndHornPanel(
-                canvasGo.transform,
-                theme,
-                out Image stressBarFill,
-                out TextMeshProUGUI stressText,
-                out TextMeshProUGUI hornStatusText);
-
-            // 2. Superior centro: Cartel LED de próxima parada
+            // 1. Superior centro: Cartel LED de próxima parada
             BuildNextStopLedPanel(
                 canvasGo.transform,
                 theme,
                 out TextMeshProUGUI nextStopHeaderText,
                 out LedDotMatrixDisplay nextStopLedDisplay);
 
-            // 3. Superior derecha: Ficha de papel con reloj y tiempo restante
+            // 2. Superior derecha: Ficha de papel con reloj y tiempo restante
             BuildShiftClockPanel(
                 canvasGo.transform,
                 theme,
                 out TextMeshProUGUI clockText,
                 out TextMeshProUGUI remainingClockText);
 
-            // 4. Inferior izquierda: Pasajeros y piloto de puertas
-            BuildPassengersAndDoorsPanel(
+            // 3. Inferior izquierda (sobre el minimapa): 4 indicadores circulares (Estrés, Pasajeros, Puertas, Claxon)
+            Sprite circleSprite = HudIconGenerator.LoadIcon(HudIconGenerator.CircleFile);
+            Sprite ringSprite = HudIconGenerator.LoadIcon(HudIconGenerator.CircleRingFile);
+            Sprite doorsClosedSprite = HudIconGenerator.LoadIcon(HudIconGenerator.DoorsClosedFile);
+            Sprite doorsOpenSprite = HudIconGenerator.LoadIcon(HudIconGenerator.DoorsOpenFile);
+            Sprite faceHappySprite = HudIconGenerator.LoadIcon(HudIconGenerator.FaceHappyFile);
+            Sprite faceNeutralSprite = HudIconGenerator.LoadIcon(HudIconGenerator.FaceNeutralFile);
+            Sprite faceStressedSprite = HudIconGenerator.LoadIcon(HudIconGenerator.FaceStressedFile);
+            Sprite passengerSprite = HudIconGenerator.LoadIcon(HudIconGenerator.PassengerFile);
+            Sprite hornSprite = HudIconGenerator.LoadIcon(HudIconGenerator.HornFile);
+
+            BuildCircularStatusIndicatorsPanel(
                 canvasGo.transform,
                 theme,
-                out TextMeshProUGUI occupancyText,
-                out Image doorIndicatorLight,
-                out TextMeshProUGUI doorsStateText);
+                circleSprite,
+                ringSprite,
+                doorsClosedSprite,
+                faceHappySprite,
+                passengerSprite,
+                hornSprite,
+                out GameObject panelStatusIndicators,
+                out Image stressCircleBg,
+                out Image stressRingFill,
+                out Image stressFaceIcon,
+                out Image passengersCircleBg,
+                out Image passengersAlertRing,
+                out Image passengersSilhouetteIcon,
+                out TextMeshProUGUI passengersCircleText,
+                out Image doorsCircleBg,
+                out Image doorsAlertRing,
+                out Image doorsStateIcon,
+                out Image hornCircleBg,
+                out Image hornContourFill,
+                out Image hornIcon,
+                out GameObject hornKeyBadge);
 
             // 5. Inferior derecha: Velocímetro radial de arco único + marcha compacta
             BuildArcSpeedometerPanel(
@@ -88,6 +109,13 @@ namespace CampusBusDriver.Editor.Scaffolding
                 out TextMeshProUGUI speedUnitText,
                 out TextMeshProUGUI gearText);
 
+            // 5b. Centro-superior/medio: Notificación latente de recolocación (JUG-01)
+            BuildRepositionNotificationPanel(
+                canvasGo.transform,
+                theme,
+                out CanvasGroup repositionPromptGroup,
+                out TextMeshProUGUI repositionPromptText);
+
             // Enlace del DrivingHUDController
             DrivingHUDController hudController = canvasGo.AddComponent<DrivingHUDController>();
             SerializedObject hudSo = new SerializedObject(hudController);
@@ -97,12 +125,12 @@ namespace CampusBusDriver.Editor.Scaffolding
             hudSo.FindProperty("_doorController").objectReferenceValue = busDoorController;
             hudSo.FindProperty("_speedometerText").objectReferenceValue = speedValueText;
             hudSo.FindProperty("_clockText").objectReferenceValue = clockText;
-            hudSo.FindProperty("_occupancyText").objectReferenceValue = occupancyText;
-            hudSo.FindProperty("_doorsStateText").objectReferenceValue = doorsStateText;
+            hudSo.FindProperty("_occupancyText").objectReferenceValue = null;
+            hudSo.FindProperty("_doorsStateText").objectReferenceValue = null;
             hudSo.FindProperty("_nextStopText").objectReferenceValue = null;
-            hudSo.FindProperty("_stressBarFill").objectReferenceValue = stressBarFill;
-            hudSo.FindProperty("_stressText").objectReferenceValue = stressText;
-            hudSo.FindProperty("_hornStatusText").objectReferenceValue = hornStatusText;
+            hudSo.FindProperty("_stressBarFill").objectReferenceValue = null;
+            hudSo.FindProperty("_stressText").objectReferenceValue = null;
+            hudSo.FindProperty("_hornStatusText").objectReferenceValue = null;
             hudSo.FindProperty("_speedValueText").objectReferenceValue = speedValueText;
             hudSo.FindProperty("_speedUnitText").objectReferenceValue = speedUnitText;
             hudSo.FindProperty("_gearText").objectReferenceValue = gearText;
@@ -110,7 +138,29 @@ namespace CampusBusDriver.Editor.Scaffolding
             hudSo.FindProperty("_remainingClockText").objectReferenceValue = remainingClockText;
             hudSo.FindProperty("_nextStopHeaderText").objectReferenceValue = nextStopHeaderText;
             hudSo.FindProperty("_nextStopLedDisplay").objectReferenceValue = nextStopLedDisplay;
-            hudSo.FindProperty("_doorIndicatorLight").objectReferenceValue = doorIndicatorLight;
+            hudSo.FindProperty("_doorIndicatorLight").objectReferenceValue = null;
+            hudSo.FindProperty("_panelStatusIndicators").objectReferenceValue = panelStatusIndicators;
+            hudSo.FindProperty("_passengersCircleBackground").objectReferenceValue = passengersCircleBg;
+            hudSo.FindProperty("_passengersAlertRing").objectReferenceValue = passengersAlertRing;
+            hudSo.FindProperty("_passengersCircleText").objectReferenceValue = passengersCircleText;
+            hudSo.FindProperty("_passengersSilhouetteIcon").objectReferenceValue = passengersSilhouetteIcon;
+            hudSo.FindProperty("_doorsCircleBackground").objectReferenceValue = doorsCircleBg;
+            hudSo.FindProperty("_doorsAlertRing").objectReferenceValue = doorsAlertRing;
+            hudSo.FindProperty("_doorsStateIcon").objectReferenceValue = doorsStateIcon;
+            hudSo.FindProperty("_doorsClosedSprite").objectReferenceValue = doorsClosedSprite;
+            hudSo.FindProperty("_doorsOpenSprite").objectReferenceValue = doorsOpenSprite;
+            hudSo.FindProperty("_stressCircleBackground").objectReferenceValue = stressCircleBg;
+            hudSo.FindProperty("_stressRingFill").objectReferenceValue = stressRingFill;
+            hudSo.FindProperty("_stressFaceIcon").objectReferenceValue = stressFaceIcon;
+            hudSo.FindProperty("_faceHappySprite").objectReferenceValue = faceHappySprite;
+            hudSo.FindProperty("_faceNeutralSprite").objectReferenceValue = faceNeutralSprite;
+            hudSo.FindProperty("_faceStressedSprite").objectReferenceValue = faceStressedSprite;
+            hudSo.FindProperty("_hornCircleBackground").objectReferenceValue = hornCircleBg;
+            hudSo.FindProperty("_hornContourFill").objectReferenceValue = hornContourFill;
+            hudSo.FindProperty("_hornIcon").objectReferenceValue = hornIcon;
+            hudSo.FindProperty("_hornKeyBadge").objectReferenceValue = hornKeyBadge;
+            hudSo.FindProperty("_repositionPromptGroup").objectReferenceValue = repositionPromptGroup;
+            hudSo.FindProperty("_repositionPromptText").objectReferenceValue = repositionPromptText;
             hudSo.ApplyModifiedPropertiesWithoutUndo();
 
             // 6. Modal Resumen de Jornada
@@ -143,6 +193,53 @@ namespace CampusBusDriver.Editor.Scaffolding
             return canvas;
         }
 
+        private static void BuildRepositionNotificationPanel(
+            Transform parent,
+            CampusUiThemeAsset theme,
+            out CanvasGroup promptGroup,
+            out TextMeshProUGUI promptText)
+        {
+            GameObject panelGo = CreateUiObject("Panel_RepositionNotification", parent);
+            RectTransform rt = panelGo.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(0f, 80f);
+            rt.sizeDelta = new Vector2(1400f, 110f);
+
+            promptGroup = panelGo.AddComponent<CanvasGroup>();
+            promptGroup.blocksRaycasts = false;
+            promptGroup.interactable = false;
+            promptGroup.alpha = 0f;
+
+            promptText = CreateThemedLabel(
+                panelGo.transform,
+                "Text_RepositionPrompt",
+                "PULSA <color=#F5A623>R</color> PARA RECOLOCAR EL AUTOBÚS",
+                theme,
+                TextRole.Title,
+                LabelTone.OnDark,
+                56f,
+                TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                Vector2.zero,
+                new Vector2(1400f, 110f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            promptText.overflowMode = TextOverflowModes.Overflow;
+            promptText.raycastTarget = false;
+
+            Outline outline = promptText.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color32(18, 17, 15, 255);
+            outline.effectDistance = new Vector2(2.5f, -2.5f);
+            outline.useGraphicAlpha = true;
+
+            panelGo.SetActive(false);
+        }
+
         private static void CreateEventSystemIfNeeded()
         {
             if (UnityEngine.Object.FindAnyObjectByType<EventSystem>() != null)
@@ -160,92 +257,6 @@ namespace CampusBusDriver.Editor.Scaffolding
             {
                 eventSystemGo.AddComponent<StandaloneInputModule>();
             }
-        }
-
-        private static void BuildStressAndHornPanel(
-            Transform parent,
-            CampusUiThemeAsset theme,
-            out Image stressBarFill,
-            out TextMeshProUGUI stressText,
-            out TextMeshProUGUI hornStatusText)
-        {
-            GameObject panel = CreateThemedPanel(
-                parent,
-                "Panel_StressAndHorn",
-                theme,
-                PanelVariant.Panel,
-                new Vector2(0f, 1f),
-                new Vector2(0f, 1f),
-                new Vector2(0f, 1f),
-                new Vector2(24f, -22f),
-                new Vector2(360f, 104f));
-
-            stressText = CreateThemedLabel(
-                panel.transform,
-                "Text_Stress",
-                "Estrés: 0 %",
-                theme,
-                TextRole.Label,
-                LabelTone.OnDark,
-                20f,
-                TextAlignmentOptions.MidlineLeft,
-                new Vector2(0f, 1f),
-                new Vector2(0f, 1f),
-                new Vector2(0f, 1f),
-                new Vector2(16f, -12f),
-                new Vector2(328f, 28f),
-                FontStyles.Bold,
-                TextWrappingModes.NoWrap);
-
-            GameObject barBgGo = CreateUiObject("StressBar_Background", panel.transform);
-            RectTransform barBgRt = barBgGo.GetComponent<RectTransform>();
-            barBgRt.anchorMin = new Vector2(0f, 1f);
-            barBgRt.anchorMax = new Vector2(0f, 1f);
-            barBgRt.pivot = new Vector2(0f, 1f);
-            barBgRt.anchoredPosition = new Vector2(16f, -46f);
-            barBgRt.sizeDelta = new Vector2(328f, 12f);
-
-            Image barBgImg = barBgGo.AddComponent<Image>();
-            CampusUiTheme.ApplyImageSkin(
-                barBgImg,
-                theme.LedHousingSkin != null ? theme.LedHousingSkin : theme.PanelSkin,
-                Color.Lerp(theme.ProgressTrackBackground, theme.BorderGranite, 0.45f),
-                theme.LedHousingSkin != null ? Image.Type.Sliced : Image.Type.Simple);
-            barBgImg.raycastTarget = false;
-            CampusUiTheme.ApplyBorder(barBgGo, theme.BorderGranite, 1f);
-
-            GameObject barFillGo = CreateUiObject("StressBar_Fill", barBgGo.transform);
-            RectTransform barFillRt = barFillGo.GetComponent<RectTransform>();
-            barFillRt.anchorMin = Vector2.zero;
-            barFillRt.anchorMax = Vector2.one;
-            barFillRt.offsetMin = new Vector2(1f, 1f);
-            barFillRt.offsetMax = new Vector2(-1f, -1f);
-
-            stressBarFill = barFillGo.AddComponent<Image>();
-            stressBarFill.sprite = theme.PillSkin != null ? theme.PillSkin : theme.PanelSkin;
-            stressBarFill.color = theme.StressZoneGreen;
-            stressBarFill.type = Image.Type.Filled;
-            stressBarFill.fillMethod = Image.FillMethod.Horizontal;
-            stressBarFill.fillOrigin = (int)Image.OriginHorizontal.Left;
-            stressBarFill.fillAmount = 0f;
-            stressBarFill.raycastTarget = false;
-
-            hornStatusText = CreateThemedLabel(
-                panel.transform,
-                "Text_HornStatus",
-                "Claxon [H]: LISTO",
-                theme,
-                TextRole.Body,
-                LabelTone.MutedOnDark,
-                18f,
-                TextAlignmentOptions.MidlineLeft,
-                new Vector2(0f, 1f),
-                new Vector2(0f, 1f),
-                new Vector2(0f, 1f),
-                new Vector2(16f, -66f),
-                new Vector2(328f, 26f),
-                FontStyles.Normal,
-                TextWrappingModes.NoWrap);
         }
 
         private static void BuildNextStopLedPanel(
@@ -386,72 +397,260 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextWrappingModes.NoWrap);
         }
 
-        private static void BuildPassengersAndDoorsPanel(
+        private static void BuildCircularStatusIndicatorsPanel(
             Transform parent,
             CampusUiThemeAsset theme,
-            out TextMeshProUGUI occupancyText,
-            out Image doorIndicatorLight,
-            out TextMeshProUGUI doorsStateText)
+            Sprite circleSprite,
+            Sprite ringSprite,
+            Sprite doorsClosedSprite,
+            Sprite faceHappySprite,
+            Sprite passengerSprite,
+            Sprite hornSprite,
+            out GameObject panelStatusIndicators,
+            out Image stressCircleBg,
+            out Image stressRingFill,
+            out Image stressFaceIcon,
+            out Image passengersCircleBg,
+            out Image passengersAlertRing,
+            out Image passengersSilhouetteIcon,
+            out TextMeshProUGUI passengersCircleText,
+            out Image doorsCircleBg,
+            out Image doorsAlertRing,
+            out Image doorsStateIcon,
+            out Image hornCircleBg,
+            out Image hornContourFill,
+            out Image hornIcon,
+            out GameObject hornKeyBadge)
         {
-            GameObject panel = CreateThemedPanel(
-                parent,
-                "Panel_PassengersAndDoors",
-                theme,
-                PanelVariant.Panel,
-                new Vector2(0f, 0f),
-                new Vector2(0f, 0f),
-                new Vector2(0f, 0f),
-                new Vector2(24f, 22f),
-                new Vector2(430f, 104f));
+            panelStatusIndicators = CreateUiObject("Panel_StatusIndicators", parent);
+            RectTransform panelRt = panelStatusIndicators.GetComponent<RectTransform>();
+            panelRt.anchorMin = Vector2.zero;
+            panelRt.anchorMax = Vector2.zero;
+            panelRt.pivot = Vector2.zero;
+            panelRt.anchoredPosition = new Vector2(24f, 296f);
+            panelRt.sizeDelta = new Vector2(344f, 84f);
 
-            occupancyText = CreateThemedLabel(
-                panel.transform,
-                "Text_Occupancy",
-                "Pasajeros: 0 / 40",
+            const float circleSize = 76f;
+            const float yPos = 4f;
+            Vector2 innerCircleInset = new Vector2(-6f, -6f);
+
+            // 1. Indicador de Estrés (X = 0)
+            GameObject stressGo = CreateUiObject("Indicator_Stress", panelStatusIndicators.transform);
+            RectTransform stressRt = stressGo.GetComponent<RectTransform>();
+            stressRt.anchorMin = Vector2.zero;
+            stressRt.anchorMax = Vector2.zero;
+            stressRt.pivot = Vector2.zero;
+            stressRt.anchoredPosition = new Vector2(0f, yPos);
+            stressRt.sizeDelta = new Vector2(circleSize, circleSize);
+
+            CreateCircleImage("Shadow_Stress", stressGo.transform, circleSprite, theme.HardShadowColor, new Vector2(2f, -2f), Vector2.zero);
+            CreateCircleImage("Img_StressRingTrack", stressGo.transform, circleSprite, theme.LedHousingDark, Vector2.zero, Vector2.zero);
+
+            GameObject ringFillGo = CreateUiObject("Img_StressRingFill", stressGo.transform);
+            StretchFill(ringFillGo.GetComponent<RectTransform>());
+            stressRingFill = ringFillGo.AddComponent<Image>();
+            stressRingFill.sprite = ringSprite;
+            stressRingFill.color = theme.TextOnDark;
+            stressRingFill.type = Image.Type.Filled;
+            stressRingFill.fillMethod = Image.FillMethod.Radial360;
+            stressRingFill.fillOrigin = (int)Image.Origin360.Top;
+            stressRingFill.fillClockwise = true;
+            stressRingFill.fillAmount = 0f;
+            stressRingFill.preserveAspect = true;
+            stressRingFill.raycastTarget = false;
+
+            stressCircleBg = CreateCircleImage("Img_StressCircleBg", stressGo.transform, circleSprite, theme.BusGreenSoft, Vector2.zero, innerCircleInset);
+
+            GameObject faceGo = CreateUiObject("Icon_StressFace", stressGo.transform);
+            RectTransform faceRt = faceGo.GetComponent<RectTransform>();
+            faceRt.anchorMin = new Vector2(0.5f, 0.5f);
+            faceRt.anchorMax = new Vector2(0.5f, 0.5f);
+            faceRt.pivot = new Vector2(0.5f, 0.5f);
+            faceRt.anchoredPosition = Vector2.zero;
+            faceRt.sizeDelta = new Vector2(40f, 40f);
+            stressFaceIcon = faceGo.AddComponent<Image>();
+            stressFaceIcon.sprite = faceHappySprite;
+            stressFaceIcon.color = theme.TextOnDark;
+            stressFaceIcon.preserveAspect = true;
+            stressFaceIcon.raycastTarget = false;
+
+            // 2. Indicador de Pasajeros (X = 88)
+            GameObject passengersGo = CreateUiObject("Indicator_Passengers", panelStatusIndicators.transform);
+            RectTransform passengersRt = passengersGo.GetComponent<RectTransform>();
+            passengersRt.anchorMin = Vector2.zero;
+            passengersRt.anchorMax = Vector2.zero;
+            passengersRt.pivot = Vector2.zero;
+            passengersRt.anchoredPosition = new Vector2(88f, yPos);
+            passengersRt.sizeDelta = new Vector2(circleSize, circleSize);
+
+            CreateCircleImage("Shadow_Passengers", passengersGo.transform, circleSprite, theme.HardShadowColor, new Vector2(2f, -2f), Vector2.zero);
+            CreateCircleImage("Img_PassengersBorder", passengersGo.transform, circleSprite, theme.LedHousingDark, Vector2.zero, Vector2.zero);
+
+            passengersAlertRing = CreateCircleImage("Img_PassengersAlertRing", passengersGo.transform, ringSprite, theme.SignalAmber, Vector2.zero, Vector2.zero);
+            passengersAlertRing.enabled = false;
+
+            passengersCircleBg = CreateCircleImage("Img_PassengersCircleBg", passengersGo.transform, circleSprite, theme.BusGreenSoft, Vector2.zero, innerCircleInset);
+
+            GameObject paxIconGo = CreateUiObject("Icon_PassengerSilhouette", passengersGo.transform);
+            RectTransform paxIconRt = paxIconGo.GetComponent<RectTransform>();
+            paxIconRt.anchorMin = new Vector2(0.5f, 0.5f);
+            paxIconRt.anchorMax = new Vector2(0.5f, 0.5f);
+            paxIconRt.pivot = new Vector2(0.5f, 0.5f);
+            paxIconRt.anchoredPosition = new Vector2(0f, 12f);
+            paxIconRt.sizeDelta = new Vector2(28f, 28f);
+            passengersSilhouetteIcon = paxIconGo.AddComponent<Image>();
+            passengersSilhouetteIcon.sprite = passengerSprite;
+            passengersSilhouetteIcon.color = theme.TextOnDark;
+            passengersSilhouetteIcon.preserveAspect = true;
+            passengersSilhouetteIcon.raycastTarget = false;
+
+            passengersCircleText = CreateThemedLabel(
+                passengersGo.transform,
+                "Text_OccupancyValue",
+                "0/40",
                 theme,
-                TextRole.Data,
+                TextRole.Label,
                 LabelTone.OnDark,
-                22f,
-                TextAlignmentOptions.MidlineLeft,
-                new Vector2(0f, 1f),
-                new Vector2(0f, 1f),
-                new Vector2(0f, 1f),
-                new Vector2(18f, -14f),
-                new Vector2(394f, 34f),
+                18f,
+                TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0f, -16f),
+                new Vector2(68f, 24f),
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
+            passengersCircleText.overflowMode = TextOverflowModes.Overflow;
 
-            GameObject lightGo = CreateUiObject("Img_DoorIndicatorLight", panel.transform);
-            RectTransform lightRt = lightGo.GetComponent<RectTransform>();
-            lightRt.anchorMin = new Vector2(0f, 0f);
-            lightRt.anchorMax = new Vector2(0f, 0f);
-            lightRt.pivot = new Vector2(0f, 0f);
-            lightRt.anchoredPosition = new Vector2(18f, 18f);
-            lightRt.sizeDelta = new Vector2(18f, 18f);
+            // 3. Indicador de Puertas (X = 176)
+            GameObject doorsGo = CreateUiObject("Indicator_Doors", panelStatusIndicators.transform);
+            RectTransform doorsRt = doorsGo.GetComponent<RectTransform>();
+            doorsRt.anchorMin = Vector2.zero;
+            doorsRt.anchorMax = Vector2.zero;
+            doorsRt.pivot = Vector2.zero;
+            doorsRt.anchoredPosition = new Vector2(176f, yPos);
+            doorsRt.sizeDelta = new Vector2(circleSize, circleSize);
 
-            doorIndicatorLight = lightGo.AddComponent<Image>();
-            doorIndicatorLight.sprite = theme.PillSkin != null ? theme.PillSkin : theme.PanelSkin;
-            doorIndicatorLight.type = Image.Type.Simple;
-            doorIndicatorLight.preserveAspect = true;
-            doorIndicatorLight.color = theme.BusGreenSoft;
-            doorIndicatorLight.raycastTarget = false;
+            CreateCircleImage("Shadow_Doors", doorsGo.transform, circleSprite, theme.HardShadowColor, new Vector2(2f, -2f), Vector2.zero);
+            CreateCircleImage("Img_DoorsBorder", doorsGo.transform, circleSprite, theme.LedHousingDark, Vector2.zero, Vector2.zero);
 
-            doorsStateText = CreateThemedLabel(
-                panel.transform,
-                "Text_DoorsState",
-                "Puertas: CERRADAS",
+            doorsAlertRing = CreateCircleImage("Img_DoorsAlertRing", doorsGo.transform, ringSprite, theme.SignalAmber, Vector2.zero, Vector2.zero);
+            doorsAlertRing.enabled = false;
+
+            doorsCircleBg = CreateCircleImage("Img_DoorsCircleBg", doorsGo.transform, circleSprite, theme.BusGreenSoft, Vector2.zero, innerCircleInset);
+
+            GameObject doorsIconGo = CreateUiObject("Icon_DoubleDoors", doorsGo.transform);
+            RectTransform doorsIconRt = doorsIconGo.GetComponent<RectTransform>();
+            doorsIconRt.anchorMin = new Vector2(0.5f, 0.5f);
+            doorsIconRt.anchorMax = new Vector2(0.5f, 0.5f);
+            doorsIconRt.pivot = new Vector2(0.5f, 0.5f);
+            doorsIconRt.anchoredPosition = Vector2.zero;
+            doorsIconRt.sizeDelta = new Vector2(36f, 36f);
+            doorsStateIcon = doorsIconGo.AddComponent<Image>();
+            doorsStateIcon.sprite = doorsClosedSprite;
+            doorsStateIcon.color = theme.TextOnDark;
+            doorsStateIcon.preserveAspect = true;
+            doorsStateIcon.raycastTarget = false;
+
+            // 4. Indicador de Claxon (X = 264)
+            GameObject hornGo = CreateUiObject("Indicator_Horn", panelStatusIndicators.transform);
+            RectTransform hornRt = hornGo.GetComponent<RectTransform>();
+            hornRt.anchorMin = Vector2.zero;
+            hornRt.anchorMax = Vector2.zero;
+            hornRt.pivot = Vector2.zero;
+            hornRt.anchoredPosition = new Vector2(264f, yPos);
+            hornRt.sizeDelta = new Vector2(circleSize, circleSize);
+
+            CreateCircleImage("Shadow_Horn", hornGo.transform, circleSprite, theme.HardShadowColor, new Vector2(2f, -2f), Vector2.zero);
+            CreateCircleImage("Img_HornRingTrack", hornGo.transform, circleSprite, theme.LedHousingDark, Vector2.zero, Vector2.zero);
+
+            GameObject hornContourGo = CreateUiObject("Img_HornContourFill", hornGo.transform);
+            StretchFill(hornContourGo.GetComponent<RectTransform>());
+            hornContourFill = hornContourGo.AddComponent<Image>();
+            hornContourFill.sprite = ringSprite;
+            hornContourFill.color = theme.TextOnDark;
+            hornContourFill.type = Image.Type.Filled;
+            hornContourFill.fillMethod = Image.FillMethod.Radial360;
+            hornContourFill.fillOrigin = (int)Image.Origin360.Top;
+            hornContourFill.fillClockwise = true;
+            hornContourFill.fillAmount = 0f;
+            hornContourFill.preserveAspect = true;
+            hornContourFill.raycastTarget = false;
+
+            hornCircleBg = CreateCircleImage("Img_HornCircleBg", hornGo.transform, circleSprite, theme.BusGreenSoft, Vector2.zero, innerCircleInset);
+
+            GameObject hornIconGo = CreateUiObject("Icon_Horn", hornGo.transform);
+            RectTransform hornIconRt = hornIconGo.GetComponent<RectTransform>();
+            hornIconRt.anchorMin = new Vector2(0.5f, 0.5f);
+            hornIconRt.anchorMax = new Vector2(0.5f, 0.5f);
+            hornIconRt.pivot = new Vector2(0.5f, 0.5f);
+            hornIconRt.anchoredPosition = Vector2.zero;
+            hornIconRt.sizeDelta = new Vector2(36f, 36f);
+            hornIcon = hornIconGo.AddComponent<Image>();
+            hornIcon.sprite = hornSprite;
+            hornIcon.color = theme.TextOnDark;
+            hornIcon.preserveAspect = true;
+            hornIcon.raycastTarget = false;
+
+            hornKeyBadge = CreateUiObject("Badge_HornKey", hornGo.transform);
+            RectTransform badgeRt = hornKeyBadge.GetComponent<RectTransform>();
+            badgeRt.anchorMin = new Vector2(1f, 0f);
+            badgeRt.anchorMax = new Vector2(1f, 0f);
+            badgeRt.pivot = new Vector2(1f, 0f);
+            badgeRt.anchoredPosition = new Vector2(2f, -2f);
+            badgeRt.sizeDelta = new Vector2(22f, 22f);
+
+            Image badgeImg = hornKeyBadge.AddComponent<Image>();
+            Sprite badgeSkin = theme.PanelSkin != null ? theme.PanelSkin : theme.CardSkin;
+            CampusUiTheme.ApplyImageSkin(
+                badgeImg,
+                badgeSkin,
+                theme.PaperSurface,
+                badgeSkin != null ? Image.Type.Sliced : Image.Type.Simple);
+            badgeImg.raycastTarget = false;
+            CampusUiTheme.ApplyBorder(hornKeyBadge, theme.LedHousingDark, 1.5f);
+
+            TextMeshProUGUI badgeLabel = CreateThemedLabel(
+                hornKeyBadge.transform,
+                "Text_HornKey",
+                "H",
                 theme,
-                TextRole.Body,
-                LabelTone.MutedOnDark,
+                TextRole.Title,
+                LabelTone.OnPaper,
                 18f,
-                TextAlignmentOptions.MidlineLeft,
-                new Vector2(0f, 0f),
-                new Vector2(0f, 0f),
-                new Vector2(0f, 0f),
-                new Vector2(46f, 13f),
-                new Vector2(366f, 28f),
-                FontStyles.Normal,
+                TextAlignmentOptions.Center,
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(0.5f, 0.5f),
+                Vector2.zero,
+                Vector2.zero,
+                FontStyles.Bold,
                 TextWrappingModes.NoWrap);
+            badgeLabel.overflowMode = TextOverflowModes.Overflow;
+        }
+
+        private static Image CreateCircleImage(
+            string name,
+            Transform parent,
+            Sprite sprite,
+            Color color,
+            Vector2 anchoredOffset,
+            Vector2 sizeDeltaOffset)
+        {
+            GameObject go = CreateUiObject(name, parent);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredOffset;
+            rt.sizeDelta = sizeDeltaOffset;
+
+            Image img = go.AddComponent<Image>();
+            img.sprite = sprite;
+            img.color = color;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+            return img;
         }
 
         private static void BuildArcSpeedometerPanel(

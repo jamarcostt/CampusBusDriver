@@ -214,14 +214,14 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.05f).Within(1e-5f));
             Assert.That(stressBarFill.color, Is.EqualTo(ExpectedGreenColor));
             Assert.That(stressText.text, Is.EqualTo("Estrés: 5 %"));
-            Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: 3.0s"));
+            Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: 30.0s"));
             Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(0f).Within(1e-5f));
 
-            session.Horn.Advance(1.5);
-            Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: 1.5s"));
+            session.Horn.Advance(15.0);
+            Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: 15.0s"));
             Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(0.5f).Within(1e-5f));
 
-            session.Horn.Advance(1.5);
+            session.Horn.Advance(15.0);
             Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: LISTO"));
             Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(1f).Within(1e-5f));
 
@@ -304,9 +304,9 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(profile.CleanTimeReductionPerSecond, Is.EqualTo(0.5).Within(Tolerance));
             Assert.That(profile.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.05).Within(Tolerance));
 
-            Assert.That(profile.BaseCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
-            Assert.That(profile.CooldownReductionPerLevel, Is.EqualTo(0.35).Within(Tolerance));
-            Assert.That(profile.MinCooldownSeconds, Is.EqualTo(0.75).Within(Tolerance));
+            Assert.That(profile.BaseCooldownSeconds, Is.EqualTo(30.0).Within(Tolerance));
+            Assert.That(profile.CooldownReductionPerLevel, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(profile.MinCooldownSeconds, Is.EqualTo(10.0).Within(Tolerance));
             Assert.That(profile.MaxHornUpgradeLevel, Is.EqualTo(5));
 
             GameplayTuning tuning = profile.ToGameplayTuning();
@@ -324,9 +324,9 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(tuning.Stress.CleanTimeReductionPerSecond, Is.EqualTo(0.5).Within(Tolerance));
             Assert.That(tuning.Stress.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.05).Within(Tolerance));
 
-            Assert.That(tuning.Horn.BaseCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
-            Assert.That(tuning.Horn.CooldownReductionPerLevel, Is.EqualTo(0.35).Within(Tolerance));
-            Assert.That(tuning.Horn.MinCooldownSeconds, Is.EqualTo(0.75).Within(Tolerance));
+            Assert.That(tuning.Horn.BaseCooldownSeconds, Is.EqualTo(30.0).Within(Tolerance));
+            Assert.That(tuning.Horn.CooldownReductionPerLevel, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(tuning.Horn.MinCooldownSeconds, Is.EqualTo(10.0).Within(Tolerance));
             Assert.That(tuning.Horn.MaxHornUpgradeLevel, Is.EqualTo(5));
         }
     }

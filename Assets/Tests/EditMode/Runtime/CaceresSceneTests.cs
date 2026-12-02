@@ -374,13 +374,16 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(hud.RemainingClockText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener RemainingClockText enlazado.");
             Assert.That(hud.NextStopHeaderText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener NextStopHeaderText enlazado.");
             Assert.That(hud.NextStopLedDisplay, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener NextStopLedDisplay enlazado.");
-            Assert.That(hud.DoorIndicatorLight, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener DoorIndicatorLight enlazado.");
-            Assert.That(hud.StressBarFill, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener StressBarFill enlazado.");
-            Assert.That(hud.StressText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener StressText enlazado.");
-            Assert.That(hud.HornStatusText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener HornStatusText enlazado.");
 
             GameObject canvasHud = FindGameObjectInScene(scene, "Canvas_HUD");
             Assert.That(canvasHud, Is.Not.Null, $"[{scenePath}] Falta 'Canvas_HUD' en la escena.");
+
+            Transform panelStatusIndicators = canvasHud.transform.Find("Panel_StatusIndicators");
+            Assert.That(panelStatusIndicators, Is.Not.Null, $"[{scenePath}] Falta 'Panel_StatusIndicators' en Canvas_HUD.");
+            Assert.That(panelStatusIndicators.Find("Indicator_Stress"), Is.Not.Null, $"[{scenePath}] Falta 'Indicator_Stress' en Panel_StatusIndicators.");
+            Assert.That(panelStatusIndicators.Find("Indicator_Passengers"), Is.Not.Null, $"[{scenePath}] Falta 'Indicator_Passengers' en Panel_StatusIndicators.");
+            Assert.That(panelStatusIndicators.Find("Indicator_Doors"), Is.Not.Null, $"[{scenePath}] Falta 'Indicator_Doors' en Panel_StatusIndicators.");
+            Assert.That(panelStatusIndicators.Find("Indicator_Horn"), Is.Not.Null, $"[{scenePath}] Falta 'Indicator_Horn' en Panel_StatusIndicators.");
 
             TMP_Text[] hudTexts = canvasHud.GetComponentsInChildren<TMP_Text>(true);
             Assert.That(hudTexts.Length, Is.GreaterThan(0), $"[{scenePath}] 'Canvas_HUD' debe contener componentes TMP_Text.");

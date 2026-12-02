@@ -92,10 +92,47 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Luz indicadora circular del estado de puertas.")]
         [SerializeField] private Image _doorIndicatorLight;
 
+        [Header("Circular Status Indicators")]
+        [SerializeField] private GameObject _panelStatusIndicators;
+        [SerializeField] private Image _passengersCircleBackground;
+        [SerializeField] private Image _passengersAlertRing;
+        [SerializeField] private TMP_Text _passengersCircleText;
+        [SerializeField] private Image _passengersSilhouetteIcon;
+        [SerializeField] private Image _doorsCircleBackground;
+        [SerializeField] private Image _doorsAlertRing;
+        [SerializeField] private Image _doorsStateIcon;
+        [SerializeField] private Sprite _doorsClosedSprite;
+        [SerializeField] private Sprite _doorsOpenSprite;
+        [SerializeField] private Image _stressCircleBackground;
+        [SerializeField] private Image _stressRingFill;
+        [SerializeField] private Image _stressFaceIcon;
+        [SerializeField] private Sprite _faceHappySprite;
+        [SerializeField] private Sprite _faceNeutralSprite;
+        [SerializeField] private Sprite _faceStressedSprite;
+        [SerializeField] private float _alertBlinkSpeed = 6.0f;
+
+        [Header("Horn Circular Indicator")]
+        [SerializeField] private Image _hornCircleBackground;
+        [SerializeField] private Image _hornContourFill;
+        [SerializeField] private Image _hornIcon;
+        [SerializeField] private GameObject _hornKeyBadge;
+
+        [Header("Reposition Prompt UI")]
+        [Tooltip("Grupo de canvas para la notificación latente de recolocación cuando el autobús queda atascado.")]
+        [SerializeField] private CanvasGroup _repositionPromptGroup;
+
+        [Tooltip("Texto TMP de la notificación latente de recolocación.")]
+        [SerializeField] private TMP_Text _repositionPromptText;
+
+        [Tooltip("Velocidad de pulsación sinusoidal de la notificación de recolocación.")]
+        [SerializeField] private float _promptPulseSpeed = 2.2f;
+
         private int _lastCompletedStopIndex = -1;
         private int _boardedThisStop;
         private int _alightedThisStop;
         private bool _isSubscribed;
+        private float _doorsOpenDurationSeconds;
+        private bool _isStressMaxed;
 
         /// <summary>Tema visual resuelto para el HUD.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -199,8 +236,20 @@ namespace CampusBusDriver.Runtime.UI
 
         private void Update()
         {
+            if (_sessionController == null || _busController == null || _doorController == null)
+            {
+                ResolveReferences();
+                SubscribeEvents();
+            }
+
             UpdateSpeedometer();
+            UpdateClock();
+            UpdateOccupancy();
+            UpdateDoorsState();
             UpdateNextStop();
+            UpdateStressFromSession();
+            UpdateHornFromSession();
+            UpdateRepositionPrompt();
         }
 
         /// <summary>
@@ -497,7 +546,7 @@ namespace CampusBusDriver.Runtime.UI
 
         private void UpdateOccupancy()
         {
-            if (_occupancyText == null)
+            if (_occupancyText == null && _passengersCircleText == null && _passengersCircleBackground == null)
             {
                 return;
             }
@@ -518,24 +567,85 @@ namespace CampusBusDriver.Runtime.UI
                 }
             }
 
-            bool inStopWithDoorsOpen = _doorController != null &&
-                                      _doorController.AreDoorsOpen &&
-                                      _sessionController != null &&
-                                      _sessionController.CurrentStopIndex >= 0;
+            CampusUiThemeAsset resolvedTheme = Theme;
+            float ratio = capacity > 0 ? Mathf.Clamp01((float)count / capacity) : 0f;
 
-            if (inStopWithDoorsOpen)
+            if (_passengersCircleBackground != null)
             {
-                _occupancyText.text = $"Pasajeros: {count} / {capacity} (+{_boardedThisStop} / -{_alightedThisStop})";
+                if (ratio >= 0.8f)
+                {
+                    _passengersCircleBackground.color = resolvedTheme.AlertRed;
+                }
+                else if (ratio >= 0.5f)
+                {
+                    _passengersCircleBackground.color = resolvedTheme.SignalAmber;
+                }
+                else
+                {
+                    _passengersCircleBackground.color = resolvedTheme.BusGreenSoft;
+                }
             }
-            else
+
+            bool passengersFull = capacity > 0 && count >= capacity;
+            ApplyAlertBlink(_passengersAlertRing, passengersFull, resolvedTheme);
+
+            if (_passengersCircleText != null)
             {
-                _occupancyText.text = $"Pasajeros: {count} / {capacity}";
+                _passengersCircleText.text = $"{count}/{capacity}";
+            }
+
+            if (_occupancyText != null)
+            {
+                bool inStopWithDoorsOpen = _doorController != null &&
+                                          _doorController.AreDoorsOpen &&
+                                          _sessionController != null &&
+                                          _sessionController.CurrentStopIndex >= 0;
+
+                if (inStopWithDoorsOpen)
+                {
+                    _occupancyText.text = $"Pasajeros: {count} / {capacity} (+{_boardedThisStop} / -{_alightedThisStop})";
+                }
+                else
+                {
+                    _occupancyText.text = $"Pasajeros: {count} / {capacity}";
+                }
             }
         }
 
         private void UpdateDoorsState()
         {
-            bool open = _doorController != null && _doorController.AreDoorsOpen;
+            bool open = _doorController != null &&
+                        (_doorController.AreDoorsOpen || _doorController.DoorOpenRatio > 0.05f);
+            CampusUiThemeAsset resolvedTheme = Theme;
+
+            if (open)
+            {
+                _doorsOpenDurationSeconds += Time.deltaTime;
+            }
+            else
+            {
+                _doorsOpenDurationSeconds = 0f;
+            }
+
+            bool movingWithOpenDoors = _busController != null && _busController.CurrentSpeedKmh > 1.0f;
+            bool doorsAlert = open && (_doorsOpenDurationSeconds >= 10.0f || movingWithOpenDoors);
+            ApplyAlertBlink(_doorsAlertRing, doorsAlert, resolvedTheme);
+
+            if (_doorsCircleBackground != null)
+            {
+                _doorsCircleBackground.color = open ? resolvedTheme.AlertRed : resolvedTheme.BusGreenSoft;
+            }
+
+            if (_doorsStateIcon != null)
+            {
+                Sprite targetSprite = open ? _doorsOpenSprite : _doorsClosedSprite;
+                if (targetSprite != null)
+                {
+                    _doorsStateIcon.sprite = targetSprite;
+                }
+
+                _doorsStateIcon.color = resolvedTheme.TextOnDark;
+            }
 
             if (_doorsStateText != null)
             {
@@ -544,7 +654,6 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_doorIndicatorLight != null)
             {
-                CampusUiThemeAsset resolvedTheme = Theme;
                 _doorIndicatorLight.color = open ? resolvedTheme.SignalAmber : resolvedTheme.BusGreenSoft;
             }
         }
@@ -649,11 +758,64 @@ namespace CampusBusDriver.Runtime.UI
 
         private void ApplyStressSnapshot(StressSnapshot snapshot)
         {
-            Color zoneColor = Theme.GetStressZoneColor(snapshot.Zone);
+            CampusUiThemeAsset resolvedTheme = Theme;
+            Color zoneColor = resolvedTheme.GetStressZoneColor(snapshot.Zone);
+            float normalized = Mathf.Clamp01((float)snapshot.Normalized);
+            _isStressMaxed = normalized >= 0.999f;
+
+            if (_stressRingFill != null)
+            {
+                _stressRingFill.fillAmount = normalized;
+                if (_isStressMaxed)
+                {
+                    _stressRingFill.color = GetBlinkingAlertColor(resolvedTheme);
+                }
+                else
+                {
+                    _stressRingFill.color = resolvedTheme.TextOnDark;
+                }
+            }
+
+            Color circleColor;
+            Sprite faceSprite;
+            Color faceTint;
+            switch (snapshot.Zone)
+            {
+                case StressThresholdZone.Yellow:
+                    circleColor = resolvedTheme.SignalAmber;
+                    faceSprite = _faceNeutralSprite;
+                    faceTint = resolvedTheme.TextOnDark;
+                    break;
+                case StressThresholdZone.Red:
+                    circleColor = resolvedTheme.AlertRed;
+                    faceSprite = _faceStressedSprite;
+                    faceTint = resolvedTheme.TextOnDark;
+                    break;
+                default:
+                    circleColor = resolvedTheme.BusGreenSoft;
+                    faceSprite = _faceHappySprite;
+                    faceTint = resolvedTheme.TextOnDark;
+                    break;
+            }
+
+            if (_stressCircleBackground != null)
+            {
+                _stressCircleBackground.color = circleColor;
+            }
+
+            if (_stressFaceIcon != null)
+            {
+                if (faceSprite != null)
+                {
+                    _stressFaceIcon.sprite = faceSprite;
+                }
+
+                _stressFaceIcon.color = faceTint;
+            }
 
             if (_stressBarFill != null)
             {
-                _stressBarFill.fillAmount = Mathf.Clamp01((float)snapshot.Normalized);
+                _stressBarFill.fillAmount = normalized;
                 _stressBarFill.color = zoneColor;
             }
 
@@ -678,6 +840,32 @@ namespace CampusBusDriver.Runtime.UI
 
         private void ApplyHornSnapshot(HornSnapshot snapshot)
         {
+            CampusUiThemeAsset resolvedTheme = Theme;
+
+            if (_hornCircleBackground != null)
+            {
+                if (snapshot.IsReady)
+                {
+                    _hornCircleBackground.color = resolvedTheme.BusGreenSoft;
+                }
+                else if (snapshot.CooldownProgress >= 0.70)
+                {
+                    _hornCircleBackground.color = resolvedTheme.SignalAmber;
+                }
+                else
+                {
+                    _hornCircleBackground.color = resolvedTheme.AlertRed;
+                }
+            }
+
+            if (_hornContourFill != null)
+            {
+                _hornContourFill.fillAmount = snapshot.IsReady
+                    ? 0f
+                    : Mathf.Clamp01(1f - (float)snapshot.CooldownProgress);
+                _hornContourFill.color = resolvedTheme.TextOnDark;
+            }
+
             if (_hornStatusText != null)
             {
                 _hornStatusText.text = snapshot.IsReady
@@ -689,6 +877,72 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _hornCooldownFill.fillAmount = Mathf.Clamp01((float)snapshot.CooldownProgress);
             }
+        }
+
+        private void UpdateRepositionPrompt()
+        {
+            if (_repositionPromptGroup == null)
+            {
+                return;
+            }
+
+            bool isStuck = _sessionController != null &&
+                           _sessionController.BusController != null &&
+                           _sessionController.BusController.IsStuck;
+
+            if (isStuck)
+            {
+                if (!_repositionPromptGroup.gameObject.activeSelf)
+                {
+                    _repositionPromptGroup.gameObject.SetActive(true);
+                    if (_repositionPromptText != null && _repositionPromptText.fontSharedMaterial != null)
+                    {
+                        _repositionPromptText.outlineWidth = 0.25f;
+                        _repositionPromptText.outlineColor = new Color32(18, 17, 15, 255);
+                    }
+                }
+
+                float t = (Mathf.Sin(Time.time * _promptPulseSpeed) + 1f) * 0.5f;
+                _repositionPromptGroup.alpha = Mathf.Lerp(0.20f, 0.95f, t);
+            }
+            else
+            {
+                _repositionPromptGroup.alpha = 0f;
+                if (_repositionPromptGroup.gameObject.activeSelf)
+                {
+                    _repositionPromptGroup.gameObject.SetActive(false);
+                }
+            }
+        }
+
+        private void ApplyAlertBlink(Image alertRing, bool isActive, CampusUiThemeAsset resolvedTheme)
+        {
+            if (alertRing == null)
+            {
+                return;
+            }
+
+            if (isActive)
+            {
+                if (!alertRing.enabled)
+                {
+                    alertRing.enabled = true;
+                }
+
+                alertRing.color = GetBlinkingAlertColor(resolvedTheme);
+            }
+            else if (alertRing.enabled)
+            {
+                alertRing.enabled = false;
+            }
+        }
+
+        private Color GetBlinkingAlertColor(CampusUiThemeAsset resolvedTheme)
+        {
+            float pulse = (Mathf.Sin(Time.time * _alertBlinkSpeed) + 1f) * 0.5f;
+            Color c = resolvedTheme.SignalAmber;
+            c.a = Mathf.Lerp(0.18f, 1.0f, pulse);
+            return c;
         }
     }
 }

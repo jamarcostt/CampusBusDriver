@@ -207,7 +207,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
             Assert.That(session.Stress.ComfortLevel, Is.EqualTo(2));
             Assert.That(session.Horn.HornLevel, Is.EqualTo(4));
-            Assert.That(session.Horn.CooldownDurationSeconds, Is.EqualTo(1.60).Within(Tolerance));
+            Assert.That(session.Horn.CooldownDurationSeconds, Is.EqualTo(18.0).Within(Tolerance));
 
             // Sin pasajeros (carga 0): solo aplica la mejora de aceleración (1 + 4 * 0.08 = 1.32).
             Assert.That(bus.AccelerationMultiplier, Is.EqualTo(1.32f).Within(FloatTolerance));

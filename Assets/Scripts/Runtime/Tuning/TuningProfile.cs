@@ -152,13 +152,13 @@ namespace CampusBusDriver.Runtime.Tuning
 
         [Header("Horn Tuning (JUG-03, ECO-10)")]
         [Tooltip("Tiempo de enfriamiento base del claxon en segundos reales (JUG-03).")]
-        [SerializeField] private double _baseCooldownSeconds = 3.0;
+        [SerializeField] private double _baseCooldownSeconds = 30.0;
 
         [Tooltip("Reducción de enfriamiento por cada nivel de mejora del claxon (ECO-10).")]
-        [SerializeField] private double _cooldownReductionPerLevel = 0.35;
+        [SerializeField] private double _cooldownReductionPerLevel = 3.0;
 
         [Tooltip("Límite inferior del tiempo de enfriamiento del claxon en segundos reales.")]
-        [SerializeField] private double _minCooldownSeconds = 0.75;
+        [SerializeField] private double _minCooldownSeconds = 10.0;
 
         [Tooltip("Nivel máximo de mejora del claxon (ECO-10).")]
         [SerializeField] private int _maxHornUpgradeLevel = 5;
