@@ -71,9 +71,9 @@ namespace CampusBusDriver.Core.Tuning
 
         /// <summary>Valores por defecto definidos en la especificación.</summary>
         public static HornTuning Default => new HornTuning(
-            baseCooldownSeconds: 3.0,
-            cooldownReductionPerLevel: 0.35,
-            minCooldownSeconds: 0.75,
+            baseCooldownSeconds: 30.0,
+            cooldownReductionPerLevel: 3.0,
+            minCooldownSeconds: 10.0,
             maxHornUpgradeLevel: 5);
     }
 }
