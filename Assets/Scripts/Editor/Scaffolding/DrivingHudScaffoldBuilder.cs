@@ -552,6 +552,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             doorsStateIcon.preserveAspect = true;
             doorsStateIcon.raycastTarget = false;
 
+            CreateCircleKeyBadge(doorsGo.transform, "Badge_DoorsKey", "Text_DoorsKey", "E", theme);
+
             // 4. Indicador de Claxon (X = 264)
             GameObject hornGo = CreateUiObject("Indicator_Horn", panelStatusIndicators.transform);
             RectTransform hornRt = hornGo.GetComponent<RectTransform>();
@@ -592,15 +594,25 @@ namespace CampusBusDriver.Editor.Scaffolding
             hornIcon.preserveAspect = true;
             hornIcon.raycastTarget = false;
 
-            hornKeyBadge = CreateUiObject("Badge_HornKey", hornGo.transform);
-            RectTransform badgeRt = hornKeyBadge.GetComponent<RectTransform>();
+            hornKeyBadge = CreateCircleKeyBadge(hornGo.transform, "Badge_HornKey", "Text_HornKey", "H", theme);
+        }
+
+        private static GameObject CreateCircleKeyBadge(
+            Transform parent,
+            string badgeName,
+            string textName,
+            string keyText,
+            CampusUiThemeAsset theme)
+        {
+            GameObject keyBadge = CreateUiObject(badgeName, parent);
+            RectTransform badgeRt = keyBadge.GetComponent<RectTransform>();
             badgeRt.anchorMin = new Vector2(1f, 0f);
             badgeRt.anchorMax = new Vector2(1f, 0f);
             badgeRt.pivot = new Vector2(1f, 0f);
             badgeRt.anchoredPosition = new Vector2(2f, -2f);
             badgeRt.sizeDelta = new Vector2(22f, 22f);
 
-            Image badgeImg = hornKeyBadge.AddComponent<Image>();
+            Image badgeImg = keyBadge.AddComponent<Image>();
             Sprite badgeSkin = theme.PanelSkin != null ? theme.PanelSkin : theme.CardSkin;
             CampusUiTheme.ApplyImageSkin(
                 badgeImg,
@@ -608,12 +620,12 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme.PaperSurface,
                 badgeSkin != null ? Image.Type.Sliced : Image.Type.Simple);
             badgeImg.raycastTarget = false;
-            CampusUiTheme.ApplyBorder(hornKeyBadge, theme.LedHousingDark, 1.5f);
+            CampusUiTheme.ApplyBorder(keyBadge, theme.LedHousingDark, 1.5f);
 
             TextMeshProUGUI badgeLabel = CreateThemedLabel(
-                hornKeyBadge.transform,
-                "Text_HornKey",
-                "H",
+                keyBadge.transform,
+                textName,
+                keyText,
                 theme,
                 TextRole.Title,
                 LabelTone.OnPaper,
@@ -627,6 +639,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
             badgeLabel.overflowMode = TextOverflowModes.Overflow;
+            return keyBadge;
         }
 
         private static Image CreateCircleImage(

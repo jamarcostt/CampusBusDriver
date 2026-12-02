@@ -422,6 +422,12 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(doorsIndicator, Is.Not.Null, "Falta Indicator_Doors.");
             Assert.That(hornIndicator, Is.Not.Null, "Falta Indicator_Horn.");
 
+            Transform doorsKeyBadge = doorsIndicator.Find("Badge_DoorsKey");
+            Assert.That(doorsKeyBadge, Is.Not.Null, "Falta Badge_DoorsKey dentro de Indicator_Doors.");
+            TMP_Text doorsKeyText = doorsKeyBadge.GetComponentInChildren<TMP_Text>();
+            Assert.That(doorsKeyText, Is.Not.Null);
+            Assert.That(doorsKeyText.text, Is.EqualTo("E"));
+
             Transform hornKeyBadge = hornIndicator.Find("Badge_HornKey");
             Assert.That(hornKeyBadge, Is.Not.Null, "Falta Badge_HornKey dentro de Indicator_Horn.");
 
