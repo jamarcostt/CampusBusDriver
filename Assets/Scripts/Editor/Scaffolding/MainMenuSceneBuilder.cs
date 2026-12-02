@@ -3870,17 +3870,34 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme,
                 out _);
 
-            GameObject soundCard = CampusUiScaffoldKit.CreatePaperAccentCard(
+            GameObject settingsScroll = CampusUiScaffoldKit.CreateVerticalScrollContent(
                 settingsPanel.transform,
+                "Scroll_Settings",
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(20f, 114f),
+                new Vector2(-20f, -84f),
+                theme,
+                out RectTransform settingsContent);
+
+            ScrollRect settingsScrollRect = settingsScroll.GetComponent<ScrollRect>();
+            if (settingsScrollRect != null)
+            {
+                settingsScrollRect.horizontal = false;
+            }
+
+            GameObject soundCard = CampusUiScaffoldKit.CreatePaperAccentCard(
+                settingsContent,
                 "Card_SettingsSound",
-                new Vector2(28f, -88f),
-                new Vector2(984f, 300f),
+                Vector2.zero,
+                new Vector2(982f, 300f),
                 theme,
                 out Image soundAccentStripe);
             if (soundAccentStripe != null)
             {
                 soundAccentStripe.gameObject.SetActive(false);
             }
+            ConfigureSettingsCardLayout(soundCard, 300f);
 
             CreateText(
                 soundCard.transform,
@@ -3931,16 +3948,17 @@ namespace CampusBusDriver.Editor.Scaffolding
                 out TMP_Text sfxValText);
 
             GameObject gameCard = CampusUiScaffoldKit.CreatePaperAccentCard(
-                settingsPanel.transform,
+                settingsContent,
                 "Card_SettingsGame",
-                new Vector2(28f, -402f),
-                new Vector2(984f, 360f),
+                Vector2.zero,
+                new Vector2(982f, 360f),
                 theme,
                 out Image gameAccentStripe);
             if (gameAccentStripe != null)
             {
                 gameAccentStripe.gameObject.SetActive(false);
             }
+            ConfigureSettingsCardLayout(gameCard, 360f);
 
             CreateText(
                 gameCard.transform,
@@ -4011,6 +4029,37 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(944f, 64f),
                 theme,
                 out _);
+
+            GameObject controlsCard = CampusUiScaffoldKit.CreatePaperAccentCard(
+                settingsContent,
+                "Card_SettingsControls",
+                Vector2.zero,
+                new Vector2(982f, 440f),
+                theme,
+                out Image controlsAccentStripe);
+            if (controlsAccentStripe != null)
+            {
+                controlsAccentStripe.gameObject.SetActive(false);
+            }
+            ConfigureSettingsCardLayout(controlsCard, 440f);
+
+            CreateText(
+                controlsCard.transform,
+                "Text_ControlsSection",
+                "CONTROLES",
+                theme.SectionHeaderSize,
+                TextRole.SectionHeader,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkMuted,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(24f, -18f), new Vector2(440f, 30f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            Sprite keycapSkin = theme.CardSkin != null ? theme.CardSkin : theme.PillSkin;
+            CreateControlsDiagram(controlsCard.transform, theme, keycapSkin);
 
             // Resumen textual oculto: conserva el contrato de datos con el controller.
             TextMeshProUGUI settingsSummaryText = CreateText(
@@ -5545,6 +5594,197 @@ namespace CampusBusDriver.Editor.Scaffolding
             {
                 prop.GetArrayElementAtIndex(i).stringValue = items[i];
             }
+        }
+
+        private static void ConfigureSettingsCardLayout(GameObject card, float height)
+        {
+            LayoutElement layout = card.AddComponent<LayoutElement>();
+            layout.preferredHeight = height;
+            layout.minHeight = height;
+            layout.flexibleWidth = 1f;
+        }
+
+        private static void CreateControlsDiagram(Transform parent, CampusUiThemeAsset theme, Sprite keycapSkin)
+        {
+            GameObject diagramGo = new GameObject("Diagram_Controls", typeof(RectTransform));
+            diagramGo.transform.SetParent(parent, false);
+            RectTransform diagramRt = diagramGo.GetComponent<RectTransform>();
+            diagramRt.anchorMin = Vector2.zero;
+            diagramRt.anchorMax = Vector2.one;
+            diagramRt.offsetMin = Vector2.zero;
+            diagramRt.offsetMax = Vector2.zero;
+
+            Transform diagramParent = diagramGo.transform;
+
+            // Keycaps
+            CreateDiagramKeycap(diagramParent, "Key_W", "W", new Vector2(300f, -166f), new Vector2(56f, 56f), 26f, theme, keycapSkin);
+            CreateDiagramKeycap(diagramParent, "Key_S", "S", new Vector2(300f, -232f), new Vector2(56f, 56f), 26f, theme, keycapSkin);
+            CreateDiagramKeycap(diagramParent, "Key_A", "A", new Vector2(236f, -232f), new Vector2(56f, 56f), 26f, theme, keycapSkin);
+            CreateDiagramKeycap(diagramParent, "Key_D", "D", new Vector2(364f, -232f), new Vector2(56f, 56f), 26f, theme, keycapSkin);
+            CreateDiagramKeycap(diagramParent, "Key_Space", "ESPACIO", new Vector2(300f, -374f), new Vector2(200f, 48f), 20f, theme, keycapSkin);
+            CreateDiagramKeycap(diagramParent, "Key_E", "E", new Vector2(610f, -166f), new Vector2(56f, 56f), 26f, theme, keycapSkin);
+            CreateDiagramKeycap(diagramParent, "Key_R", "R", new Vector2(674f, -166f), new Vector2(56f, 56f), 26f, theme, keycapSkin);
+            CreateDiagramKeycap(diagramParent, "Key_H", "H", new Vector2(674f, -300f), new Vector2(56f, 56f), 26f, theme, keycapSkin);
+
+            // Arrows
+            CreateDiagramArrow(diagramParent, "Arrow_W", new Vector2(300f, -106f), new Vector2(300f, -134f), theme.BusGreen);
+            CreateDiagramArrow(diagramParent, "Arrow_S", new Vector2(300f, -292f), new Vector2(300f, -264f), theme.BusGreen);
+            CreateDiagramArrow(diagramParent, "Arrow_A", new Vector2(172f, -232f), new Vector2(200f, -232f), theme.BusGreen);
+            CreateDiagramArrow(diagramParent, "Arrow_D", new Vector2(400f, -232f), new Vector2(428f, -232f), theme.BusGreen);
+            CreateDiagramArrow(diagramParent, "Arrow_Space", new Vector2(408f, -374f), new Vector2(438f, -374f), theme.BusGreen);
+            CreateDiagramArrow(diagramParent, "Arrow_E", new Vector2(610f, -106f), new Vector2(610f, -134f), theme.BusGreen);
+            CreateDiagramArrow(diagramParent, "Arrow_R", new Vector2(710f, -166f), new Vector2(738f, -166f), theme.BusGreen);
+            CreateDiagramArrow(diagramParent, "Arrow_H", new Vector2(710f, -300f), new Vector2(738f, -300f), theme.BusGreen);
+
+            // Labels
+            CreateDiagramLabel(diagramParent, "Label_W", "ACELERAR", new Vector2(300f, -86f), new Vector2(160f, 28f), 19f, TextAlignmentOptions.Center, theme);
+            CreateDiagramLabel(diagramParent, "Label_S", "FRENAR / MARCHA ATRÁS", new Vector2(300f, -312f), new Vector2(280f, 28f), 19f, TextAlignmentOptions.Center, theme);
+            CreateDiagramLabel(diagramParent, "Label_A", "GIRAR A LA\nIZQUIERDA", new Vector2(96f, -232f), new Vector2(140f, 48f), 18f, TextAlignmentOptions.Center, theme);
+            CreateDiagramLabel(diagramParent, "Label_D", "GIRAR A LA\nDERECHA", new Vector2(500f, -232f), new Vector2(130f, 48f), 18f, TextAlignmentOptions.MidlineLeft, theme);
+            CreateDiagramLabel(diagramParent, "Label_Space", "FRENO DE MANO", new Vector2(515f, -374f), new Vector2(140f, 28f), 19f, TextAlignmentOptions.MidlineLeft, theme);
+            CreateDiagramLabel(diagramParent, "Label_E", "ABRIR / CERRAR\nPUERTAS", new Vector2(610f, -84f), new Vector2(180f, 48f), 18f, TextAlignmentOptions.Center, theme);
+            CreateDiagramLabel(diagramParent, "Label_R", "RECOLOCAR\nAUTOBÚS", new Vector2(815f, -166f), new Vector2(140f, 48f), 18f, TextAlignmentOptions.MidlineLeft, theme);
+            CreateDiagramLabel(diagramParent, "Label_H", "CLAXON", new Vector2(785f, -300f), new Vector2(80f, 28f), 19f, TextAlignmentOptions.MidlineLeft, theme);
+        }
+
+        private static void CreateDiagramKeycap(
+            Transform parent,
+            string name,
+            string label,
+            Vector2 center,
+            Vector2 size,
+            float fontSize,
+            CampusUiThemeAsset theme,
+            Sprite keycapSkin)
+        {
+            Vector2 topLeftAnchor = new Vector2(0f, 1f);
+            Vector2 centerPivot = new Vector2(0.5f, 0.5f);
+
+            GameObject keyGo = CreateSkinnedBorderedPanel(
+                parent,
+                name,
+                keycapSkin,
+                theme.SurfaceElevated,
+                theme.BorderGranite,
+                topLeftAnchor,
+                topLeftAnchor,
+                centerPivot,
+                center,
+                size,
+                1.2f,
+                keycapSkin != null ? Image.Type.Sliced : Image.Type.Simple);
+
+            Image keyImg = keyGo.GetComponent<Image>();
+            if (keyImg != null)
+            {
+                keyImg.raycastTarget = false;
+            }
+
+            CampusUiTheme.ApplyHardShadow(keyGo, theme.HardShadowColor, theme.HardShadowOffset);
+
+            CreateText(
+                keyGo.transform,
+                $"Text_{name}",
+                label,
+                fontSize,
+                TextRole.Label,
+                TextAlignmentOptions.Center,
+                theme.TextOnDark,
+                Vector2.zero,
+                Vector2.one,
+                centerPivot,
+                Vector2.zero,
+                Vector2.zero,
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+        }
+
+        private static void CreateDiagramArrow(
+            Transform parent,
+            string name,
+            Vector2 start,
+            Vector2 end,
+            Color color)
+        {
+            GameObject arrowGo = new GameObject(name, typeof(RectTransform));
+            arrowGo.transform.SetParent(parent, false);
+            RectTransform arrowRt = arrowGo.GetComponent<RectTransform>();
+            arrowRt.anchorMin = new Vector2(0f, 1f);
+            arrowRt.anchorMax = new Vector2(0f, 1f);
+            arrowRt.pivot = new Vector2(0.5f, 0.5f);
+            arrowRt.anchoredPosition = Vector2.zero;
+            arrowRt.sizeDelta = Vector2.zero;
+
+            Vector2 delta = end - start;
+            float length = delta.magnitude;
+            float angle = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
+
+            const float thickness = 2.5f;
+            const float headLength = 7f;
+            const float headAngle = 140f;
+
+            CreateDiagramSegment(arrowGo.transform, "Shaft", start, length, thickness, angle, color);
+            CreateDiagramSegment(arrowGo.transform, "TipA", end, headLength, thickness, angle + headAngle, color);
+            CreateDiagramSegment(arrowGo.transform, "TipB", end, headLength, thickness, angle - headAngle, color);
+        }
+
+        private static void CreateDiagramSegment(
+            Transform parent,
+            string name,
+            Vector2 origin,
+            float length,
+            float thickness,
+            float angleDeg,
+            Color color)
+        {
+            GameObject segGo = new GameObject(name, typeof(RectTransform), typeof(Image));
+            segGo.transform.SetParent(parent, false);
+
+            RectTransform rt = segGo.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0f, 0.5f);
+            rt.anchoredPosition = origin;
+            rt.sizeDelta = new Vector2(length, thickness);
+            rt.localRotation = Quaternion.Euler(0f, 0f, angleDeg);
+
+            Image img = segGo.GetComponent<Image>();
+            img.color = color;
+            img.raycastTarget = false;
+        }
+
+        private static void CreateDiagramLabel(
+            Transform parent,
+            string name,
+            string text,
+            Vector2 center,
+            Vector2 size,
+            float fontSize,
+            TextAlignmentOptions alignment,
+            CampusUiThemeAsset theme)
+        {
+            Vector2 topLeftAnchor = new Vector2(0f, 1f);
+            Vector2 centerPivot = new Vector2(0.5f, 0.5f);
+
+            CreateText(
+                parent,
+                name,
+                text,
+                fontSize,
+                TextRole.Label,
+                alignment,
+                theme.InkDark,
+                topLeftAnchor,
+                topLeftAnchor,
+                centerPivot,
+                center,
+                size,
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.Normal,
+                TextOverflowModes.Overflow);
         }
 
         private static void EnsureDirectoryExists(string path)
