@@ -1,5 +1,6 @@
 using UnityEngine;
 using CampusBusDriver.Core.Powertrain;
+using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Runtime.Input;
 
 namespace CampusBusDriver.Runtime.Bus
@@ -60,6 +61,7 @@ namespace CampusBusDriver.Runtime.Bus
 
         private Rigidbody _rigidbody;
         private AutomaticTransmission _transmission;
+        private readonly BusStuckDetector _stuckDetector = new BusStuckDetector();
         private float _steeringMultiplier = 1f;
         private float _topSpeedMultiplier = 1f;
         private float _accelerationMultiplier = 1f;
@@ -69,6 +71,15 @@ namespace CampusBusDriver.Runtime.Bus
 
         /// <summary>Indica si el autobús se encuentra prácticamente detenido (velocidad inferior a 1 km/h).</summary>
         public bool IsStopped => CurrentSpeedKmh < 1.0f;
+
+        /// <summary>Indica si el autobús ha quedado atascado o volcado según el detector de dominio.</summary>
+        public bool IsStuck => _stuckDetector.IsStuck;
+
+        /// <summary>Motivo actual del atasco detectado por el sistema de dominio.</summary>
+        public BusStuckReason StuckReason => _stuckDetector.Reason;
+
+        /// <summary>Estado detallado actual del detector de atasco del autobús.</summary>
+        public BusStuckState StuckState => _stuckDetector.CurrentState;
 
         /// <summary>Referencia al Rigidbody del autobús.</summary>
         public Rigidbody Rigidbody => GetRigidbody();
@@ -203,6 +214,32 @@ namespace CampusBusDriver.Runtime.Bus
         {
             ApplySteering();
             ApplyDriveAndBraking();
+
+            float throttle = _inputReader != null ? _inputReader.ThrottleInput : 0f;
+            float brake = _inputReader != null ? _inputReader.BrakeInput : 0f;
+
+            bool frontLeftGrounded = _frontLeftWheel != null && _frontLeftWheel.isGrounded;
+            bool frontRightGrounded = _frontRightWheel != null && _frontRightWheel.isGrounded;
+            bool rearLeftGrounded = _rearLeftWheel != null && _rearLeftWheel.isGrounded;
+            bool rearRightGrounded = _rearRightWheel != null && _rearRightWheel.isGrounded;
+
+            int groundedCount =
+                (frontLeftGrounded ? 1 : 0) +
+                (frontRightGrounded ? 1 : 0) +
+                (rearLeftGrounded ? 1 : 0) +
+                (rearRightGrounded ? 1 : 0);
+            bool driveWheelsGrounded = rearLeftGrounded || rearRightGrounded;
+            float linearSpeedSqr = _rigidbody != null ? _rigidbody.linearVelocity.sqrMagnitude : 0f;
+
+            _stuckDetector.Evaluate(
+                Time.fixedDeltaTime,
+                CurrentSpeedKmh,
+                linearSpeedSqr,
+                throttle,
+                brake,
+                Vector3.Dot(transform.up, Vector3.up),
+                groundedCount,
+                driveWheelsGrounded);
         }
 
         private void ApplySteering()
@@ -427,6 +464,44 @@ namespace CampusBusDriver.Runtime.Bus
             }
 
             return Mathf.Max(0.1f, value);
+        }
+
+        /// <summary>
+        /// Teletransporta el autobús a una pose segura, anula inercias y torques residuales
+        /// y reinicia el detector de atasco.
+        /// </summary>
+        public void TeleportAndResetPhysics(Vector3 targetPosition, Quaternion targetRotation)
+        {
+            transform.SetPositionAndRotation(targetPosition, targetRotation);
+
+            Rigidbody rb = GetRigidbody();
+            if (rb != null)
+            {
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+                rb.position = targetPosition;
+                rb.rotation = targetRotation;
+            }
+
+            ResetWheelCollider(_frontLeftWheel);
+            ResetWheelCollider(_frontRightWheel);
+            ResetWheelCollider(_rearLeftWheel);
+            ResetWheelCollider(_rearRightWheel);
+
+            Physics.SyncTransforms();
+            _stuckDetector.Reset();
+        }
+
+        private static void ResetWheelCollider(WheelCollider wheel)
+        {
+            if (wheel == null)
+            {
+                return;
+            }
+
+            wheel.motorTorque = 0f;
+            wheel.brakeTorque = 0f;
+            wheel.steerAngle = 0f;
         }
 
         /// <summary>

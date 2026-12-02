@@ -130,6 +130,12 @@ namespace CampusBusDriver.Runtime.Session
         private float _boardingTimer;
         private bool _isInitialized;
         private readonly List<StopZoneTrigger> _registeredTriggers = new List<StopZoneTrigger>();
+        private Vector3 _initialSpawnPosition;
+        private Quaternion _initialSpawnRotation = Quaternion.identity;
+        private bool _hasInitialSpawnPose;
+        private int _lastPassedStopIndex = -1;
+        private Transform _lastPassedStopTransform;
+        private StopZoneTrigger _lastPassedStopTrigger;
 
         /// <summary>Reloj de la jornada (horas 09:00 - 12:00).</summary>
         public ShiftClock Clock => _shiftClock;
@@ -247,6 +253,9 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Controlador de autobús enlazado.</summary>
         public BusController BusController => _busController;
 
+        /// <summary>Índice de la última parada superada por el autobús (-1 si aún no ha pasado ninguna).</summary>
+        public int LastPassedStopIndex => _lastPassedStopIndex;
+
         /// <summary>Controlador de puertas enlazado.</summary>
         public BusDoorController DoorController => _doorController;
 
@@ -305,6 +314,13 @@ namespace CampusBusDriver.Runtime.Session
 
         private void Start()
         {
+            if (_busController != null && !_hasInitialSpawnPose)
+            {
+                _initialSpawnPosition = _busController.transform.position;
+                _initialSpawnRotation = _busController.transform.rotation;
+                _hasInitialSpawnPose = true;
+            }
+
             RegisterAllStopTriggers();
 
             if (_autoStartShift && !IsShiftActive && !IsShiftFinished)
@@ -963,6 +979,13 @@ namespace CampusBusDriver.Runtime.Session
                 OnStopVisitCompleted?.Invoke(visitResult);
             }
 
+            if (trigger != null)
+            {
+                _lastPassedStopIndex = trigger.StopIndex;
+                _lastPassedStopTransform = trigger.transform;
+                _lastPassedStopTrigger = trigger;
+            }
+
             if (_activeStopTrigger == trigger)
             {
                 _activeStopTrigger = null;
@@ -1126,6 +1149,7 @@ namespace CampusBusDriver.Runtime.Session
             if (_inputReader != null)
             {
                 _inputReader.OnHornTriggered -= HandleInputHornTriggered;
+                _inputReader.OnRepositionTriggered -= HandleInputRepositionTriggered;
             }
 
             _inputReader = inputReader;
@@ -1133,6 +1157,7 @@ namespace CampusBusDriver.Runtime.Session
             if (_inputReader != null)
             {
                 _inputReader.OnHornTriggered += HandleInputHornTriggered;
+                _inputReader.OnRepositionTriggered += HandleInputRepositionTriggered;
             }
         }
 
@@ -1180,6 +1205,7 @@ namespace CampusBusDriver.Runtime.Session
             if (_inputReader != null)
             {
                 _inputReader.OnHornTriggered += HandleInputHornTriggered;
+                _inputReader.OnRepositionTriggered += HandleInputRepositionTriggered;
             }
 
             if (_collisionMonitor != null)
@@ -1219,6 +1245,7 @@ namespace CampusBusDriver.Runtime.Session
             if (_inputReader != null)
             {
                 _inputReader.OnHornTriggered -= HandleInputHornTriggered;
+                _inputReader.OnRepositionTriggered -= HandleInputRepositionTriggered;
             }
 
             if (_collisionMonitor != null)
@@ -1331,6 +1358,90 @@ namespace CampusBusDriver.Runtime.Session
         private void HandleHornStateChanged(HornSnapshot snapshot) => OnHornStateChanged?.Invoke(snapshot);
 
         private void HandleInputHornTriggered() => TryTriggerHorn();
+
+        private void HandleInputRepositionTriggered()
+        {
+            if (_busController == null || !_busController.IsStuck)
+            {
+                return;
+            }
+
+            RepositionBusToLastStop();
+        }
+
+        /// <summary>
+        /// Recoloca el autobús en el carril junto a la última parada superada (o en el spawn inicial si no hay ninguna),
+        /// cerrando puertas e intercambios en curso, reseteando físicas y alineando la cámara al instante.
+        /// </summary>
+        public RepositionTarget RepositionBusToLastStop()
+        {
+            if (_doorController != null && (_doorController.AreDoorsOpen || _doorController.IsTransitioning))
+            {
+                _doorController.CloseDoors();
+            }
+
+            _alightingTimer = 0f;
+            _boardingTimer = 0f;
+
+            if (_stopEvaluationService != null && _stopEvaluationService.IsTracking)
+            {
+                _stopEvaluationService.ExitStop();
+            }
+
+            _activeStopTrigger = null;
+            _isNearCurb = false;
+
+            RepositionTarget target;
+            Vector3 targetPos;
+            Quaternion targetRot;
+
+            if (_lastPassedStopIndex >= 0 && _lastPassedStopTransform != null)
+            {
+                Vector3 basePos = _lastPassedStopTransform.position;
+                if (_lastPassedStopTrigger != null && _lastPassedStopTrigger.CurbMarker != null)
+                {
+                    Vector3 curbPos = _lastPassedStopTrigger.CurbMarker.position;
+                    basePos = new Vector3(curbPos.x, basePos.y, curbPos.z) - (_lastPassedStopTransform.right * 2.5f);
+                }
+
+                float targetY = _hasInitialSpawnPose ? _initialSpawnPosition.y : basePos.y + 0.49f;
+                Vector3 rayOrigin = new Vector3(basePos.x, basePos.y + 5f, basePos.z);
+                if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit hit, 20f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                {
+                    targetY = hit.point.y + 0.49f;
+                }
+
+                targetPos = new Vector3(basePos.x, targetY, basePos.z);
+                targetRot = _lastPassedStopTransform.rotation;
+                target = new RepositionTarget(_lastPassedStopIndex, isInitialSpawn: false);
+            }
+            else
+            {
+                if (!_hasInitialSpawnPose && _busController != null)
+                {
+                    _initialSpawnPosition = _busController.transform.position;
+                    _initialSpawnRotation = _busController.transform.rotation;
+                    _hasInitialSpawnPose = true;
+                }
+
+                targetPos = _initialSpawnPosition;
+                targetRot = _initialSpawnRotation;
+                target = new RepositionTarget(-1, isInitialSpawn: true);
+            }
+
+            if (_busController != null)
+            {
+                _busController.TeleportAndResetPhysics(targetPos, targetRot);
+            }
+
+            CameraFollow cameraFollow = FindAnyObjectByType<CameraFollow>();
+            if (cameraFollow != null)
+            {
+                cameraFollow.SnapToTarget();
+            }
+
+            return target;
+        }
 
         private void HandleObstacleCollision(string details) => RecordCollision(details);
 
