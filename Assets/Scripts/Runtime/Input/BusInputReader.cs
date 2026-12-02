@@ -24,6 +24,9 @@ namespace CampusBusDriver.Runtime.Input
         [Tooltip("Tecla asignada para activar el claxon.")]
         [SerializeField] private Key _hornKey = Key.H;
 
+        [Tooltip("Tecla asignada para recolocar el autobús si queda atascado.")]
+        [SerializeField] private Key _repositionKey = Key.R;
+
         [Tooltip("Si está activo, invierte el sentido horizontal de la dirección leída del hardware.")]
         [SerializeField] private bool _invertSteering;
 
@@ -67,6 +70,13 @@ namespace CampusBusDriver.Runtime.Input
             set => _hornKey = value;
         }
 
+        /// <summary>Tecla asignada para recolocar el autobús si queda atascado.</summary>
+        public Key RepositionKey
+        {
+            get => _repositionKey;
+            set => _repositionKey = value;
+        }
+
         /// <summary>Indica si se invierte el sentido de la dirección leída del hardware.</summary>
         public bool InvertSteering
         {
@@ -79,6 +89,9 @@ namespace CampusBusDriver.Runtime.Input
 
         /// <summary>Evento emitido al accionar el claxon.</summary>
         public event Action OnHornTriggered;
+
+        /// <summary>Evento emitido al accionar la recolocación del autobús.</summary>
+        public event Action OnRepositionTriggered;
 
         private void Update()
         {
@@ -98,6 +111,7 @@ namespace CampusBusDriver.Runtime.Input
             bool handbrake = false;
             bool toggleDoors = false;
             bool hornPressed = false;
+            bool repositionPressed = false;
 
             Keyboard keyboard = Keyboard.current;
             if (keyboard != null)
@@ -142,6 +156,12 @@ namespace CampusBusDriver.Runtime.Input
                 if (keyboard.hKey.wasPressedThisFrame || (_hornKey != Key.None && keyboard[_hornKey].wasPressedThisFrame))
                 {
                     hornPressed = true;
+                }
+
+                // Recolocación (R por defecto o tecla configurada)
+                if (keyboard.rKey.wasPressedThisFrame || (_repositionKey != Key.None && keyboard[_repositionKey].wasPressedThisFrame))
+                {
+                    repositionPressed = true;
                 }
             }
 
@@ -190,6 +210,12 @@ namespace CampusBusDriver.Runtime.Input
                 {
                     hornPressed = true;
                 }
+
+                // Recolocación (Botón Select)
+                if (gamepad.selectButton.wasPressedThisFrame)
+                {
+                    repositionPressed = true;
+                }
             }
 
             if (_invertSteering)
@@ -210,6 +236,11 @@ namespace CampusBusDriver.Runtime.Input
             if (hornPressed)
             {
                 TriggerHorn();
+            }
+
+            if (repositionPressed)
+            {
+                TriggerReposition();
             }
         }
 
@@ -238,6 +269,14 @@ namespace CampusBusDriver.Runtime.Input
         public void TriggerHorn()
         {
             OnHornTriggered?.Invoke();
+        }
+
+        /// <summary>
+        /// Dispara manualmente el evento de recolocación del autobús.
+        /// </summary>
+        public void TriggerReposition()
+        {
+            OnRepositionTriggered?.Invoke();
         }
     }
 }
