@@ -150,7 +150,7 @@ namespace CampusBusDriver.Tests.EditMode.Economy
             Assert.That(level0.AccelerationMultiplier, Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(level0.DoorFlowDurationMultiplier, Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(level0.StressIncreaseMultiplier, Is.EqualTo(1.0).Within(Tolerance));
-            Assert.That(level0.HornCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(level0.HornCooldownSeconds, Is.EqualTo(30.0).Within(Tolerance));
 
             AppliedUpgradeModifiers level3 = AppliedUpgradeModifiers.FromLevels(
                 handlingLevel: 3,
@@ -168,7 +168,7 @@ namespace CampusBusDriver.Tests.EditMode.Economy
             Assert.That(level3.AccelerationMultiplier, Is.EqualTo(1.24).Within(Tolerance));
             Assert.That(level3.DoorFlowDurationMultiplier, Is.EqualTo(0.70).Within(Tolerance));
             Assert.That(level3.StressIncreaseMultiplier, Is.EqualTo(0.70).Within(Tolerance));
-            Assert.That(level3.HornCooldownSeconds, Is.EqualTo(1.95).Within(Tolerance));
+            Assert.That(level3.HornCooldownSeconds, Is.EqualTo(21.0).Within(Tolerance));
 
             AppliedUpgradeModifiers level5 = AppliedUpgradeModifiers.FromLevels(
                 handlingLevel: 5,
@@ -186,7 +186,7 @@ namespace CampusBusDriver.Tests.EditMode.Economy
             Assert.That(level5.AccelerationMultiplier, Is.EqualTo(1.40).Within(Tolerance));
             Assert.That(level5.DoorFlowDurationMultiplier, Is.EqualTo(0.50).Within(Tolerance));
             Assert.That(level5.StressIncreaseMultiplier, Is.EqualTo(0.50).Within(Tolerance));
-            Assert.That(level5.HornCooldownSeconds, Is.EqualTo(1.25).Within(Tolerance));
+            Assert.That(level5.HornCooldownSeconds, Is.EqualTo(15.0).Within(Tolerance));
 
             var aggressiveDoorsTuning = new EconomyTuning(
                 0.0, 25.0, 0.5, 1.5, 2.0, 5, 200.0, 1.7,

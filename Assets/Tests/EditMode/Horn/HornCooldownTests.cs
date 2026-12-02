@@ -21,7 +21,7 @@ namespace CampusBusDriver.Tests.EditMode.Horn
 
             Assert.That(horn.IsReady, Is.True);
             Assert.That(horn.RemainingCooldownSeconds, Is.EqualTo(0.0).Within(Tolerance));
-            Assert.That(horn.CooldownDurationSeconds, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(horn.CooldownDurationSeconds, Is.EqualTo(30.0).Within(Tolerance));
             Assert.That(horn.CooldownProgress, Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(horn.HornLevel, Is.EqualTo(0));
             Assert.That(horn.Snapshot.IsReady, Is.True);
@@ -46,7 +46,7 @@ namespace CampusBusDriver.Tests.EditMode.Horn
             Assert.That(honkCount, Is.EqualTo(1));
             Assert.That(states, Has.Count.EqualTo(1));
             Assert.That(horn.IsReady, Is.False);
-            Assert.That(horn.RemainingCooldownSeconds, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(horn.RemainingCooldownSeconds, Is.EqualTo(30.0).Within(Tolerance));
             Assert.That(horn.CooldownProgress, Is.EqualTo(0.0).Within(Tolerance));
         }
 
@@ -60,12 +60,12 @@ namespace CampusBusDriver.Tests.EditMode.Horn
             Assert.That(horn.TryHonk(), Is.True);
             Assert.That(horn.CooldownProgress, Is.EqualTo(0.0).Within(Tolerance));
 
-            horn.Advance(1.5);
+            horn.Advance(15.0);
             Assert.That(horn.IsReady, Is.False);
-            Assert.That(horn.RemainingCooldownSeconds, Is.EqualTo(1.5).Within(Tolerance));
+            Assert.That(horn.RemainingCooldownSeconds, Is.EqualTo(15.0).Within(Tolerance));
             Assert.That(horn.CooldownProgress, Is.EqualTo(0.5).Within(Tolerance));
 
-            horn.Advance(1.5);
+            horn.Advance(15.0);
             Assert.That(horn.IsReady, Is.True);
             Assert.That(horn.RemainingCooldownSeconds, Is.EqualTo(0.0).Within(Tolerance));
             Assert.That(horn.CooldownProgress, Is.EqualTo(1.0).Within(Tolerance));
@@ -82,28 +82,28 @@ namespace CampusBusDriver.Tests.EditMode.Horn
         {
             var level3 = new HornCooldown(HornTuning.Default, hornLevel: 3);
             Assert.That(level3.HornLevel, Is.EqualTo(3));
-            Assert.That(level3.CooldownDurationSeconds, Is.EqualTo(1.95).Within(Tolerance));
+            Assert.That(level3.CooldownDurationSeconds, Is.EqualTo(21.0).Within(Tolerance));
 
             var level5 = new HornCooldown(HornTuning.Default, hornLevel: 5);
             Assert.That(level5.HornLevel, Is.EqualTo(5));
-            Assert.That(level5.CooldownDurationSeconds, Is.EqualTo(1.25).Within(Tolerance));
+            Assert.That(level5.CooldownDurationSeconds, Is.EqualTo(15.0).Within(Tolerance));
 
             var highReductionTuning = new HornTuning(
-                baseCooldownSeconds: 3.0,
-                cooldownReductionPerLevel: 1.0,
-                minCooldownSeconds: 0.75,
+                baseCooldownSeconds: 30.0,
+                cooldownReductionPerLevel: 8.0,
+                minCooldownSeconds: 10.0,
                 maxHornUpgradeLevel: 5);
 
             var floored = new HornCooldown(highReductionTuning, hornLevel: 4);
-            Assert.That(floored.CooldownDurationSeconds, Is.EqualTo(0.75).Within(Tolerance));
+            Assert.That(floored.CooldownDurationSeconds, Is.EqualTo(10.0).Within(Tolerance));
 
             var clampedNegative = new HornCooldown(HornTuning.Default, hornLevel: -2);
             Assert.That(clampedNegative.HornLevel, Is.EqualTo(0));
-            Assert.That(clampedNegative.CooldownDurationSeconds, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(clampedNegative.CooldownDurationSeconds, Is.EqualTo(30.0).Within(Tolerance));
 
             var clampedAboveMax = new HornCooldown(HornTuning.Default, hornLevel: 99);
             Assert.That(clampedAboveMax.HornLevel, Is.EqualTo(5));
-            Assert.That(clampedAboveMax.CooldownDurationSeconds, Is.EqualTo(1.25).Within(Tolerance));
+            Assert.That(clampedAboveMax.CooldownDurationSeconds, Is.EqualTo(15.0).Within(Tolerance));
         }
 
         [Test]

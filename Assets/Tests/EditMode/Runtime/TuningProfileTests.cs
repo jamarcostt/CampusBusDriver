@@ -20,6 +20,10 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(profile.ShiftEndHour, Is.EqualTo(12));
             Assert.That(profile.SpeedingLimitKmh, Is.EqualTo(90.0));
             Assert.That(profile.StoppedSpeedThresholdKmh, Is.EqualTo(1.0));
+            Assert.That(profile.BaseCooldownSeconds, Is.EqualTo(30.0));
+            Assert.That(profile.CooldownReductionPerLevel, Is.EqualTo(3.0));
+            Assert.That(profile.MinCooldownSeconds, Is.EqualTo(10.0));
+            Assert.That(profile.MaxHornUpgradeLevel, Is.EqualTo(5));
 
             Object.DestroyImmediate(profile);
         }
@@ -35,6 +39,10 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(tuning.Passengers.BusCapacity, Is.EqualTo(40));
             Assert.That(tuning.Shift.SpeedingLimitKmh, Is.EqualTo(90.0));
             Assert.That(tuning.Stops.StoppedSpeedThresholdKmh, Is.EqualTo(1.0));
+            Assert.That(tuning.Horn.BaseCooldownSeconds, Is.EqualTo(30.0));
+            Assert.That(tuning.Horn.CooldownReductionPerLevel, Is.EqualTo(3.0));
+            Assert.That(tuning.Horn.MinCooldownSeconds, Is.EqualTo(10.0));
+            Assert.That(tuning.Horn.MaxHornUpgradeLevel, Is.EqualTo(5));
 
             Object.DestroyImmediate(profile);
         }
