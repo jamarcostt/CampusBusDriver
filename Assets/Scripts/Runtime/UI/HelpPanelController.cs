@@ -1,0 +1,419 @@
+using System;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+using CampusBusDriver.Core.Help;
+using CampusBusDriver.Core.Persistence;
+using CampusBusDriver.Runtime.Persistence;
+using CampusBusDriver.Runtime.Progression;
+
+namespace CampusBusDriver.Runtime.UI
+{
+    /// <summary>
+    /// Controlador de interfaz para el panel modal de ayuda (<c>Panel_HelpModal</c>).
+    /// Coordina los modos <see cref="HelpPanelMode.PauseMenu"/> y <see cref="HelpPanelMode.ShiftStart"/>,
+    /// el scroll inicial, el cierre con botón o Escape y la persistencia de <c>HideShiftStartHelp</c>.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public sealed class HelpPanelController : MonoBehaviour
+    {
+        [Header("Theme")]
+        [SerializeField] private CampusUiThemeAsset _theme;
+
+        [Header("System References")]
+        [SerializeField] private CareerManager _careerManager;
+
+        [Header("UI Bindings")]
+        [SerializeField] private GameObject _helpPanel;
+        [SerializeField] private RectTransform _windowRect;
+        [SerializeField] private ScrollRect _scrollRect;
+        [SerializeField] private Button _backButton;
+        [SerializeField] private Button _startShiftButton;
+        [SerializeField] private GameObject _footerContainer;
+        [SerializeField] private Toggle _dontShowAgainToggle;
+
+        [Header("Layout Sizing")]
+        [SerializeField] private float _windowHeightWithFooter = 740f;
+        [SerializeField] private float _windowHeightWithoutFooter = 668f;
+        [SerializeField] private float _scrollBottomWithFooter = 88f;
+        [SerializeField] private float _scrollBottomWithoutFooter = 20f;
+
+        private IHelpPanelStateMachine _stateMachine;
+        private ISaveGameRepository _fallbackRepository;
+        private int _closedFrame = -1;
+        private bool _isBound;
+
+        public event Action OnClosedToPauseMenu;
+        public event Action OnClosedToStartShift;
+
+        public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
+        public bool IsVisible => _stateMachine != null && _stateMachine.IsOpen;
+        public bool ClosedThisFrame => _closedFrame == Time.frameCount;
+        public HelpPanelSnapshot CurrentSnapshot => EnsureStateMachine().Snapshot;
+        public GameObject HelpPanel => _helpPanel;
+        public ScrollRect ScrollRect => _scrollRect;
+        public Button BackButton => _backButton;
+        public Button StartShiftButton => _startShiftButton;
+        public Toggle DontShowAgainToggle => _dontShowAgainToggle;
+
+        private void Awake()
+        {
+            _theme = CampusUiThemeAsset.Resolve(_theme);
+            EnsureStateMachine();
+
+            if (_careerManager == null)
+            {
+                _careerManager = FindAnyObjectByType<CareerManager>();
+            }
+
+            if (_helpPanel != null)
+            {
+                _helpPanel.SetActive(false);
+            }
+
+            BindUi();
+        }
+
+        private void OnDestroy()
+        {
+            UnbindUi();
+        }
+
+        private void Update()
+        {
+            if (!IsVisible)
+            {
+                return;
+            }
+
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                CloseHelp();
+            }
+        }
+
+        public void SetReferences(
+            GameObject helpPanel,
+            ScrollRect scrollRect,
+            Button backButton,
+            Button startShiftButton,
+            GameObject footerContainer,
+            Toggle dontShowAgainToggle,
+            CareerManager careerManager = null,
+            ISaveGameRepository fallbackRepository = null,
+            RectTransform windowRect = null,
+            float? windowHeightWithFooter = null,
+            float? windowHeightWithoutFooter = null,
+            float? scrollBottomWithFooter = null,
+            float? scrollBottomWithoutFooter = null)
+        {
+            UnbindUi();
+
+            _helpPanel = helpPanel;
+            _scrollRect = scrollRect;
+            _backButton = backButton;
+            _startShiftButton = startShiftButton;
+            _footerContainer = footerContainer;
+            _dontShowAgainToggle = dontShowAgainToggle;
+            _windowRect = windowRect;
+
+            if (windowHeightWithFooter.HasValue)
+            {
+                _windowHeightWithFooter = windowHeightWithFooter.Value;
+            }
+
+            if (windowHeightWithoutFooter.HasValue)
+            {
+                _windowHeightWithoutFooter = windowHeightWithoutFooter.Value;
+            }
+
+            if (scrollBottomWithFooter.HasValue)
+            {
+                _scrollBottomWithFooter = scrollBottomWithFooter.Value;
+            }
+
+            if (scrollBottomWithoutFooter.HasValue)
+            {
+                _scrollBottomWithoutFooter = scrollBottomWithoutFooter.Value;
+            }
+
+            if (careerManager != null)
+            {
+                _careerManager = careerManager;
+            }
+
+            if (fallbackRepository != null)
+            {
+                _fallbackRepository = fallbackRepository;
+            }
+
+            if (_helpPanel != null && !IsVisible)
+            {
+                _helpPanel.SetActive(false);
+            }
+
+            BindUi();
+        }
+
+        public void SetStateMachine(IHelpPanelStateMachine stateMachine)
+        {
+            _stateMachine = stateMachine ?? new HelpPanelStateMachine();
+            ApplySnapshot(_stateMachine.Snapshot);
+        }
+
+        public void SetFallbackRepository(ISaveGameRepository repository)
+        {
+            _fallbackRepository = repository;
+        }
+
+        public bool ShouldHideShiftStartHelp()
+        {
+            if (_careerManager == null)
+            {
+                _careerManager = FindAnyObjectByType<CareerManager>();
+            }
+
+            if (_careerManager != null && _careerManager.Settings != null)
+            {
+                return _careerManager.Settings.HideShiftStartHelp;
+            }
+
+            ISaveGameRepository repo = ResolveFallbackRepository();
+            SaveSettingsData loaded = repo.LoadSettings();
+            return loaded != null && loaded.HideShiftStartHelp;
+        }
+
+        public void OpenFromPause()
+        {
+            HelpPanelSnapshot snapshot = EnsureStateMachine().OpenFromPause();
+            ApplySnapshot(snapshot);
+            Canvas.ForceUpdateCanvases();
+            ResetScrollToTop();
+        }
+
+        public bool TryOpenAtShiftStart()
+        {
+            bool hideHelp = ShouldHideShiftStartHelp();
+            if (!EnsureStateMachine().TryOpenAtShiftStart(hideHelp, out HelpPanelSnapshot snapshot))
+            {
+                return false;
+            }
+
+            ApplySnapshot(snapshot);
+            Canvas.ForceUpdateCanvases();
+            ResetScrollToTop();
+            return true;
+        }
+
+        public HelpCloseResult CloseHelp()
+        {
+            HelpCloseResult result = EnsureStateMachine().Close();
+            if (!result.WasOpen)
+            {
+                return result;
+            }
+
+            _closedFrame = Time.frameCount;
+
+            if (result.ShouldPersistHideShiftStartHelp)
+            {
+                PersistHideShiftStartHelp();
+            }
+
+            ApplySnapshot(EnsureStateMachine().Snapshot);
+
+            if (result.ShouldReturnToPauseMenu)
+            {
+                OnClosedToPauseMenu?.Invoke();
+            }
+            else if (result.ShouldStartShift)
+            {
+                OnClosedToStartShift?.Invoke();
+            }
+
+            return result;
+        }
+
+        public void ForceCloseSilently()
+        {
+            if (!IsVisible)
+            {
+                if (_helpPanel != null && _helpPanel.activeSelf)
+                {
+                    _helpPanel.SetActive(false);
+                }
+                return;
+            }
+
+            EnsureStateMachine().Close();
+            _closedFrame = Time.frameCount;
+            ApplySnapshot(EnsureStateMachine().Snapshot);
+        }
+
+        private void HandleDontShowAgainChanged(bool isChecked)
+        {
+            HelpPanelSnapshot snapshot = EnsureStateMachine().SetDontShowAgain(isChecked);
+            ApplySnapshot(snapshot);
+        }
+
+        private void ApplySnapshot(HelpPanelSnapshot snapshot)
+        {
+            if (_helpPanel != null)
+            {
+                _helpPanel.SetActive(snapshot.IsOpen);
+            }
+
+            bool isShiftStart = snapshot.Mode == HelpPanelMode.ShiftStart;
+            bool showFooter = snapshot.ShowDontShowAgainOption;
+
+            if (_windowRect != null)
+            {
+                _windowRect.sizeDelta = new Vector2(
+                    _windowRect.sizeDelta.x,
+                    showFooter ? _windowHeightWithFooter : _windowHeightWithoutFooter);
+            }
+
+            if (_scrollRect != null)
+            {
+                RectTransform scrollRt = _scrollRect.GetComponent<RectTransform>();
+                if (scrollRt != null)
+                {
+                    scrollRt.offsetMin = new Vector2(
+                        scrollRt.offsetMin.x,
+                        showFooter ? _scrollBottomWithFooter : _scrollBottomWithoutFooter);
+                }
+            }
+
+            if (_backButton != null)
+            {
+                _backButton.gameObject.SetActive(snapshot.IsOpen && !isShiftStart);
+            }
+
+            if (_footerContainer != null)
+            {
+                _footerContainer.SetActive(snapshot.IsOpen && showFooter);
+            }
+
+            if (_startShiftButton != null)
+            {
+                _startShiftButton.gameObject.SetActive(snapshot.IsOpen && isShiftStart);
+            }
+
+            if (_dontShowAgainToggle != null)
+            {
+                _dontShowAgainToggle.gameObject.SetActive(showFooter);
+                _dontShowAgainToggle.SetIsOnWithoutNotify(snapshot.DontShowAgainChecked);
+            }
+        }
+
+        private void ResetScrollToTop()
+        {
+            if (_scrollRect == null)
+            {
+                return;
+            }
+
+            Canvas.ForceUpdateCanvases();
+            _scrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        private void PersistHideShiftStartHelp()
+        {
+            if (_careerManager == null)
+            {
+                _careerManager = FindAnyObjectByType<CareerManager>();
+            }
+
+            if (_careerManager != null)
+            {
+                SaveSettingsData updated = _careerManager.Settings != null
+                    ? _careerManager.Settings.Clone()
+                    : SaveSettingsData.CreateDefault();
+                updated.HideShiftStartHelp = true;
+                _careerManager.ApplyAndSaveSettings(updated);
+                return;
+            }
+
+            ISaveGameRepository repo = ResolveFallbackRepository();
+            SaveSettingsData loaded = repo.LoadSettings() ?? SaveSettingsData.CreateDefault();
+            SaveSettingsData cloned = loaded.Clone();
+            cloned.HideShiftStartHelp = true;
+            repo.SaveSettings(cloned);
+        }
+
+        private IHelpPanelStateMachine EnsureStateMachine()
+        {
+            if (_stateMachine == null)
+            {
+                _stateMachine = new HelpPanelStateMachine();
+            }
+
+            return _stateMachine;
+        }
+
+        private ISaveGameRepository ResolveFallbackRepository()
+        {
+            if (_fallbackRepository == null)
+            {
+                _fallbackRepository = new JsonSaveGameRepository();
+            }
+
+            return _fallbackRepository;
+        }
+
+        private void BindUi()
+        {
+            if (_isBound)
+            {
+                return;
+            }
+
+            if (_backButton != null)
+            {
+                _backButton.onClick.AddListener(HandleCloseClicked);
+            }
+
+            if (_startShiftButton != null)
+            {
+                _startShiftButton.onClick.AddListener(HandleCloseClicked);
+            }
+
+            if (_dontShowAgainToggle != null)
+            {
+                _dontShowAgainToggle.onValueChanged.AddListener(HandleDontShowAgainChanged);
+            }
+
+            _isBound = true;
+        }
+
+        private void UnbindUi()
+        {
+            if (!_isBound)
+            {
+                return;
+            }
+
+            if (_backButton != null)
+            {
+                _backButton.onClick.RemoveListener(HandleCloseClicked);
+            }
+
+            if (_startShiftButton != null)
+            {
+                _startShiftButton.onClick.RemoveListener(HandleCloseClicked);
+            }
+
+            if (_dontShowAgainToggle != null)
+            {
+                _dontShowAgainToggle.onValueChanged.RemoveListener(HandleDontShowAgainChanged);
+            }
+
+            _isBound = false;
+        }
+
+        private void HandleCloseClicked()
+        {
+            CloseHelp();
+        }
+    }
+}

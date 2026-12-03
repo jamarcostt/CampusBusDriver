@@ -269,6 +269,7 @@ namespace CampusBusDriver.Runtime.UI
                 LabelTone.Amber => signalAmber,
                 LabelTone.Green => busGreenSoft,
                 LabelTone.Alert => alertRed,
+                LabelTone.DeepInk => ledHousingDark,
                 _ => textOnDark
             };
         }

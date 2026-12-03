@@ -34,7 +34,8 @@ namespace CampusBusDriver.Runtime.UI
         MutedOnPaper = 3,
         Amber = 4,
         Green = 5,
-        Alert = 6
+        Alert = 6,
+        DeepInk = 7
     }
 
     public enum IconTone

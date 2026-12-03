@@ -925,16 +925,17 @@ namespace CampusBusDriver.Runtime.UI
         {
             EnsureInitialized();
 
-            var settings = new SaveSettingsData
-            {
-                MasterVolume = masterVol,
-                MusicVolume = musicVol,
-                SfxVolume = sfxVol,
-                CameraSensitivity = cameraSens,
-                InverseSteering = invertSteering,
-                FullScreen = fullScreen,
-                QualityLevelIndex = qualityIndex
-            };
+            SaveSettingsData settings = _careerManager != null && _careerManager.Settings != null
+                ? _careerManager.Settings.Clone()
+                : SaveSettingsData.CreateDefault();
+
+            settings.MasterVolume = masterVol;
+            settings.MusicVolume = musicVol;
+            settings.SfxVolume = sfxVol;
+            settings.CameraSensitivity = cameraSens;
+            settings.InverseSteering = invertSteering;
+            settings.FullScreen = fullScreen;
+            settings.QualityLevelIndex = qualityIndex;
 
             _careerManager.ApplyAndSaveSettings(settings);
             SyncSettingsControlsFromManager();
