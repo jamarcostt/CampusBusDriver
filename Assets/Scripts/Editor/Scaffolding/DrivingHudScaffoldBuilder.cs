@@ -3,6 +3,7 @@ using CampusBusDriver.Core.Passengers;
 using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.UI;
 using CampusBusDriver.Runtime.UI.Components;
@@ -184,14 +185,22 @@ namespace CampusBusDriver.Editor.Scaffolding
                 cameraFollow,
                 helpController);
 
-            // 9. Prompt minimalista de inicio de jornada
-            StartShiftPromptUI promptUI = BuildStartShiftPromptModal(
+            // 9. Overlay de conteo regresivo 3-2-1-¡YA! al inicio de jornada
+            BusInputReader busInputReader = busController != null
+                ? busController.GetComponent<BusInputReader>()
+                : null;
+            if (busInputReader == null)
+            {
+                busInputReader = UnityEngine.Object.FindAnyObjectByType<BusInputReader>();
+            }
+
+            StartShiftPromptUI promptUI = BuildStartCountdownOverlay(
                 canvasGo,
                 theme,
                 sessionController,
                 cameraFollow,
-                string.IsNullOrWhiteSpace(startPromptLineTitle) ? "LÍNEA CAMPUS" : startPromptLineTitle,
-                helpController);
+                helpController,
+                busInputReader);
 
             SerializedObject pausePromptLinkSo = new SerializedObject(pauseController);
             pausePromptLinkSo.FindProperty("_startPromptUI").objectReferenceValue = promptUI;
@@ -1567,68 +1576,82 @@ namespace CampusBusDriver.Editor.Scaffolding
             return pauseController;
         }
 
-        private static StartShiftPromptUI BuildStartShiftPromptModal(
+        public static StartShiftPromptUI BuildStartCountdownOverlay(
             GameObject canvasGo,
             CampusUiThemeAsset theme,
             ShiftSessionController sessionController,
             CameraFollow cameraFollow,
-            string lineTitle,
-            HelpPanelController helpController = null)
+            HelpPanelController helpController = null,
+            BusInputReader busInputReader = null)
         {
-            GameObject promptPanel = CreateThemedPanel(
-                canvasGo.transform,
-                "Panel_StartPrompt",
+            theme = CampusUiThemeAsset.Resolve(theme);
+
+            GameObject countdownPanel = CreateUiObject("Panel_StartCountdown", canvasGo.transform);
+            RectTransform rt = countdownPanel.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(0f, 40f);
+            rt.sizeDelta = new Vector2(640f, 240f);
+
+            CanvasGroup countdownCanvasGroup = countdownPanel.AddComponent<CanvasGroup>();
+            countdownCanvasGroup.blocksRaycasts = false;
+            countdownCanvasGroup.interactable = false;
+            countdownCanvasGroup.alpha = 0f;
+
+            TextMeshProUGUI countdownText = CreateThemedLabel(
+                countdownPanel.transform,
+                "Text_CountdownValue",
+                "3",
                 theme,
-                PanelVariant.Panel,
+                TextRole.Title,
+                LabelTone.OnDark,
+                144f,
+                TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
                 Vector2.zero,
-                new Vector2(440f, 190f),
-                raycastTarget: true);
-
-            TextMeshProUGUI promptLineText = CreateThemedLabel(
-                promptPanel.transform,
-                "Text_PromptLine",
-                lineTitle,
-                theme,
-                TextRole.Title,
-                LabelTone.Amber,
-                32f,
-                TextAlignmentOptions.Center,
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0f, -34f),
-                new Vector2(400f, 48f),
+                new Vector2(640f, 240f),
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
 
-            Button startButton = CreateThemedButton(
-                promptPanel.transform,
-                "Btn_StartShift",
-                "Comenzar Jornada",
-                new Vector2(0.5f, 0f),
-                new Vector2(0.5f, 0f),
-                new Vector2(0.5f, 0f),
-                new Vector2(0f, 32f),
-                new Vector2(280f, 54f),
-                ButtonRole.Primary,
-                theme);
+            countdownText.overflowMode = TextOverflowModes.Overflow;
+            countdownText.raycastTarget = false;
 
-            StartShiftPromptUI promptUI = canvasGo.AddComponent<StartShiftPromptUI>();
+            Outline outline = countdownText.gameObject.AddComponent<Outline>();
+            outline.effectColor = theme.LedHousingDark;
+            outline.effectDistance = new Vector2(3f, -3f);
+            outline.useGraphicAlpha = true;
+
+            countdownPanel.SetActive(false);
+
+            if (busInputReader == null)
+            {
+                busInputReader = UnityEngine.Object.FindAnyObjectByType<BusInputReader>();
+            }
+
+            StartShiftPromptUI promptUI = canvasGo.GetComponent<StartShiftPromptUI>();
+            if (promptUI == null)
+            {
+                promptUI = canvasGo.AddComponent<StartShiftPromptUI>();
+            }
+
             SerializedObject promptSo = new SerializedObject(promptUI);
             promptSo.FindProperty("_theme").objectReferenceValue = theme;
             promptSo.FindProperty("_sessionController").objectReferenceValue = sessionController;
-            promptSo.FindProperty("_promptPanel").objectReferenceValue = promptPanel;
-            promptSo.FindProperty("_promptText").objectReferenceValue = promptLineText;
-            promptSo.FindProperty("_dailyEventText").objectReferenceValue = null;
-            promptSo.FindProperty("_startButton").objectReferenceValue = startButton;
             promptSo.FindProperty("_cameraFollow").objectReferenceValue = cameraFollow;
             promptSo.FindProperty("_helpPanelController").objectReferenceValue = helpController;
+            promptSo.FindProperty("_busInputReader").objectReferenceValue = busInputReader;
+            promptSo.FindProperty("_countdownPanel").objectReferenceValue = countdownPanel;
+            promptSo.FindProperty("_countdownCanvasGroup").objectReferenceValue = countdownCanvasGroup;
+            promptSo.FindProperty("_countdownText").objectReferenceValue = countdownText;
+            promptSo.FindProperty("_promptPanel").objectReferenceValue = countdownPanel;
+            promptSo.FindProperty("_promptText").objectReferenceValue = countdownText;
+            promptSo.FindProperty("_dailyEventText").objectReferenceValue = null;
+            promptSo.FindProperty("_startButton").objectReferenceValue = null;
             promptSo.FindProperty("_minimalistPrompt").boolValue = true;
             promptSo.ApplyModifiedPropertiesWithoutUndo();
-            promptPanel.SetActive(true);
 
             return promptUI;
         }
@@ -1896,6 +1919,77 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextWrappingModes.NoWrap);
 
             return btn;
+        }
+
+        /// <summary>
+        /// Abre CaceresCampusIntegrated y captura el overlay de conteo regresivo ("3" y "¡YA!")
+        /// en 1920x1080 y 1280x720 dentro de _Capturas/.
+        /// </summary>
+        [MenuItem("CampusBusDriver/Capture Start Countdown Screenshots")]
+        public static string CaptureStartCountdownScreenshots()
+        {
+            try
+            {
+                EditorSceneManager.OpenScene("Assets/Scenes/CaceresCampusIntegrated.unity", OpenSceneMode.Single);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[CaptureStartCountdown] No se pudo abrir la escena: {exception.Message}");
+                return "{\"status\":\"error\",\"reason\":\"scene_open_failed\"}";
+            }
+
+            StartShiftPromptUI promptUI = UnityEngine.Object.FindAnyObjectByType<StartShiftPromptUI>();
+            if (promptUI == null || promptUI.CountdownPanel == null || promptUI.CountdownText == null)
+            {
+                Debug.LogWarning("[CaptureStartCountdown] No se encontró StartShiftPromptUI con Panel_StartCountdown en la escena.");
+                return "{\"status\":\"error\",\"reason\":\"countdown_overlay_missing\"}";
+            }
+
+            CampusUiThemeAsset theme = promptUI.Theme;
+            GameObject panel = promptUI.CountdownPanel;
+            CanvasGroup canvasGroup = promptUI.CountdownCanvasGroup;
+            TMP_Text text = promptUI.CountdownText;
+
+            bool wasActive = panel.activeSelf;
+            float prevAlpha = canvasGroup != null ? canvasGroup.alpha : 0f;
+            string prevText = text.text;
+            Color prevColor = text.color;
+            Vector3 prevScale = text.transform.localScale;
+
+            try
+            {
+                panel.SetActive(true);
+                if (canvasGroup != null)
+                {
+                    canvasGroup.alpha = 1f;
+                }
+                text.transform.localScale = Vector3.one;
+
+                text.text = "3";
+                text.color = theme.TextOnDark;
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Countdown_3_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Countdown_3_720.png", 1280, 720);
+
+                text.text = "¡YA!";
+                text.color = theme.SignalAmber;
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Countdown_YA_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Countdown_YA_720.png", 1280, 720);
+            }
+            finally
+            {
+                text.text = prevText;
+                text.color = prevColor;
+                text.transform.localScale = prevScale;
+                if (canvasGroup != null)
+                {
+                    canvasGroup.alpha = prevAlpha;
+                }
+                panel.SetActive(wasActive);
+            }
+
+            return "{\"status\":\"success\",\"folder\":\"_Capturas\"}";
         }
 
         /// <summary>
