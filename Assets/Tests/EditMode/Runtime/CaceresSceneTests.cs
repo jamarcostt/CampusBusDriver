@@ -278,17 +278,25 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void CaceresCampusScene_HasSixLineaCampusStops_AndSessionAndUI()
         {
-            RouteDefinition route = RouteDefinition.CreateLineaCampus();
+            var expectedStops = new[]
+            {
+                new StopDefinition("LC-01", "Cánovas", 0),
+                new StopDefinition("LC-02", "Hacienda", 1),
+                new StopDefinition("LC-03", "Plaza de América", 2),
+                new StopDefinition("LC-04", "Campus Universitario", 3),
+                new StopDefinition("LC-05", "Ronda del Carmen", 4),
+                new StopDefinition("LC-06", "San Blas", 5),
+            };
             List<StopZoneTrigger> stops = FindAllInScene<StopZoneTrigger>();
 
             Assert.That(
                 stops.Count,
-                Is.EqualTo(route.StopCount),
-                $"Se esperaban {route.StopCount} StopZoneTriggers en la escena.");
+                Is.EqualTo(expectedStops.Length),
+                $"Se esperaban {expectedStops.Length} StopZoneTriggers en la escena.");
 
-            for (int i = 0; i < route.StopCount; i++)
+            for (int i = 0; i < expectedStops.Length; i++)
             {
-                StopDefinition expected = route.GetStop(i);
+                StopDefinition expected = expectedStops[i];
                 StopZoneTrigger actual = stops[i];
 
                 Assert.That(actual.StopIndex, Is.EqualTo(expected.Order), $"Parada #{i} debe tener StopIndex {expected.Order}.");

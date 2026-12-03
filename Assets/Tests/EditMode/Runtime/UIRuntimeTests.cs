@@ -130,7 +130,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(hud.ClockText.text, Does.Contain("Restante:"));
             Assert.That(hud.OccupancyText.text, Does.Contain("Pasajeros: 0 / 40"));
             Assert.That(hud.DoorsStateText.text, Does.Contain("Puertas: CERRADAS"));
-            Assert.That(hud.NextStopText.text, Does.Contain("Próxima parada: LC-01 Cánovas"));
+            Assert.That(hud.NextStopText.text, Does.Contain("Próxima parada: LC-01 Plaza de América (parada taxis)"));
         }
 
         [Test]
@@ -546,7 +546,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             // Display LED de próxima parada en mayúsculas
             var esCulture = CultureInfo.GetCultureInfo("es-ES");
             Assert.That(hud.NextStopHeaderText.text, Is.EqualTo("PRÓXIMA PARADA"));
-            Assert.That(hud.NextStopLedDisplay.CurrentText, Does.Contain("LC-01").And.Contain("CÁNOVAS"));
+            Assert.That(hud.NextStopLedDisplay.CurrentText, Does.Contain("LC-01").And.Contain("PLAZA DE AMÉRICA (PARADA TAXIS)"));
             Assert.That(hud.NextStopLedDisplay.CurrentText, Is.EqualTo(hud.NextStopLedDisplay.CurrentText.ToUpper(esCulture)));
 
             var stopGo = new GameObject("StopZone", typeof(BoxCollider));
@@ -558,7 +558,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             hud.RefreshAll();
 
             Assert.That(hud.NextStopHeaderText.text, Is.EqualTo("EN PARADA"));
-            Assert.That(hud.NextStopLedDisplay.CurrentText, Does.Contain("LC-01").And.Contain("CÁNOVAS"));
+            Assert.That(hud.NextStopLedDisplay.CurrentText, Does.Contain("LC-01").And.Contain("PLAZA DE AMÉRICA (PARADA TAXIS)"));
             Assert.That(hud.NextStopLedDisplay.CurrentText, Is.EqualTo(hud.NextStopLedDisplay.CurrentText.ToUpper(esCulture)));
 
             // Luz indicadora de puertas: colores distintos entre cerradas y abiertas
