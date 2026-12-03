@@ -411,12 +411,30 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                     $"[{scenePath}] El TMP_Text '{textComponent.gameObject.name}' en Canvas_HUD no debe usar TextOverflowModes.Ellipsis.");
             }
 
+            Assert.That(
+                FindGameObjectInScene(scene, "Panel_StartPrompt"),
+                Is.Null,
+                $"[{scenePath}] 'Panel_StartPrompt' no debe existir tras migrar al conteo regresivo 3-2-1-¡YA!.");
+            Assert.That(
+                FindGameObjectInScene(scene, "Btn_StartShift"),
+                Is.Null,
+                $"[{scenePath}] 'Btn_StartShift' no debe existir tras migrar al conteo regresivo 3-2-1-¡YA!.");
+
+            GameObject countdownPanel = FindGameObjectInScene(scene, "Panel_StartCountdown");
+            Assert.That(countdownPanel, Is.Not.Null, $"[{scenePath}] Falta 'Panel_StartCountdown' en Canvas_HUD.");
+
+            GameObject countdownTextGo = FindDescendantByName(countdownPanel, "Text_CountdownValue");
+            Assert.That(countdownTextGo, Is.Not.Null, $"[{scenePath}] Falta 'Text_CountdownValue' en Panel_StartCountdown.");
+            TMP_Text countdownText = countdownTextGo.GetComponent<TMP_Text>();
+            Assert.That(countdownText, Is.Not.Null, $"[{scenePath}] 'Text_CountdownValue' debe tener TMP_Text.");
+
             StartShiftPromptUI startPrompt = FindInScene<StartShiftPromptUI>(scene);
             Assert.That(startPrompt, Is.Not.Null, $"[{scenePath}] Falta StartShiftPromptUI en la escena.");
-            Assert.That(startPrompt.MinimalistPrompt, Is.True, $"[{scenePath}] StartShiftPromptUI debe tener MinimalistPrompt == true.");
-            Assert.That(startPrompt.DailyEventText, Is.Null, $"[{scenePath}] StartShiftPromptUI debe tener DailyEventText == null en modo minimalista.");
-            Assert.That(startPrompt.PromptText, Is.Not.Null, $"[{scenePath}] StartShiftPromptUI debe tener PromptText enlazado.");
-            Assert.That(startPrompt.StartButton, Is.Not.Null, $"[{scenePath}] StartShiftPromptUI debe tener StartButton enlazado.");
+            Assert.That(startPrompt.CountdownPanel, Is.EqualTo(countdownPanel), $"[{scenePath}] StartShiftPromptUI.CountdownPanel debe apuntar a Panel_StartCountdown.");
+            Assert.That(startPrompt.CountdownCanvasGroup, Is.Not.Null, $"[{scenePath}] StartShiftPromptUI.CountdownCanvasGroup debe estar enlazado.");
+            Assert.That(startPrompt.CountdownText, Is.EqualTo(countdownText), $"[{scenePath}] StartShiftPromptUI.CountdownText debe apuntar a Text_CountdownValue.");
+            Assert.That(startPrompt.BusInputReader, Is.Not.Null, $"[{scenePath}] StartShiftPromptUI.BusInputReader debe estar enlazado.");
+            Assert.That(startPrompt.StartButton, Is.Null, $"[{scenePath}] StartShiftPromptUI.StartButton debe ser null.");
         }
 
         [Test]

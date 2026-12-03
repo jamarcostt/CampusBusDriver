@@ -55,6 +55,24 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 Assert.That(FindObjectInScene(scene, "Btn_Abandon"), Is.Not.Null);
                 Assert.That(FindObjectInScene(scene, "Btn_Help"), Is.Not.Null);
                 Assert.That(FindObjectInScene(scene, "Panel_HelpModal"), Is.Not.Null);
+
+                Assert.That(FindObjectInScene(scene, "Panel_StartPrompt"), Is.Null, "Panel_StartPrompt no debe existir en la escena integrada.");
+                Assert.That(FindObjectInScene(scene, "Btn_StartShift"), Is.Null, "Btn_StartShift no debe existir en la escena integrada.");
+
+                GameObject countdownPanel = FindObjectInScene(scene, "Panel_StartCountdown");
+                Assert.That(countdownPanel, Is.Not.Null, "Falta 'Panel_StartCountdown' en Canvas_HUD.");
+                GameObject countdownTextGo = FindDescendantByName(countdownPanel, "Text_CountdownValue");
+                Assert.That(countdownTextGo, Is.Not.Null, "Falta 'Text_CountdownValue' en Panel_StartCountdown.");
+                TMP_Text countdownText = countdownTextGo.GetComponent<TMP_Text>();
+                Assert.That(countdownText, Is.Not.Null, "'Text_CountdownValue' debe tener TMP_Text.");
+
+                StartShiftPromptUI startPrompt = FindInScene<StartShiftPromptUI>(scene);
+                Assert.That(startPrompt, Is.Not.Null, "Falta StartShiftPromptUI en la escena integrada.");
+                Assert.That(startPrompt.CountdownPanel, Is.EqualTo(countdownPanel), "StartShiftPromptUI.CountdownPanel debe apuntar a Panel_StartCountdown.");
+                Assert.That(startPrompt.CountdownCanvasGroup, Is.Not.Null, "StartShiftPromptUI.CountdownCanvasGroup debe estar enlazado.");
+                Assert.That(startPrompt.CountdownText, Is.EqualTo(countdownText), "StartShiftPromptUI.CountdownText debe apuntar a Text_CountdownValue.");
+                Assert.That(startPrompt.BusInputReader, Is.Not.Null, "StartShiftPromptUI.BusInputReader debe estar enlazado.");
+                Assert.That(startPrompt.StartButton, Is.Null, "StartShiftPromptUI.StartButton debe ser null.");
             }
             finally
             {

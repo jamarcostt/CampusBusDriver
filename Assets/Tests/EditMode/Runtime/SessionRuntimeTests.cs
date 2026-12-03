@@ -497,26 +497,33 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test]
-        public void StartShiftPromptUI_StartShift_ClearsCameraFollowMenuState()
+        public void StartShiftPromptUI_CountdownGo_ClearsCameraFollowMenuState()
         {
             var camGo = CreateGameObject("TestCamera");
             var follow = camGo.AddComponent<CameraFollow>();
 
             var promptGo = CreateGameObject("TestPrompt");
             var promptUI = promptGo.AddComponent<StartShiftPromptUI>();
-            var panel = CreateGameObject("PromptPanel");
+            var countdownPanel = CreateGameObject("Panel_StartCountdown");
+            var countdownGroup = countdownPanel.AddComponent<CanvasGroup>();
 
             promptUI.SetReferences(
                 sessionController: null,
-                promptPanel: panel,
+                promptPanel: null,
                 promptText: null,
                 startButton: null,
-                cameraFollow: follow);
+                cameraFollow: follow,
+                countdownPanel: countdownPanel,
+                countdownCanvasGroup: countdownGroup);
 
+            promptUI.BeginCountdownForTest();
             Assert.That(follow.IsMenuOpen, Is.True);
+            Assert.That(promptUI.HasStarted, Is.False);
 
-            // Iniciar turno
-            promptUI.StartShift();
+            for (int i = 0; i < 41; i++)
+            {
+                promptUI.AdvanceCountdownForTest(0.10f);
+            }
 
             Assert.That(promptUI.HasStarted, Is.True);
             Assert.That(follow.IsMenuOpen, Is.False);

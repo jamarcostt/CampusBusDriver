@@ -350,7 +350,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test]
-        public void StartShiftPromptUI_StartShift_HidesPanelAndStartsSession()
+        public void StartShiftPromptUI_CountdownSequence_ShowsDigitsThenStartsSessionAndHidesOverlay()
         {
             var (session, _, _) = CreateSimulationRig();
 
@@ -358,22 +358,45 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             _createdObjects.Add(promptGo);
             var promptUI = promptGo.AddComponent<StartShiftPromptUI>();
 
-            var panel = CreatePanelObject("PromptPanel");
-            var promptText = CreateTextObject("PromptText");
-            var startBtn = CreateButtonObject("StartBtn");
+            var countdownPanel = CreatePanelObject("Panel_StartCountdown");
+            var countdownGroup = countdownPanel.AddComponent<CanvasGroup>();
+            var countdownText = CreateTextObject("Text_CountdownValue");
+            countdownText.transform.SetParent(countdownPanel.transform, false);
 
-            promptUI.SetReferences(session, panel, promptText, startBtn);
+            promptUI.SetReferences(
+                session,
+                null,
+                null,
+                null,
+                countdownPanel: countdownPanel,
+                countdownCanvasGroup: countdownGroup,
+                countdownText: countdownText);
+
+            promptUI.BeginCountdownForTest();
 
             Assert.That(promptUI.HasStarted, Is.False);
-            Assert.That(panel.activeSelf, Is.True);
-            Assert.That(promptText.text, Does.Contain("LÍNEA CAMPUS"));
+            Assert.That(countdownPanel.activeSelf, Is.False);
             Assert.That(session.IsShiftActive, Is.False);
 
-            promptUI.StartShift();
+            // 1.0 s carga + 3.0 s ("3", "2", "1") -> entra en "¡YA!"
+            for (int i = 0; i < 41; i++)
+            {
+                promptUI.AdvanceCountdownForTest(0.10f);
+            }
 
             Assert.That(promptUI.HasStarted, Is.True);
-            Assert.That(panel.activeSelf, Is.False);
             Assert.That(session.IsShiftActive, Is.True);
+            Assert.That(countdownPanel.activeSelf, Is.True);
+            Assert.That(countdownText.text, Is.EqualTo("¡YA!"));
+
+            // Terminar "¡YA!" -> oculta el overlay
+            for (int i = 0; i < 9; i++)
+            {
+                promptUI.AdvanceCountdownForTest(0.10f);
+            }
+
+            Assert.That(countdownPanel.activeSelf, Is.False);
+            Assert.That(countdownGroup.alpha, Is.EqualTo(0f).Within(1e-4f));
         }
 
         [Test]
@@ -432,11 +455,18 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             _createdObjects.Add(promptGo);
             var promptUI = promptGo.AddComponent<StartShiftPromptUI>();
 
-            var panel = CreatePanelObject("PromptPanel");
-            var promptText = CreateTextObject("PromptText");
-            var startBtn = CreateButtonObject("StartBtn");
+            var countdownPanel = CreatePanelObject("Panel_StartCountdown");
+            var countdownGroup = countdownPanel.AddComponent<CanvasGroup>();
+            var countdownText = CreateTextObject("Text_CountdownValue");
 
-            promptUI.SetReferences(session, panel, promptText, startBtn);
+            promptUI.SetReferences(
+                session,
+                null,
+                null,
+                null,
+                countdownPanel: countdownPanel,
+                countdownCanvasGroup: countdownGroup,
+                countdownText: countdownText);
 
             promptUI.StartShift();
             Assert.That(promptUI.HasStarted, Is.True);
@@ -455,22 +485,40 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             var promptGo = new GameObject("PromptUI");
             _createdObjects.Add(promptGo);
             var promptUI = promptGo.AddComponent<StartShiftPromptUI>();
-            var promptPanel = CreatePanelObject("PromptPanel");
-            var promptText = CreateTextObject("PromptText");
-            var startBtn = CreateButtonObject("StartBtn");
-            promptUI.SetReferences(session, promptPanel, promptText, startBtn);
+            var countdownPanel = CreatePanelObject("Panel_StartCountdown");
+            var countdownGroup = countdownPanel.AddComponent<CanvasGroup>();
+            var countdownText = CreateTextObject("Text_CountdownValue");
+            promptUI.SetReferences(
+                session,
+                null,
+                null,
+                null,
+                countdownPanel: countdownPanel,
+                countdownCanvasGroup: countdownGroup,
+                countdownText: countdownText);
 
             var pauseGo = new GameObject("PauseController");
             _createdObjects.Add(pauseGo);
             var pauseController = pauseGo.AddComponent<PauseMenuController>();
             var pausePanel = CreatePanelObject("PausePanel");
             pauseController.SetReferences(session, pausePanel, null, null, null, null, promptUI);
+            pausePanel.SetActive(false);
 
+            promptUI.BeginCountdownForTest();
             Assert.That(promptUI.HasStarted, Is.False);
             Assert.That(pauseController.StartPromptUI, Is.SameAs(promptUI));
 
-            // Simular inicio del turno
-            promptUI.StartShift();
+            // Bloqueado antes de "¡YA!"
+            pauseController.TogglePause();
+            Assert.That(pauseController.IsPaused, Is.False);
+            Assert.That(pausePanel.activeSelf, Is.False);
+
+            // Avanzar hasta "¡YA!"
+            for (int i = 0; i < 41; i++)
+            {
+                promptUI.AdvanceCountdownForTest(0.10f);
+            }
+
             Assert.That(promptUI.HasStarted, Is.True);
 
             pauseController.TogglePause();
@@ -678,7 +726,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test]
-        public void StartShiftPromptUI_MinimalistWithoutDailyEventText_StartsShiftWithoutExceptions()
+        public void StartShiftPromptUI_CountdownWithoutDailyEventText_StartsShiftWithoutExceptions()
         {
             var (session, _, _) = CreateSimulationRig();
 
@@ -686,28 +734,42 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             _createdObjects.Add(promptGo);
             var promptUI = promptGo.AddComponent<StartShiftPromptUI>();
 
-            var panel = CreatePanelObject("PromptPanel");
-            var lineText = CreateTextObject("LineText");
-            var startBtn = CreateButtonObject("StartBtn");
+            var countdownPanel = CreatePanelObject("Panel_StartCountdown");
+            var countdownGroup = countdownPanel.AddComponent<CanvasGroup>();
+            var countdownText = CreateTextObject("Text_CountdownValue");
 
             Assert.DoesNotThrow(() =>
             {
-                promptUI.SetReferences(session, panel, lineText, startBtn);
+                promptUI.SetReferences(
+                    session,
+                    null,
+                    null,
+                    null,
+                    countdownPanel: countdownPanel,
+                    countdownCanvasGroup: countdownGroup,
+                    countdownText: countdownText);
                 promptUI.RefreshDailyEventDisplay();
             });
 
+            Assert.DoesNotThrow(() => promptUI.BeginCountdownForTest());
+
             Assert.That(promptUI.DailyEventText, Is.Null);
-            Assert.That(promptUI.PromptText, Is.SameAs(lineText));
-            Assert.That(promptUI.StartButton, Is.SameAs(startBtn));
-            Assert.That(lineText.text, Does.Contain("LÍNEA CAMPUS"));
+            Assert.That(promptUI.CountdownPanel, Is.SameAs(countdownPanel));
+            Assert.That(promptUI.CountdownText, Is.SameAs(countdownText));
+            Assert.That(promptUI.StartButton, Is.Null);
             Assert.That(promptUI.HasStarted, Is.False);
-            Assert.That(panel.activeSelf, Is.True);
+            Assert.That(countdownPanel.activeSelf, Is.False);
             Assert.That(session.IsShiftActive, Is.False);
 
-            Assert.DoesNotThrow(() => startBtn.onClick.Invoke());
+            Assert.DoesNotThrow(() =>
+            {
+                for (int i = 0; i < 41; i++)
+                {
+                    promptUI.AdvanceCountdownForTest(0.10f);
+                }
+            });
 
             Assert.That(promptUI.HasStarted, Is.True);
-            Assert.That(panel.activeSelf, Is.False);
             Assert.That(session.IsShiftActive, Is.True);
         }
 
