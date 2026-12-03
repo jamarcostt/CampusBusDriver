@@ -1001,7 +1001,7 @@ namespace CampusBusDriver.Editor.Scaffolding
         // ---------------------------------------------------------------
         // Primitivas internas del kit (independientes de los builders)
         // ---------------------------------------------------------------
-        private static GameObject CreatePaperSurface(
+        public static GameObject CreatePaperSurface(
             Transform parent,
             string name,
             Vector2 anchorMin,
@@ -1048,7 +1048,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             return stripe;
         }
 
-        private static Button CreateCircularBackButton(
+        public static Button CreateCircularBackButton(
             Transform parent,
             string name,
             Sprite icon,

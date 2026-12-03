@@ -3,11 +3,13 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using CampusBusDriver.Editor.Scaffolding;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Passengers;
 using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Session;
+using CampusBusDriver.Runtime.UI;
 
 namespace CampusBusDriver.Editor.Tooling
 {
@@ -92,6 +94,66 @@ namespace CampusBusDriver.Editor.Tooling
             }
 
             return $"{{\"status\":\"success\",\"integratedScene\":\"{IntegratedScenePath}\",\"addedToBuild\":true,\"menuUpdated\":{(updatedMenu ? "true" : "false")}}}";
+        }
+
+        /// <summary>
+        /// Sincroniza de forma incremental Panel_PauseMenu (con Btn_Help), Panel_HelpModal,
+        /// PauseMenuController y StartShiftPromptUI en CaceresCampusIntegrated.unity sin alterar
+        /// MinimapController ni el entorno decorado.
+        /// </summary>
+        [MenuItem("CampusBusDriver/Sync Help and Pause in Integrated Scene")]
+        public static string SyncHelpAndPauseInIntegratedScene(string argsJson = null)
+        {
+            Scene integrated = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Single);
+            GameObject canvas = FindRoot(integrated, "Canvas_HUD");
+            if (canvas == null)
+            {
+                return "{\"status\":\"error\",\"message\":\"No se encontró Canvas_HUD en CaceresCampusIntegrated.unity.\"}";
+            }
+
+            Transform existingHelp = canvas.transform.Find("Panel_HelpModal");
+            if (existingHelp != null)
+            {
+                Object.DestroyImmediate(existingHelp.gameObject);
+            }
+
+            Transform existingPause = canvas.transform.Find("Panel_PauseMenu");
+            if (existingPause != null)
+            {
+                Object.DestroyImmediate(existingPause.gameObject);
+            }
+
+            CampusUiThemeAsset theme = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(
+                CampusBusDriver.Editor.Scaffolding.CampusUiAssetPipeline.ThemeAssetPath);
+            ShiftSessionController sessionCtrl = Object.FindAnyObjectByType<ShiftSessionController>();
+            ShiftSummaryUI summaryUI = Object.FindAnyObjectByType<ShiftSummaryUI>();
+            CameraFollow cameraFollow = Object.FindAnyObjectByType<CameraFollow>();
+            StartShiftPromptUI startPrompt = Object.FindAnyObjectByType<StartShiftPromptUI>();
+
+            HelpPanelController helpController = DrivingHudScaffoldBuilder.BuildHelpModal(canvas, theme);
+            PauseMenuController pauseController = DrivingHudScaffoldBuilder.BuildPauseMenuModal(
+                canvas,
+                theme,
+                sessionCtrl,
+                summaryUI,
+                cameraFollow,
+                helpController);
+
+            if (startPrompt != null)
+            {
+                SerializedObject pauseSo = new SerializedObject(pauseController);
+                pauseSo.FindProperty("_startPromptUI").objectReferenceValue = startPrompt;
+                pauseSo.ApplyModifiedPropertiesWithoutUndo();
+
+                SerializedObject promptSo = new SerializedObject(startPrompt);
+                promptSo.FindProperty("_helpPanelController").objectReferenceValue = helpController;
+                promptSo.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            EditorSceneManager.MarkSceneDirty(integrated);
+            EditorSceneManager.SaveScene(integrated, IntegratedScenePath);
+
+            return $"{{\"status\":\"success\",\"integratedScene\":\"{IntegratedScenePath}\",\"synced\":true}}";
         }
 
         public static string InspectHudLayout(string argsJson = null)
