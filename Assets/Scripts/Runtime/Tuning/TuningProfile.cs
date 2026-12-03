@@ -95,7 +95,7 @@ namespace CampusBusDriver.Runtime.Tuning
         [SerializeField] private int _shiftEndMinute = 0;
 
         [Tooltip("Minutos de juego transcurridos por cada segundo real.")]
-        [SerializeField] private double _gameMinutesPerRealSecond = 1.0;
+        [SerializeField] private double _gameMinutesPerRealSecond = 0.25;
 
         [Tooltip("Límite de velocidad en km/h para considerar exceso.")]
         [SerializeField] private double _speedingLimitKmh = 90.0;
