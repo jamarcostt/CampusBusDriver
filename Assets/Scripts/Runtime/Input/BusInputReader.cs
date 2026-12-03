@@ -30,6 +30,11 @@ namespace CampusBusDriver.Runtime.Input
         [Tooltip("Si está activo, invierte el sentido horizontal de la dirección leída del hardware.")]
         [SerializeField] private bool _invertSteering;
 
+        private bool _lockedHoldHandbrake;
+
+        /// <summary>Indica si la entrada del jugador está bloqueada (por ejemplo, durante el conteo regresivo inicial).</summary>
+        public bool IsInputLocked { get; private set; }
+
         /// <summary>Aceleración en rango [0, 1].</summary>
         public float ThrottleInput { get; private set; }
 
@@ -95,12 +100,43 @@ namespace CampusBusDriver.Runtime.Input
 
         private void Update()
         {
+            if (IsInputLocked)
+            {
+                ThrottleInput = 0f;
+                BrakeInput = 0f;
+                SteerInput = 0f;
+                HandbrakeInput = _lockedHoldHandbrake;
+                return;
+            }
+
             if (!_readHardwareInput)
             {
                 return;
             }
 
             ReadHardwareInputs();
+        }
+
+        /// <summary>
+        /// Bloquea o desbloquea la lectura de entrada del autobús.
+        /// Cuando está bloqueado, anula aceleración, freno y dirección y mantiene opcionalmente el freno de mano.
+        /// </summary>
+        public void SetInputLocked(bool locked, bool holdHandbrake = false)
+        {
+            IsInputLocked = locked;
+            _lockedHoldHandbrake = locked && holdHandbrake;
+
+            if (locked)
+            {
+                ThrottleInput = 0f;
+                BrakeInput = 0f;
+                SteerInput = 0f;
+                HandbrakeInput = holdHandbrake;
+            }
+            else
+            {
+                HandbrakeInput = false;
+            }
         }
 
         private void ReadHardwareInputs()
