@@ -9,6 +9,7 @@ using CampusBusDriver.Core.Route;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Stops;
 using CampusBusDriver.Core.Stress;
+using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.UI.Components;
@@ -83,6 +84,9 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Texto secundario con el tiempo restante de la jornada.")]
         [SerializeField] private TMP_Text _remainingClockText;
 
+        [Tooltip("Widget analógico del reloj de jornada.")]
+        [SerializeField] private AnalogShiftClockWidget _analogShiftClock;
+
         [Tooltip("Cabecera del display LED de parada ('PRÓXIMA PARADA' / 'EN PARADA').")]
         [SerializeField] private TMP_Text _nextStopHeaderText;
 
@@ -145,6 +149,9 @@ namespace CampusBusDriver.Runtime.UI
 
         /// <summary>Controlador de puertas enlazado.</summary>
         public BusDoorController DoorController => _doorController;
+
+        /// <summary>Widget analógico del reloj de jornada.</summary>
+        public AnalogShiftClockWidget AnalogShiftClock => _analogShiftClock;
 
         /// <summary>Número de pasajeros que han subido al autobús en la parada actual.</summary>
         public int BoardedThisStop => _boardedThisStop;
@@ -324,6 +331,15 @@ namespace CampusBusDriver.Runtime.UI
         }
 
         /// <summary>
+        /// Configura manualmente la referencia al widget analógico del reloj de jornada.
+        /// </summary>
+        public void SetAnalogClockReference(AnalogShiftClockWidget analogShiftClock)
+        {
+            _analogShiftClock = analogShiftClock;
+            UpdateClock();
+        }
+
+        /// <summary>
         /// Actualiza todos los textos del HUD con el estado actual de los controladores.
         /// </summary>
         public void RefreshAll()
@@ -411,6 +427,7 @@ namespace CampusBusDriver.Runtime.UI
         {
             _boardedThisStop = 0;
             _alightedThisStop = 0;
+            _analogShiftClock?.ResetFeedback();
             FormatClock(snapshot);
             UpdateNextStop();
             UpdateOccupancy();
@@ -506,6 +523,12 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
+            if (_analogShiftClock != null)
+            {
+                ShiftSchedule fallbackSchedule = ShiftSchedule.FromTuning(ShiftTuning.Default);
+                _analogShiftClock.ApplySnapshot(AnalogClockCalculator.EvaluateFallback(fallbackSchedule));
+            }
+
             if (_remainingClockText != null)
             {
                 if (_clockText != null)
@@ -523,6 +546,17 @@ namespace CampusBusDriver.Runtime.UI
 
         private void FormatClock(ShiftClockSnapshot snapshot)
         {
+            if (_analogShiftClock != null)
+            {
+                ShiftSchedule schedule = _sessionController != null && _sessionController.Clock != null
+                    ? _sessionController.Clock.Schedule
+                    : ShiftSchedule.FromTuning(ShiftTuning.Default);
+                _analogShiftClock.ApplySnapshot(
+                    AnalogClockCalculator.Evaluate(schedule, snapshot),
+                    schedule,
+                    snapshot.State == ShiftClockState.Running);
+            }
+
             int remaining = Mathf.Max(0, Mathf.RoundToInt((float)snapshot.RemainingGameMinutes));
             int hours = remaining / 60;
             int minutes = remaining % 60;
