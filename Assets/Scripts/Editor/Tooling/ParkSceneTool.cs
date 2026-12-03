@@ -13,6 +13,110 @@ namespace CampusBusDriver.Editor.Tooling
     /// </summary>
     public static class ParkSceneTool
     {
+        public static string InspectBrickWallCubes(string argsJson = null)
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            StringBuilder sb = new StringBuilder();
+            string[] names = { "Cube", "Cube (1)", "Cube (2)", "Cube (3)" };
+            foreach (string n in names)
+            {
+                GameObject go = GameObject.Find(n);
+                if (go == null) { sb.AppendLine($"{n}: NOT FOUND"); continue; }
+                sb.AppendLine(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0}: pos=({1:F2},{2:F2},{3:F2}) euler=({4:F1},{5:F1},{6:F1}) scale=({7:F2},{8:F2},{9:F2})",
+                    n, go.transform.position.x, go.transform.position.y, go.transform.position.z,
+                    go.transform.eulerAngles.x, go.transform.eulerAngles.y, go.transform.eulerAngles.z,
+                    go.transform.localScale.x, go.transform.localScale.y, go.transform.localScale.z));
+            }
+            return sb.ToString();
+        }
+
+        public static string InspectPalmMarkers(string argsJson = null)
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine($"Scene: {scene.path}");
+
+            List<GameObject> allGos = new List<GameObject>();
+            foreach (GameObject r in scene.GetRootGameObjects()) CollectAll(r, allGos);
+
+            HashSet<Material> palmMats = new HashSet<Material>();
+            int palmCount = 0;
+            int palm7Count = 0;
+
+            foreach (GameObject go in allGos)
+            {
+                if (go.name.IndexOf("Palm", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                bool isRoot = go.transform.parent == null || go.transform.parent.name.IndexOf("Palm", StringComparison.OrdinalIgnoreCase) < 0;
+                if (isRoot)
+                {
+                    palmCount++;
+                    string pp = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go);
+                    if (go.name.IndexOf("Palm7", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        palm7Count++;
+                        sb.AppendLine($"  Palm7[{palm7Count}]: {go.name} | pos={go.transform.position} | prefab={pp}");
+                    }
+                    else if (palmCount <= 10)
+                    {
+                        sb.AppendLine($"  Palm: {go.name} | pos={go.transform.position} | prefab={pp}");
+                    }
+                }
+
+                foreach (Renderer rend in go.GetComponentsInChildren<Renderer>(true))
+                {
+                    foreach (Material m in rend.sharedMaterials)
+                    {
+                        if (m != null) palmMats.Add(m);
+                    }
+                }
+            }
+
+            sb.AppendLine($"Total Palm roots={palmCount}, Palm7={palm7Count}, unique materials={palmMats.Count}");
+            foreach (Material m in palmMats)
+            {
+                string path = AssetDatabase.GetAssetPath(m);
+                string shader = m.shader != null ? m.shader.name : "null";
+                sb.AppendLine($"  Mat: {m.name} | path={path} | shader={shader}");
+            }
+
+            return sb.ToString();
+        }
+
+        public static string InspectIntegratedStops(string argsJson = null)
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine($"Active scene: {scene.path}");
+
+            GameObject stopsRoot = GameObject.Find("Stops");
+            if (stopsRoot != null)
+            {
+                sb.AppendLine($"Stops children ({stopsRoot.transform.childCount}):");
+                for (int i = 0; i < stopsRoot.transform.childCount; i++)
+                {
+                    Transform s = stopsRoot.transform.GetChild(i);
+                    var trig = s.GetComponentInChildren<CampusBusDriver.Runtime.Stops.StopZoneTrigger>(true);
+                    string info = trig != null ? $"idx={trig.StopIndex} id={trig.StopId} name={trig.StopName}" : "NO_TRIGGER";
+                    sb.AppendLine($"  [{i:D2}] {s.name} | pos={s.position} | {info}");
+                }
+            }
+
+            foreach (GameObject r in scene.GetRootGameObjects())
+            {
+                if (r.name.IndexOf("Stop_LC", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    r.name.IndexOf("Cube", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    r.name.IndexOf("Parada", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    var trig = r.GetComponentInChildren<CampusBusDriver.Runtime.Stops.StopZoneTrigger>(true);
+                    sb.AppendLine($"Root match: {r.name} | pos={r.transform.position} | children={r.transform.childCount} | hasTrig={trig != null}");
+                }
+            }
+
+            return sb.ToString();
+        }
+
         public static string InspectDevelopSceneRoots(string argsJson = null)
         {
             StringBuilder sb = new StringBuilder();
