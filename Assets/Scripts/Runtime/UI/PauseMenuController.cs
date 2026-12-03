@@ -42,8 +42,14 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Botón para reiniciar la escena.")]
         [SerializeField] private Button _restartButton;
 
+        [Tooltip("Botón para abrir el panel de ayuda.")]
+        [SerializeField] private Button _helpButton;
+
         [Tooltip("Botón para abandonar voluntariamente el turno.")]
         [SerializeField] private Button _abandonButton;
+
+        [Tooltip("Controlador del panel de ayuda. Se resuelve automáticamente si es nulo.")]
+        [SerializeField] private HelpPanelController _helpPanelController;
 
         /// <summary>Tema visual resuelto para el menú de pausa.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -60,8 +66,14 @@ namespace CampusBusDriver.Runtime.UI
         /// <summary>Botón para reiniciar.</summary>
         public Button RestartButton => _restartButton;
 
+        /// <summary>Botón para abrir la ayuda.</summary>
+        public Button HelpButton => _helpButton;
+
         /// <summary>Botón para abandonar.</summary>
         public Button AbandonButton => _abandonButton;
+
+        /// <summary>Controlador del panel de ayuda enlazado.</summary>
+        public HelpPanelController HelpPanelController => _helpPanelController;
 
         /// <summary>Controlador de resumen enlazado.</summary>
         public ShiftSummaryUI SummaryUI => _summaryUI;
@@ -99,6 +111,11 @@ namespace CampusBusDriver.Runtime.UI
                 _cameraFollow = FindAnyObjectByType<CameraFollow>();
             }
 
+            if (_helpPanelController == null)
+            {
+                _helpPanelController = FindAnyObjectByType<HelpPanelController>();
+            }
+
             if (_pausePanel != null)
             {
                 _pausePanel.SetActive(false);
@@ -122,6 +139,11 @@ namespace CampusBusDriver.Runtime.UI
 
         private void Update()
         {
+            if (_helpPanelController != null && (_helpPanelController.IsVisible || _helpPanelController.ClosedThisFrame))
+            {
+                return;
+            }
+
             if (_summaryUI != null && _summaryUI.IsVisible)
             {
                 return;
@@ -159,7 +181,9 @@ namespace CampusBusDriver.Runtime.UI
             Button abandonButton,
             ShiftSummaryUI summaryUI,
             StartShiftPromptUI startPromptUI = null,
-            CameraFollow cameraFollow = null)
+            CameraFollow cameraFollow = null,
+            Button helpButton = null,
+            HelpPanelController helpPanelController = null)
         {
             UnbindButtons();
 
@@ -176,6 +200,16 @@ namespace CampusBusDriver.Runtime.UI
                 _cameraFollow = cameraFollow;
             }
 
+            if (helpButton != null)
+            {
+                _helpButton = helpButton;
+            }
+
+            if (helpPanelController != null)
+            {
+                _helpPanelController = helpPanelController;
+            }
+
             BindButtons();
         }
 
@@ -184,6 +218,11 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void TogglePause()
         {
+            if (_helpPanelController != null && (_helpPanelController.IsVisible || _helpPanelController.ClosedThisFrame))
+            {
+                return;
+            }
+
             if (IsPaused)
             {
                 Resume();
@@ -218,10 +257,49 @@ namespace CampusBusDriver.Runtime.UI
         }
 
         /// <summary>
+        /// Oculta temporalmente la ventana de pausa y abre el panel de ayuda.
+        /// </summary>
+        public void OpenHelp()
+        {
+            if (_helpPanelController == null)
+            {
+                _helpPanelController = FindAnyObjectByType<HelpPanelController>();
+            }
+
+            if (_helpPanelController == null)
+            {
+                return;
+            }
+
+            if (_pausePanel != null)
+            {
+                _pausePanel.SetActive(false);
+            }
+
+            _helpPanelController.OpenFromPause();
+        }
+
+        /// <summary>
+        /// Restaura la visibilidad del menú de pausa al regresar desde la ayuda.
+        /// </summary>
+        public void ReturnFromHelp()
+        {
+            if (IsPaused && _pausePanel != null)
+            {
+                _pausePanel.SetActive(true);
+            }
+        }
+
+        /// <summary>
         /// Restaura el tiempo normal, oculta la ventana de pausa y reactiva el control de cámara.
         /// </summary>
         public void Resume()
         {
+            if (_helpPanelController != null)
+            {
+                _helpPanelController.ForceCloseSilently();
+            }
+
             IsPaused = false;
 
             if (_pausePanel != null)
@@ -242,6 +320,11 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void Restart()
         {
+            if (_helpPanelController != null)
+            {
+                _helpPanelController.ForceCloseSilently();
+            }
+
             Time.timeScale = 1f;
             IsPaused = false;
 
@@ -262,6 +345,11 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void Abandon()
         {
+            if (_helpPanelController != null)
+            {
+                _helpPanelController.ForceCloseSilently();
+            }
+
             Time.timeScale = 1f;
             IsPaused = false;
 
@@ -294,6 +382,11 @@ namespace CampusBusDriver.Runtime.UI
                 _resumeButton.onClick.AddListener(Resume);
             }
 
+            if (_helpButton != null)
+            {
+                _helpButton.onClick.AddListener(OpenHelp);
+            }
+
             if (_restartButton != null)
             {
                 _restartButton.onClick.AddListener(Restart);
@@ -302,6 +395,12 @@ namespace CampusBusDriver.Runtime.UI
             if (_abandonButton != null)
             {
                 _abandonButton.onClick.AddListener(Abandon);
+            }
+
+            if (_helpPanelController != null)
+            {
+                _helpPanelController.OnClosedToPauseMenu -= ReturnFromHelp;
+                _helpPanelController.OnClosedToPauseMenu += ReturnFromHelp;
             }
         }
 
@@ -312,6 +411,11 @@ namespace CampusBusDriver.Runtime.UI
                 _resumeButton.onClick.RemoveListener(Resume);
             }
 
+            if (_helpButton != null)
+            {
+                _helpButton.onClick.RemoveListener(OpenHelp);
+            }
+
             if (_restartButton != null)
             {
                 _restartButton.onClick.RemoveListener(Restart);
@@ -320,6 +424,11 @@ namespace CampusBusDriver.Runtime.UI
             if (_abandonButton != null)
             {
                 _abandonButton.onClick.RemoveListener(Abandon);
+            }
+
+            if (_helpPanelController != null)
+            {
+                _helpPanelController.OnClosedToPauseMenu -= ReturnFromHelp;
             }
         }
     }

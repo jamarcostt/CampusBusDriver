@@ -30,6 +30,9 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Cámara orbital de seguimiento. Se resuelve automáticamente si es nulo.")]
         [SerializeField] private CameraFollow _cameraFollow;
 
+        [Tooltip("Controlador del panel de ayuda. Se resuelve automáticamente si es nulo.")]
+        [SerializeField] private HelpPanelController _helpPanelController;
+
         [Header("UI Prompt Elements")]
         [Tooltip("Panel contenedor de la ventana inicial.")]
         [SerializeField] private GameObject _promptPanel;
@@ -78,6 +81,9 @@ namespace CampusBusDriver.Runtime.UI
         /// <summary>Cámara orbital enlazada.</summary>
         public CameraFollow CameraFollow => _cameraFollow;
 
+        /// <summary>Controlador del panel de ayuda enlazado.</summary>
+        public HelpPanelController HelpPanelController => _helpPanelController;
+
         /// <summary>Indica si el cartel de inicio usa modo minimalista sin volcar evento diario en el texto principal.</summary>
         public bool MinimalistPrompt => _minimalistPrompt;
 
@@ -93,6 +99,11 @@ namespace CampusBusDriver.Runtime.UI
             if (_cameraFollow == null)
             {
                 _cameraFollow = FindAnyObjectByType<CameraFollow>();
+            }
+
+            if (_helpPanelController == null)
+            {
+                _helpPanelController = FindAnyObjectByType<HelpPanelController>();
             }
 
             if (_promptPanel != null)
@@ -153,6 +164,11 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
+            if (_helpPanelController != null && (_helpPanelController.IsVisible || _helpPanelController.ClosedThisFrame))
+            {
+                return;
+            }
+
             bool playerAction = false;
 
             if (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame)
@@ -183,7 +199,8 @@ namespace CampusBusDriver.Runtime.UI
             TMP_Text promptText,
             Button startButton,
             CameraFollow cameraFollow = null,
-            TMP_Text dailyEventText = null)
+            TMP_Text dailyEventText = null,
+            HelpPanelController helpPanelController = null)
         {
             UnsubscribeEvents();
 
@@ -210,6 +227,11 @@ namespace CampusBusDriver.Runtime.UI
             if (dailyEventText != null)
             {
                 _dailyEventText = dailyEventText;
+            }
+
+            if (helpPanelController != null)
+            {
+                _helpPanelController = helpPanelController;
             }
 
             if (_startButton != null)
@@ -298,9 +320,37 @@ namespace CampusBusDriver.Runtime.UI
         }
 
         /// <summary>
-        /// Oculta el aviso inicial, reactiva el control libre de cámara y da comienzo formal a la jornada.
+        /// Oculta el aviso inicial, abre la ayuda inicial si procede o da comienzo formal a la jornada.
         /// </summary>
         public void StartShift()
+        {
+            if (HasStarted)
+            {
+                return;
+            }
+
+            if (_helpPanelController != null && !_helpPanelController.IsVisible && _helpPanelController.TryOpenAtShiftStart())
+            {
+                if (_promptPanel != null)
+                {
+                    _promptPanel.SetActive(false);
+                }
+
+                Cursor.visible = true;
+                Cursor.lockState = CursorLockMode.None;
+
+                if (_cameraFollow != null)
+                {
+                    _cameraFollow.IsMenuOpen = true;
+                }
+
+                return;
+            }
+
+            CompleteStartShift();
+        }
+
+        private void CompleteStartShift()
         {
             if (HasStarted)
             {
@@ -327,6 +377,12 @@ namespace CampusBusDriver.Runtime.UI
 
         private void SubscribeEvents()
         {
+            if (_helpPanelController != null)
+            {
+                _helpPanelController.OnClosedToStartShift -= CompleteStartShift;
+                _helpPanelController.OnClosedToStartShift += CompleteStartShift;
+            }
+
             if (_isSubscribed || _sessionController == null)
             {
                 return;
@@ -338,6 +394,11 @@ namespace CampusBusDriver.Runtime.UI
 
         private void UnsubscribeEvents()
         {
+            if (_helpPanelController != null)
+            {
+                _helpPanelController.OnClosedToStartShift -= CompleteStartShift;
+            }
+
             if (!_isSubscribed)
             {
                 return;

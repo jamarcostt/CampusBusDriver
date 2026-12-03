@@ -19,6 +19,7 @@ namespace CampusBusDriver.Core.Persistence
         public int QualityLevelIndex = 2;
         public float CameraSensitivity = 1.0f;
         public bool InverseSteering;
+        public bool HideShiftStartHelp;
 
         /// <summary>
         /// Crea una instancia con los valores predeterminados de fábrica.
@@ -42,7 +43,8 @@ namespace CampusBusDriver.Core.Persistence
                 FullScreen = FullScreen,
                 QualityLevelIndex = QualityLevelIndex,
                 CameraSensitivity = CameraSensitivity,
-                InverseSteering = InverseSteering
+                InverseSteering = InverseSteering,
+                HideShiftStartHelp = HideShiftStartHelp
             };
         }
     }

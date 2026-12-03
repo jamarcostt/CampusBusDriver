@@ -4,8 +4,10 @@ using NUnit.Framework;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using CampusBusDriver.Core.Help;
 using CampusBusDriver.Core.Incidents;
 using CampusBusDriver.Core.Passengers;
+using CampusBusDriver.Core.Persistence;
 using CampusBusDriver.Core.Powertrain;
 using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Core.Route;
@@ -706,6 +708,126 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(promptUI.HasStarted, Is.True);
             Assert.That(panel.activeSelf, Is.False);
             Assert.That(session.IsShiftActive, Is.True);
+        }
+
+        [Test]
+        public void PauseMenuController_OpenHelpAndReturnFromHelp_PreservesPauseStateAndTogglesPanels()
+        {
+            var (session, _, _) = CreateSimulationRig();
+
+            var pauseGo = new GameObject("PauseController");
+            _createdObjects.Add(pauseGo);
+            var pauseController = pauseGo.AddComponent<PauseMenuController>();
+
+            var pausePanel = CreatePanelObject("PausePanel");
+            var resumeBtn = CreateButtonObject("ResumeBtn");
+            var restartBtn = CreateButtonObject("RestartBtn");
+            var abandonBtn = CreateButtonObject("AbandonBtn");
+            var helpBtn = CreateButtonObject("HelpBtn");
+
+            var helpGo = new GameObject("HelpController");
+            _createdObjects.Add(helpGo);
+            var helpController = helpGo.AddComponent<HelpPanelController>();
+            var helpPanel = CreatePanelObject("HelpPanel");
+            var backBtn = CreateButtonObject("HelpBackBtn");
+            var startFromHelpBtn = CreateButtonObject("HelpStartShiftBtn");
+            var footer = CreatePanelObject("HelpFooter");
+            var toggleGo = new GameObject("DontShowToggle", typeof(RectTransform), typeof(Toggle));
+            _createdObjects.Add(toggleGo);
+            var dontShowToggle = toggleGo.GetComponent<Toggle>();
+
+            helpController.SetReferences(
+                helpPanel,
+                null,
+                backBtn,
+                startFromHelpBtn,
+                footer,
+                dontShowToggle,
+                null,
+                new InMemorySaveGameRepository());
+
+            pauseController.SetReferences(
+                session,
+                pausePanel,
+                resumeBtn,
+                restartBtn,
+                abandonBtn,
+                null,
+                null,
+                null,
+                helpBtn,
+                helpController);
+
+            pauseController.Pause();
+            Assert.That(pauseController.IsPaused, Is.True);
+            Assert.That(pausePanel.activeSelf, Is.True);
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+
+            helpBtn.onClick.Invoke();
+
+            Assert.That(pauseController.IsPaused, Is.True);
+            Assert.That(pausePanel.activeSelf, Is.False);
+            Assert.That(helpController.IsVisible, Is.True);
+            Assert.That(helpController.CurrentSnapshot.Mode, Is.EqualTo(HelpPanelMode.PauseMenu));
+            Assert.That(helpPanel.activeSelf, Is.True);
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+
+            backBtn.onClick.Invoke();
+
+            Assert.That(helpController.IsVisible, Is.False);
+            Assert.That(helpPanel.activeSelf, Is.False);
+            Assert.That(pauseController.IsPaused, Is.True);
+            Assert.That(pausePanel.activeSelf, Is.True);
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void PauseMenuController_TogglePause_WhileHelpIsOpen_IsIgnored()
+        {
+            var pauseGo = new GameObject("PauseController");
+            _createdObjects.Add(pauseGo);
+            var pauseController = pauseGo.AddComponent<PauseMenuController>();
+
+            var pausePanel = CreatePanelObject("PausePanel");
+            var helpBtn = CreateButtonObject("HelpBtn");
+
+            var helpGo = new GameObject("HelpController");
+            _createdObjects.Add(helpGo);
+            var helpController = helpGo.AddComponent<HelpPanelController>();
+            var helpPanel = CreatePanelObject("HelpPanel");
+            var repo = new InMemorySaveGameRepository();
+            SaveSettingsData settings = SaveSettingsData.CreateDefault();
+            settings.HideShiftStartHelp = false;
+            repo.SaveSettings(settings);
+
+            helpController.SetReferences(helpPanel, null, null, null, null, null, null, repo);
+            pauseController.SetReferences(null, pausePanel, null, null, null, null, null, null, helpBtn, helpController);
+
+            // Caso 1: Ayuda abierta desde Pausa -> TogglePause no debe reanudar ni cerrar ayuda
+            pauseController.Pause();
+            pauseController.OpenHelp();
+            Assert.That(helpController.IsVisible, Is.True);
+            Assert.That(pauseController.IsPaused, Is.True);
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+
+            pauseController.TogglePause();
+            Assert.That(helpController.IsVisible, Is.True);
+            Assert.That(pauseController.IsPaused, Is.True);
+            Assert.That(pausePanel.activeSelf, Is.False);
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+
+            helpController.ForceCloseSilently();
+            pauseController.Resume();
+
+            // Caso 2: Ayuda abierta en ShiftStart -> TogglePause no debe pausar
+            Assert.That(helpController.TryOpenAtShiftStart(), Is.True);
+            Assert.That(helpController.IsVisible, Is.True);
+            Assert.That(pauseController.IsPaused, Is.False);
+
+            pauseController.TogglePause();
+            Assert.That(pauseController.IsPaused, Is.False);
+            Assert.That(pausePanel.activeSelf, Is.False);
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
         }
     }
 }

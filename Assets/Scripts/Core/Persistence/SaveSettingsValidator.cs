@@ -40,7 +40,8 @@ namespace CampusBusDriver.Core.Persistence
                     MinCameraSensitivity,
                     MaxCameraSensitivity,
                     defaults.CameraSensitivity),
-                InverseSteering = source.InverseSteering
+                InverseSteering = source.InverseSteering,
+                HideShiftStartHelp = source.HideShiftStartHelp
             };
         }
 

@@ -26,6 +26,8 @@ namespace CampusBusDriver.Tests.EditMode.Persistence
             Assert.That(result.QualityLevelIndex, Is.EqualTo(defaults.QualityLevelIndex));
             Assert.That(result.CameraSensitivity, Is.EqualTo(defaults.CameraSensitivity).Within(Tolerance));
             Assert.That(result.InverseSteering, Is.EqualTo(defaults.InverseSteering));
+            Assert.That(defaults.HideShiftStartHelp, Is.False);
+            Assert.That(result.HideShiftStartHelp, Is.EqualTo(defaults.HideShiftStartHelp));
         }
 
         [Test]
@@ -113,7 +115,8 @@ namespace CampusBusDriver.Tests.EditMode.Persistence
                 FullScreen = false,
                 QualityLevelIndex = 12,
                 CameraSensitivity = 0.1f,
-                InverseSteering = true
+                InverseSteering = true,
+                HideShiftStartHelp = true
             };
 
             SaveSettingsData result = SaveSettingsValidator.Sanitize(source, maxQualityLevelIndex: 4);
@@ -122,6 +125,7 @@ namespace CampusBusDriver.Tests.EditMode.Persistence
             Assert.That(result.SchemaVersion, Is.EqualTo(SaveSettingsData.CurrentSchemaVersion));
             Assert.That(result.FullScreen, Is.False);
             Assert.That(result.InverseSteering, Is.True);
+            Assert.That(result.HideShiftStartHelp, Is.True);
 
             Assert.That(source.SchemaVersion, Is.EqualTo(99));
             Assert.That(source.MasterVolume, Is.EqualTo(2.5f));
@@ -131,6 +135,48 @@ namespace CampusBusDriver.Tests.EditMode.Persistence
             Assert.That(source.QualityLevelIndex, Is.EqualTo(12));
             Assert.That(source.CameraSensitivity, Is.EqualTo(0.1f));
             Assert.That(source.InverseSteering, Is.True);
+            Assert.That(source.HideShiftStartHelp, Is.True);
+        }
+
+        [Test]
+        public void CreateDefault_HideShiftStartHelpIsFalse()
+        {
+            SaveSettingsData defaults = SaveSettingsData.CreateDefault();
+
+            Assert.That(defaults.HideShiftStartHelp, Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Clone_PreservesHideShiftStartHelp(bool hideShiftStartHelp)
+        {
+            var source = new SaveSettingsData
+            {
+                HideShiftStartHelp = hideShiftStartHelp
+            };
+
+            SaveSettingsData clone = source.Clone();
+
+            Assert.That(clone, Is.Not.SameAs(source));
+            Assert.That(clone.HideShiftStartHelp, Is.EqualTo(hideShiftStartHelp));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Sanitize_PreservesHideShiftStartHelpWithoutMutatingSource(bool hideShiftStartHelp)
+        {
+            var source = new SaveSettingsData
+            {
+                MasterVolume = 2.0f,
+                HideShiftStartHelp = hideShiftStartHelp
+            };
+
+            SaveSettingsData result = SaveSettingsValidator.Sanitize(source);
+
+            Assert.That(result, Is.Not.SameAs(source));
+            Assert.That(result.HideShiftStartHelp, Is.EqualTo(hideShiftStartHelp));
+            Assert.That(source.MasterVolume, Is.EqualTo(2.0f));
+            Assert.That(source.HideShiftStartHelp, Is.EqualTo(hideShiftStartHelp));
         }
     }
 }
