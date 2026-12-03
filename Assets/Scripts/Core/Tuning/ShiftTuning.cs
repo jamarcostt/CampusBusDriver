@@ -68,7 +68,7 @@ namespace CampusBusDriver.Core.Tuning
         public static ShiftTuning Default => new ShiftTuning(
             shiftStart: new GameTime(9, 0),
             shiftEnd: new GameTime(12, 0),
-            gameMinutesPerRealSecond: 1.0,
+            gameMinutesPerRealSecond: 0.25,
             speedingLimitKmh: 90.0,
             speedingEpisodeSeconds: 3.0);
     }

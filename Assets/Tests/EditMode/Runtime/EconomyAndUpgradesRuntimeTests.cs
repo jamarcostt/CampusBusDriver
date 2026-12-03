@@ -247,7 +247,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             };
 
             completionSession.StartShift();
-            completionSession.Clock.Advance(1000.0);
+            CompleteShift(completionSession);
 
             Assert.That(completionSession.IsShiftFinished, Is.True);
             Assert.That(completionSession.HasEarningsResult, Is.True);
@@ -350,7 +350,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
             var (session, _, _, _) = CreateSimulationRig(economyProfile: economyProfile, seed: 42, dailyEventId: "NONE");
             session.StartShift();
-            session.Clock.Advance(1000.0);
+            CompleteShift(session);
             Assert.That(session.HasEarningsResult, Is.True);
 
             var summaryGo = new GameObject("ShiftSummaryUI");
@@ -472,6 +472,12 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(storeUpdatedCount, Is.EqualTo(4));
             Assert.That(balanceText.text, Is.EqualTo("Saldo: 50.00 €"));
             Assert.That(feedbackText.text, Does.Contain("Cosmético equipado"));
+        }
+
+        private static void CompleteShift(ShiftSessionController session)
+        {
+            double fullShiftRealSeconds = (session.Clock.Schedule.DurationGameMinutes / session.GameplayTuning.Shift.GameMinutesPerRealSecond) + 20.0;
+            session.Clock.Advance(fullShiftRealSeconds);
         }
     }
 }

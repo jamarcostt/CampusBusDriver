@@ -188,8 +188,9 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 finishedEval = eval;
             };
 
-            // Completar la jornada de 180 minutos de juego (180 s reales por defecto).
-            session.Clock.Advance(1000.0);
+            // Completar la jornada según la duración y el ritmo de reloj configurados.
+            double fullShiftRealSeconds = (session.Clock.Schedule.DurationGameMinutes / session.GameplayTuning.Shift.GameMinutesPerRealSecond) + 20.0;
+            session.Clock.Advance(fullShiftRealSeconds);
 
             Assert.That(finishedFired, Is.True);
             Assert.That(session.IsShiftFinished, Is.True);

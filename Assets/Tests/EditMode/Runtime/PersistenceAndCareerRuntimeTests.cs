@@ -448,7 +448,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(session.EconomyProfile, Is.SameAs(career.Economy));
 
             session.StartShift();
-            session.Clock.Advance(1000.0);
+            CompleteShift(session);
 
             Assert.That(session.IsShiftFinished, Is.True);
             Assert.That(session.HasEarningsResult, Is.True);
@@ -612,11 +612,17 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
             // Tras completar la jornada, el calendario mostrado refleja el avance a Jornada 2/260
             session.StartShift();
-            session.Clock.Advance(1000.0);
+            CompleteShift(session);
 
             Assert.That(calendarText.text, Does.Contain("Semana 1"));
             Assert.That(calendarText.text, Does.Contain("Martes"));
             Assert.That(calendarText.text, Does.Contain("Jornada 2/260"));
+        }
+
+        private static void CompleteShift(ShiftSessionController session)
+        {
+            double fullShiftRealSeconds = (session.Clock.Schedule.DurationGameMinutes / session.GameplayTuning.Shift.GameMinutesPerRealSecond) + 20.0;
+            session.Clock.Advance(fullShiftRealSeconds);
         }
     }
 }
