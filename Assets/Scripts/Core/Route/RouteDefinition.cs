@@ -119,18 +119,34 @@ namespace CampusBusDriver.Core.Route
         }
 
         /// <summary>
-        /// Crea la Línea Campus con sus seis paradas en orden.
+        /// Crea la Línea Campus con sus veintidós paradas en orden.
         /// </summary>
         public static RouteDefinition CreateLineaCampus()
         {
             var stops = new[]
             {
-                new StopDefinition("LC-01", "Cánovas", 0),
-                new StopDefinition("LC-02", "Hacienda", 1),
-                new StopDefinition("LC-03", "Plaza de América", 2),
-                new StopDefinition("LC-04", "Campus Universitario", 3),
-                new StopDefinition("LC-05", "Ronda del Carmen", 4),
-                new StopDefinition("LC-06", "San Blas", 5),
+                new StopDefinition("LC-01", "Plaza de América (parada taxis)", 0),
+                new StopDefinition("LC-02", "Clara Campoamor (Múltiples)", 1),
+                new StopDefinition("LC-03", "Av. Hernán Cortés 36", 2),
+                new StopDefinition("LC-04", "Av. Delicias (fte. Pza. Toros)", 3),
+                new StopDefinition("LC-05", "Av. Universidad (fte. Diocesano)", 4),
+                new StopDefinition("LC-06", "Av. Universidad (Gasolinera)", 5),
+                new StopDefinition("LC-07", "Av. Universidad (fte. Empresariales)", 6),
+                new StopDefinition("LC-08", "Av. Universidad (C. Guardia Civil)", 7),
+                new StopDefinition("LC-09", "Campus (fte. a Veterinaria)", 8),
+                new StopDefinition("LC-10", "Campus (Politécnica)", 9),
+                new StopDefinition("LC-11", "Campus (Derecho)", 10),
+                new StopDefinition("LC-12", "Campus (Filosofía y Letras)", 11),
+                new StopDefinition("LC-13", "Campus (Formación Profesorado)", 12),
+                new StopDefinition("LC-14", "Campus (fte. a Politécnica)", 13),
+                new StopDefinition("LC-15", "Campus (Veterinaria)", 14),
+                new StopDefinition("LC-16", "Av. Universidad (Universidad Laboral)", 15),
+                new StopDefinition("LC-17", "Av. Universidad (Empresariales)", 16),
+                new StopDefinition("LC-18", "Av. Universidad 25 (Urb. Las Candelas)", 17),
+                new StopDefinition("LC-19", "Av. Universidad 1 (Colegio Diocesano)", 18),
+                new StopDefinition("LC-20", "Av. Delicias (Plaza de Toros)", 19),
+                new StopDefinition("LC-21", "Av. Hernán Cortés (frente nº38)", 20),
+                new StopDefinition("LC-22", "Clara Campoamor (fte. a Múltiples)", 21),
             };
 
             return new RouteDefinition("LC", "Línea Campus", stops);

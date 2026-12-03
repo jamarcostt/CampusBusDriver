@@ -161,8 +161,8 @@ namespace CampusBusDriver.Tests.EditMode.Passengers
             RouteDefinition route = RouteDefinition.CreateLineaCampus();
             PassengerSpawnPlan plan = PassengerSpawnPlanner.Create(route, FixedTuning(5), seed: 3);
 
-            Assert.That(plan.TotalGenerated, Is.EqualTo(30));
-            Assert.That(plan.Objective, Is.EqualTo(23));
+            Assert.That(plan.TotalGenerated, Is.EqualTo(110));
+            Assert.That(plan.Objective, Is.EqualTo(83));
         }
 
         [Test]

@@ -48,8 +48,8 @@ namespace CampusBusDriver.Tests.EditMode.Passengers
 
             PassengerSpawnPlan scaled = PassengerSpawnPlanner.Create(route, tuning, seed: 99, demandMultiplier: 1.5);
 
-            Assert.That(scaled.TotalGenerated, Is.EqualTo(18));
-            Assert.That(scaled.Objective, Is.EqualTo(14));
+            Assert.That(scaled.TotalGenerated, Is.EqualTo(66));
+            Assert.That(scaled.Objective, Is.EqualTo(50));
 
             for (int i = 0; i < route.StopCount; i++)
             {
@@ -65,8 +65,8 @@ namespace CampusBusDriver.Tests.EditMode.Passengers
 
             PassengerSpawnPlan scaled = PassengerSpawnPlanner.Create(route, tuning, seed: 99, demandMultiplier: 0.7);
 
-            Assert.That(scaled.TotalGenerated, Is.EqualTo(6));
-            Assert.That(scaled.Objective, Is.EqualTo(5));
+            Assert.That(scaled.TotalGenerated, Is.EqualTo(22));
+            Assert.That(scaled.Objective, Is.EqualTo(17));
 
             for (int i = 0; i < route.StopCount; i++)
             {

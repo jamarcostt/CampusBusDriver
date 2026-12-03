@@ -12,21 +12,44 @@ namespace CampusBusDriver.Tests.EditMode.Route
     public sealed class RouteDefinitionTests
     {
         [Test]
-        public void CreateLineaCampus_HasSixStopsInOrder()
+        public void CreateLineaCampus_HasTwentyTwoStopsInOrder()
         {
             RouteDefinition route = RouteDefinition.CreateLineaCampus();
 
             Assert.That(route.LineId, Is.EqualTo("LC"));
             Assert.That(route.LineName, Is.EqualTo("Línea Campus"));
-            Assert.That(route.StopCount, Is.EqualTo(6));
+            Assert.That(route.StopCount, Is.EqualTo(22));
 
-            string[] expectedIds = { "LC-01", "LC-02", "LC-03", "LC-04", "LC-05", "LC-06" };
-            string[] expectedNames = { "Cánovas", "Hacienda", "Plaza de América", "Campus Universitario", "Ronda del Carmen", "San Blas" };
+            string[] expectedNames =
+            {
+                "Plaza de América (parada taxis)",
+                "Clara Campoamor (Múltiples)",
+                "Av. Hernán Cortés 36",
+                "Av. Delicias (fte. Pza. Toros)",
+                "Av. Universidad (fte. Diocesano)",
+                "Av. Universidad (Gasolinera)",
+                "Av. Universidad (fte. Empresariales)",
+                "Av. Universidad (C. Guardia Civil)",
+                "Campus (fte. a Veterinaria)",
+                "Campus (Politécnica)",
+                "Campus (Derecho)",
+                "Campus (Filosofía y Letras)",
+                "Campus (Formación Profesorado)",
+                "Campus (fte. a Politécnica)",
+                "Campus (Veterinaria)",
+                "Av. Universidad (Universidad Laboral)",
+                "Av. Universidad (Empresariales)",
+                "Av. Universidad 25 (Urb. Las Candelas)",
+                "Av. Universidad 1 (Colegio Diocesano)",
+                "Av. Delicias (Plaza de Toros)",
+                "Av. Hernán Cortés (frente nº38)",
+                "Clara Campoamor (fte. a Múltiples)"
+            };
 
-            for (int i = 0; i < expectedIds.Length; i++)
+            for (int i = 0; i < expectedNames.Length; i++)
             {
                 StopDefinition stop = route.GetStop(i);
-                Assert.That(stop.Id, Is.EqualTo(expectedIds[i]));
+                Assert.That(stop.Id, Is.EqualTo($"LC-{i + 1:D2}"));
                 Assert.That(stop.DisplayName, Is.EqualTo(expectedNames[i]));
                 Assert.That(stop.Order, Is.EqualTo(i));
             }
@@ -40,7 +63,7 @@ namespace CampusBusDriver.Tests.EditMode.Route
             StopDefinition stop = route.GetStop(3);
 
             Assert.That(stop.Id, Is.EqualTo("LC-04"));
-            Assert.That(stop.DisplayName, Is.EqualTo("Campus Universitario"));
+            Assert.That(stop.DisplayName, Is.EqualTo("Av. Delicias (fte. Pza. Toros)"));
             Assert.That(stop.Order, Is.EqualTo(3));
         }
 
@@ -50,7 +73,7 @@ namespace CampusBusDriver.Tests.EditMode.Route
             RouteDefinition route = RouteDefinition.CreateLineaCampus();
 
             Assert.Throws<ArgumentOutOfRangeException>(() => route.GetStop(-1));
-            Assert.Throws<ArgumentOutOfRangeException>(() => route.GetStop(6));
+            Assert.Throws<ArgumentOutOfRangeException>(() => route.GetStop(22));
         }
 
         [Test]
@@ -61,7 +84,7 @@ namespace CampusBusDriver.Tests.EditMode.Route
             bool found = route.TryGetStop("LC-05", out StopDefinition stop);
 
             Assert.That(found, Is.True);
-            Assert.That(stop.DisplayName, Is.EqualTo("Ronda del Carmen"));
+            Assert.That(stop.DisplayName, Is.EqualTo("Av. Universidad (fte. Diocesano)"));
         }
 
         [Test]
@@ -81,7 +104,7 @@ namespace CampusBusDriver.Tests.EditMode.Route
             RouteDefinition route = RouteDefinition.CreateLineaCampus();
 
             Assert.That(route.IndexOf("LC-01"), Is.EqualTo(0));
-            Assert.That(route.IndexOf("LC-06"), Is.EqualTo(5));
+            Assert.That(route.IndexOf("LC-22"), Is.EqualTo(21));
         }
 
         [Test]

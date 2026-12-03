@@ -79,7 +79,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(session.Passengers.OnBoardCount, Is.EqualTo(0));
 
             Assert.That(session.Route, Is.Not.Null);
-            Assert.That(session.Route.StopCount, Is.EqualTo(6));
+            Assert.That(session.Route.StopCount, Is.EqualTo(22));
 
             Assert.That(session.Incidents, Is.Not.Null);
             Assert.That(session.Incidents.Count, Is.EqualTo(0));
