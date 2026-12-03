@@ -7,7 +7,9 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Progression;
+using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Session;
 
 namespace CampusBusDriver.Runtime.UI
@@ -33,6 +35,24 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Controlador del panel de ayuda. Se resuelve automáticamente si es nulo.")]
         [SerializeField] private HelpPanelController _helpPanelController;
 
+        [Tooltip("Lector de entrada del autobús. Se resuelve automáticamente si es nulo.")]
+        [SerializeField] private BusInputReader _busInputReader;
+
+        [Header("Countdown Overlay Elements")]
+        [Tooltip("Panel contenedor del overlay de conteo regresivo (Panel_StartCountdown).")]
+        [SerializeField] private GameObject _countdownPanel;
+
+        [Tooltip("CanvasGroup del overlay de conteo regresivo.")]
+        [SerializeField] private CanvasGroup _countdownCanvasGroup;
+
+        [Tooltip("Texto TMP del conteo regresivo (3, 2, 1, ¡YA!).")]
+        [SerializeField] private TMP_Text _countdownText;
+
+        [Header("Countdown Timing")]
+        [SerializeField] private float _initialLoadDelaySeconds = 1.0f;
+        [SerializeField] private float _digitDurationSeconds = 1.0f;
+        [SerializeField] private float _goDurationSeconds = 0.80f;
+
         [Header("UI Prompt Elements")]
         [Tooltip("Panel contenedor de la ventana inicial.")]
         [SerializeField] private GameObject _promptPanel;
@@ -56,6 +76,10 @@ namespace CampusBusDriver.Runtime.UI
 
         private string _basePromptMessage;
         private bool _isSubscribed;
+        private bool _hasBeganSequence;
+        private ShiftStartCountdownMachine _machine;
+        private PauseMenuController _pauseMenuController;
+        private Material _countdownOutlineMaterial;
 
         /// <summary>Tema visual resuelto para el cartel inicial.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -63,11 +87,32 @@ namespace CampusBusDriver.Runtime.UI
         /// <summary>Indica si ya se ha activado el inicio de la jornada.</summary>
         public bool HasStarted { get; private set; }
 
-        /// <summary>Panel contenedor de la pantalla de bienvenida.</summary>
-        public GameObject PromptPanel => _promptPanel;
+        /// <summary>Panel contenedor de la pantalla de bienvenida o conteo regresivo.</summary>
+        public GameObject PromptPanel => _countdownPanel != null ? _countdownPanel : _promptPanel;
 
-        /// <summary>Texto descriptivo del prompt.</summary>
-        public TMP_Text PromptText => _promptText;
+        /// <summary>Texto descriptivo del prompt o conteo regresivo.</summary>
+        public TMP_Text PromptText => _countdownText != null ? _countdownText : _promptText;
+
+        /// <summary>Panel contenedor del conteo regresivo.</summary>
+        public GameObject CountdownPanel => _countdownPanel;
+
+        /// <summary>CanvasGroup del conteo regresivo.</summary>
+        public CanvasGroup CountdownCanvasGroup => _countdownCanvasGroup;
+
+        /// <summary>Texto TMP del conteo regresivo.</summary>
+        public TMP_Text CountdownText => _countdownText;
+
+        /// <summary>Lector de entrada del autobús enlazado.</summary>
+        public BusInputReader BusInputReader => _busInputReader;
+
+        /// <summary>Fase actual de la máquina de conteo regresivo.</summary>
+        public ShiftStartCountdownPhase CurrentPhase => EnsureMachine().Snapshot.Phase;
+
+        /// <summary>Indica si el overlay de conteo regresivo está visible.</summary>
+        public bool IsCountdownVisible => EnsureMachine().Snapshot.IsOverlayVisible;
+
+        /// <summary>Texto actualmente mostrado en el conteo regresivo.</summary>
+        public string CurrentDisplayText => EnsureMachine().Snapshot.DisplayText;
 
         /// <summary>Texto opcional del evento diario.</summary>
         public TMP_Text DailyEventText => _dailyEventText;
@@ -106,12 +151,30 @@ namespace CampusBusDriver.Runtime.UI
                 _helpPanelController = FindAnyObjectByType<HelpPanelController>();
             }
 
-            if (_promptPanel != null)
+            if (_busInputReader == null)
+            {
+                _busInputReader = FindAnyObjectByType<BusInputReader>();
+            }
+
+            if (_pauseMenuController == null)
+            {
+                _pauseMenuController = FindAnyObjectByType<PauseMenuController>();
+            }
+
+            if (_countdownPanel != null)
+            {
+                _countdownPanel.SetActive(false);
+                if (_countdownCanvasGroup != null)
+                {
+                    _countdownCanvasGroup.alpha = 0f;
+                }
+            }
+            else if (_promptPanel != null)
             {
                 _promptPanel.SetActive(true);
             }
 
-            if (_promptText != null && string.IsNullOrEmpty(_promptText.text))
+            if (_promptText != null && _promptText != _countdownText && string.IsNullOrEmpty(_promptText.text))
             {
                 _promptText.text = _defaultMessage;
             }
@@ -132,14 +195,13 @@ namespace CampusBusDriver.Runtime.UI
                 _startButton.onClick.AddListener(StartShift);
             }
 
-            if (_cameraFollow != null && !HasStarted)
-            {
-                _cameraFollow.IsMenuOpen = true;
-                _cameraFollow.RecenterSmooth();
-            }
-
             SubscribeEvents();
             RefreshDailyEventDisplay();
+
+            if (!HasStarted && !_hasBeganSequence)
+            {
+                BeginCountdownSequence();
+            }
         }
 
         private void OnDisable()
@@ -151,6 +213,24 @@ namespace CampusBusDriver.Runtime.UI
         {
             UnsubscribeEvents();
 
+            if (_busInputReader != null)
+            {
+                _busInputReader.SetInputLocked(false);
+            }
+
+            if (_countdownOutlineMaterial != null)
+            {
+                if (Application.isPlaying)
+                {
+                    Destroy(_countdownOutlineMaterial);
+                }
+                else
+                {
+                    DestroyImmediate(_countdownOutlineMaterial);
+                }
+                _countdownOutlineMaterial = null;
+            }
+
             if (_startButton != null)
             {
                 _startButton.onClick.RemoveListener(StartShift);
@@ -159,35 +239,23 @@ namespace CampusBusDriver.Runtime.UI
 
         private void Update()
         {
-            if (HasStarted)
+            ShiftStartCountdownMachine machine = EnsureMachine();
+            ShiftStartCountdownPhase phase = machine.Snapshot.Phase;
+            if (phase == ShiftStartCountdownPhase.NotInitialized || phase == ShiftStartCountdownPhase.Completed)
             {
                 return;
             }
 
-            if (_helpPanelController != null && (_helpPanelController.IsVisible || _helpPanelController.ClosedThisFrame))
+            bool isGamePaused = (_pauseMenuController != null && _pauseMenuController.IsPaused) || Time.timeScale <= 0f;
+            if (phase == ShiftStartCountdownPhase.ShowingGo && isGamePaused)
             {
+                ShiftStartCountdownSnapshot completed = machine.ForceComplete();
+                ApplyCountdownSnapshot(completed);
                 return;
             }
 
-            bool playerAction = false;
-
-            if (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame)
-            {
-                if (!Keyboard.current.escapeKey.wasPressedThisFrame && !Keyboard.current.pKey.wasPressedThisFrame)
-                {
-                    playerAction = true;
-                }
-            }
-
-            if (Mouse.current != null && (Mouse.current.leftButton.wasPressedThisFrame || Mouse.current.rightButton.wasPressedThisFrame))
-            {
-                playerAction = true;
-            }
-
-            if (playerAction)
-            {
-                StartShift();
-            }
+            ShiftStartCountdownSnapshot snapshot = machine.Advance(Time.unscaledDeltaTime);
+            ApplyCountdownSnapshot(snapshot);
         }
 
         /// <summary>
@@ -200,7 +268,11 @@ namespace CampusBusDriver.Runtime.UI
             Button startButton,
             CameraFollow cameraFollow = null,
             TMP_Text dailyEventText = null,
-            HelpPanelController helpPanelController = null)
+            HelpPanelController helpPanelController = null,
+            BusInputReader busInputReader = null,
+            GameObject countdownPanel = null,
+            CanvasGroup countdownCanvasGroup = null,
+            TMP_Text countdownText = null)
         {
             UnsubscribeEvents();
 
@@ -234,6 +306,26 @@ namespace CampusBusDriver.Runtime.UI
                 _helpPanelController = helpPanelController;
             }
 
+            if (busInputReader != null)
+            {
+                _busInputReader = busInputReader;
+            }
+
+            if (countdownPanel != null)
+            {
+                _countdownPanel = countdownPanel;
+            }
+
+            if (countdownCanvasGroup != null)
+            {
+                _countdownCanvasGroup = countdownCanvasGroup;
+            }
+
+            if (countdownText != null)
+            {
+                _countdownText = countdownText;
+            }
+
             if (_startButton != null)
             {
                 _startButton.onClick.AddListener(StartShift);
@@ -245,7 +337,7 @@ namespace CampusBusDriver.Runtime.UI
                 _cameraFollow.RecenterSmooth();
             }
 
-            if (_promptText != null && string.IsNullOrEmpty(_promptText.text))
+            if (_promptText != null && _promptText != _countdownText && string.IsNullOrEmpty(_promptText.text))
             {
                 _promptText.text = _defaultMessage;
             }
@@ -253,6 +345,34 @@ namespace CampusBusDriver.Runtime.UI
             CaptureBasePromptMessage();
             SubscribeEvents();
             RefreshDailyEventDisplay();
+        }
+
+        /// <summary>
+        /// Inicia manualmente la secuencia de conteo regresivo (útil para pruebas EditMode).
+        /// </summary>
+        public void BeginCountdownForTest()
+        {
+            if (!HasStarted && !_hasBeganSequence)
+            {
+                BeginCountdownSequence();
+            }
+        }
+
+        /// <summary>
+        /// Avanza manualmente el conteo regresivo (útil para pruebas EditMode).
+        /// </summary>
+        public ShiftStartCountdownSnapshot AdvanceCountdownForTest(float deltaSeconds)
+        {
+            ShiftStartCountdownMachine machine = EnsureMachine();
+            if (machine.Snapshot.Phase == ShiftStartCountdownPhase.NotInitialized)
+            {
+                bool helpOpened = _helpPanelController != null && _helpPanelController.IsVisible;
+                machine.Begin(helpOpened);
+            }
+
+            ShiftStartCountdownSnapshot snapshot = machine.Advance(deltaSeconds);
+            ApplyCountdownSnapshot(snapshot);
+            return snapshot;
         }
 
         /// <summary>
@@ -320,7 +440,7 @@ namespace CampusBusDriver.Runtime.UI
         }
 
         /// <summary>
-        /// Oculta el aviso inicial, abre la ayuda inicial si procede o da comienzo formal a la jornada.
+        /// Oculta el aviso inicial, abre la ayuda inicial si procede o completa de forma controlada el inicio de jornada.
         /// </summary>
         public void StartShift()
         {
@@ -331,7 +451,7 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_helpPanelController != null && !_helpPanelController.IsVisible && _helpPanelController.TryOpenAtShiftStart())
             {
-                if (_promptPanel != null)
+                if (_promptPanel != null && _promptPanel != _countdownPanel)
                 {
                     _promptPanel.SetActive(false);
                 }
@@ -344,43 +464,177 @@ namespace CampusBusDriver.Runtime.UI
                     _cameraFollow.IsMenuOpen = true;
                 }
 
+                _hasBeganSequence = true;
+                ShiftStartCountdownSnapshot waitingSnapshot = EnsureMachine().Begin(helpOpenedAtShiftStart: true);
+                ApplyCountdownSnapshot(waitingSnapshot);
                 return;
             }
 
             CompleteStartShift();
         }
 
-        private void CompleteStartShift()
+        private void BeginCountdownSequence()
         {
-            if (HasStarted)
-            {
-                return;
-            }
+            _hasBeganSequence = true;
 
-            HasStarted = true;
-
-            if (_promptPanel != null)
+            if (_busInputReader != null)
             {
-                _promptPanel.SetActive(false);
+                _busInputReader.SetInputLocked(true, holdHandbrake: true);
             }
 
             if (_cameraFollow != null)
             {
-                _cameraFollow.IsMenuOpen = false;
+                _cameraFollow.IsMenuOpen = true;
+                _cameraFollow.RecenterSmooth();
             }
 
-            if (_sessionController != null && !_sessionController.IsShiftActive && !_sessionController.IsShiftFinished)
+            if (_countdownPanel != null)
             {
-                _sessionController.StartShift();
+                _countdownPanel.SetActive(false);
             }
+
+            if (_countdownCanvasGroup != null)
+            {
+                _countdownCanvasGroup.alpha = 0f;
+            }
+
+            bool helpOpened = _helpPanelController != null && _helpPanelController.TryOpenAtShiftStart();
+            if (helpOpened)
+            {
+                Cursor.visible = true;
+                Cursor.lockState = CursorLockMode.None;
+            }
+
+            ShiftStartCountdownSnapshot snapshot = EnsureMachine().Begin(helpOpened);
+            ApplyCountdownSnapshot(snapshot);
+        }
+
+        private void HandleHelpClosedToStartShift()
+        {
+            ShiftStartCountdownSnapshot snapshot = EnsureMachine().NotifyHelpClosed();
+            ApplyCountdownSnapshot(snapshot);
+        }
+
+        private void CompleteStartShift()
+        {
+            ShiftStartCountdownSnapshot completed = EnsureMachine().ForceComplete();
+            ApplyCountdownSnapshot(completed);
+
+            if (_promptPanel != null && _promptPanel != _countdownPanel)
+            {
+                _promptPanel.SetActive(false);
+            }
+        }
+
+        private void ApplyCountdownSnapshot(ShiftStartCountdownSnapshot snapshot)
+        {
+            if (snapshot.HasShiftStarted && !HasStarted)
+            {
+                HasStarted = true;
+
+                if (_busInputReader != null)
+                {
+                    _busInputReader.SetInputLocked(false);
+                }
+
+                if (_cameraFollow != null)
+                {
+                    _cameraFollow.IsMenuOpen = false;
+                }
+
+                if (_sessionController != null && !_sessionController.IsShiftActive && !_sessionController.IsShiftFinished)
+                {
+                    _sessionController.StartShift();
+                }
+            }
+
+            if (!snapshot.IsOverlayVisible)
+            {
+                if (_countdownCanvasGroup != null)
+                {
+                    _countdownCanvasGroup.alpha = 0f;
+                }
+
+                if (_countdownPanel != null && _countdownPanel.activeSelf)
+                {
+                    _countdownPanel.SetActive(false);
+                }
+
+                if (_countdownText != null)
+                {
+                    _countdownText.transform.localScale = Vector3.one;
+                }
+
+                return;
+            }
+
+            CampusUiThemeAsset theme = Theme;
+            if (_countdownPanel != null && !_countdownPanel.activeSelf)
+            {
+                _countdownPanel.SetActive(true);
+            }
+
+            CountdownVisualState visual = CountdownAnimationEvaluator.Evaluate(snapshot.StepProgress01, snapshot.IsGoStep);
+
+            if (_countdownText != null)
+            {
+                _countdownText.text = snapshot.DisplayText;
+                _countdownText.color = snapshot.IsGoStep ? theme.SignalAmber : theme.TextOnDark;
+                _countdownText.transform.localScale = Vector3.one * visual.Scale;
+                EnsureCountdownOutlineMaterial(theme);
+            }
+
+            if (_countdownCanvasGroup != null)
+            {
+                _countdownCanvasGroup.alpha = visual.Alpha;
+            }
+        }
+
+        private void EnsureCountdownOutlineMaterial(CampusUiThemeAsset theme)
+        {
+            if (_countdownText == null)
+            {
+                return;
+            }
+
+            if (_countdownOutlineMaterial == null)
+            {
+                Material sourceMat = _countdownText.fontMaterial;
+                if (sourceMat != null)
+                {
+                    _countdownOutlineMaterial = new Material(sourceMat);
+                    _countdownOutlineMaterial.name = $"{sourceMat.name}_CountdownInstance";
+                    _countdownText.fontMaterial = _countdownOutlineMaterial;
+                }
+            }
+
+            if (_countdownOutlineMaterial != null)
+            {
+                _countdownOutlineMaterial.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.25f);
+                _countdownOutlineMaterial.SetColor(ShaderUtilities.ID_OutlineColor, theme.LedHousingDark);
+            }
+        }
+
+        private ShiftStartCountdownMachine EnsureMachine()
+        {
+            if (_machine == null)
+            {
+                var config = new ShiftStartCountdownConfig(
+                    _initialLoadDelaySeconds,
+                    _digitDurationSeconds,
+                    _goDurationSeconds);
+                _machine = new ShiftStartCountdownMachine(config);
+            }
+
+            return _machine;
         }
 
         private void SubscribeEvents()
         {
             if (_helpPanelController != null)
             {
-                _helpPanelController.OnClosedToStartShift -= CompleteStartShift;
-                _helpPanelController.OnClosedToStartShift += CompleteStartShift;
+                _helpPanelController.OnClosedToStartShift -= HandleHelpClosedToStartShift;
+                _helpPanelController.OnClosedToStartShift += HandleHelpClosedToStartShift;
             }
 
             if (_isSubscribed || _sessionController == null)
@@ -396,7 +650,7 @@ namespace CampusBusDriver.Runtime.UI
         {
             if (_helpPanelController != null)
             {
-                _helpPanelController.OnClosedToStartShift -= CompleteStartShift;
+                _helpPanelController.OnClosedToStartShift -= HandleHelpClosedToStartShift;
             }
 
             if (!_isSubscribed)

@@ -223,6 +223,11 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
+            if (_startPromptUI != null && !_startPromptUI.HasStarted)
+            {
+                return;
+            }
+
             if (IsPaused)
             {
                 Resume();

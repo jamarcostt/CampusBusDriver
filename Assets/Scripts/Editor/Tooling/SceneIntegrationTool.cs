@@ -6,6 +6,7 @@ using UnityEngine.SceneManagement;
 using CampusBusDriver.Editor.Scaffolding;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Passengers;
 using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Session;
@@ -98,29 +99,43 @@ namespace CampusBusDriver.Editor.Tooling
 
         /// <summary>
         /// Sincroniza de forma incremental Panel_PauseMenu (con Btn_Help), Panel_HelpModal,
-        /// PauseMenuController y StartShiftPromptUI en CaceresCampusIntegrated.unity sin alterar
-        /// MinimapController ni el entorno decorado.
+        /// Panel_StartCountdown, PauseMenuController y StartShiftPromptUI en CaceresCampusIntegrated.unity
+        /// sin alterar MinimapController ni el entorno decorado.
         /// </summary>
         [MenuItem("CampusBusDriver/Sync Help and Pause in Integrated Scene")]
         public static string SyncHelpAndPauseInIntegratedScene(string argsJson = null)
         {
-            Scene integrated = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Single);
-            GameObject canvas = FindRoot(integrated, "Canvas_HUD");
+            return SyncHelpPauseAndCountdownInScene(IntegratedScenePath);
+        }
+
+        public static string SyncHelpAndPauseInGreyboxScene(string argsJson = null)
+        {
+            return SyncHelpPauseAndCountdownInScene("Assets/Scenes/GreyboxScene.unity");
+        }
+
+        private static string SyncHelpPauseAndCountdownInScene(string scenePath)
+        {
+            Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            GameObject canvas = FindRoot(scene, "Canvas_HUD");
             if (canvas == null)
             {
-                return "{\"status\":\"error\",\"message\":\"No se encontró Canvas_HUD en CaceresCampusIntegrated.unity.\"}";
+                return $"{{\"status\":\"error\",\"message\":\"No se encontró Canvas_HUD en {scenePath}.\"}}";
             }
 
-            Transform existingHelp = canvas.transform.Find("Panel_HelpModal");
-            if (existingHelp != null)
+            string[] panelsToReplace =
             {
-                Object.DestroyImmediate(existingHelp.gameObject);
-            }
-
-            Transform existingPause = canvas.transform.Find("Panel_PauseMenu");
-            if (existingPause != null)
+                "Panel_HelpModal",
+                "Panel_PauseMenu",
+                "Panel_StartPrompt",
+                "Panel_StartCountdown"
+            };
+            foreach (string panelName in panelsToReplace)
             {
-                Object.DestroyImmediate(existingPause.gameObject);
+                Transform existingPanel = canvas.transform.Find(panelName);
+                if (existingPanel != null)
+                {
+                    Object.DestroyImmediate(existingPanel.gameObject);
+                }
             }
 
             CampusUiThemeAsset theme = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(
@@ -128,7 +143,18 @@ namespace CampusBusDriver.Editor.Tooling
             ShiftSessionController sessionCtrl = Object.FindAnyObjectByType<ShiftSessionController>();
             ShiftSummaryUI summaryUI = Object.FindAnyObjectByType<ShiftSummaryUI>();
             CameraFollow cameraFollow = Object.FindAnyObjectByType<CameraFollow>();
-            StartShiftPromptUI startPrompt = Object.FindAnyObjectByType<StartShiftPromptUI>();
+            BusInputReader busInputReader = Object.FindAnyObjectByType<BusInputReader>();
+
+            if (sessionCtrl != null)
+            {
+                SerializedObject sessionSo = new SerializedObject(sessionCtrl);
+                SerializedProperty autoStartProp = sessionSo.FindProperty("_autoStartShift");
+                if (autoStartProp != null && autoStartProp.boolValue)
+                {
+                    autoStartProp.boolValue = false;
+                    sessionSo.ApplyModifiedPropertiesWithoutUndo();
+                }
+            }
 
             HelpPanelController helpController = DrivingHudScaffoldBuilder.BuildHelpModal(canvas, theme);
             PauseMenuController pauseController = DrivingHudScaffoldBuilder.BuildPauseMenuModal(
@@ -139,21 +165,30 @@ namespace CampusBusDriver.Editor.Tooling
                 cameraFollow,
                 helpController);
 
-            if (startPrompt != null)
-            {
-                SerializedObject pauseSo = new SerializedObject(pauseController);
-                pauseSo.FindProperty("_startPromptUI").objectReferenceValue = startPrompt;
-                pauseSo.ApplyModifiedPropertiesWithoutUndo();
+            StartShiftPromptUI startPrompt = DrivingHudScaffoldBuilder.BuildStartCountdownOverlay(
+                canvas,
+                theme,
+                sessionCtrl,
+                cameraFollow,
+                helpController,
+                busInputReader);
 
-                SerializedObject promptSo = new SerializedObject(startPrompt);
-                promptSo.FindProperty("_helpPanelController").objectReferenceValue = helpController;
-                promptSo.ApplyModifiedPropertiesWithoutUndo();
+            SerializedObject pauseSo = new SerializedObject(pauseController);
+            pauseSo.FindProperty("_startPromptUI").objectReferenceValue = startPrompt;
+            pauseSo.ApplyModifiedPropertiesWithoutUndo();
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene, scenePath);
+
+            bool autoStartDisabled = true;
+            if (sessionCtrl != null)
+            {
+                SerializedObject verifySessionSo = new SerializedObject(sessionCtrl);
+                SerializedProperty verifyAutoStart = verifySessionSo.FindProperty("_autoStartShift");
+                autoStartDisabled = verifyAutoStart == null || !verifyAutoStart.boolValue;
             }
 
-            EditorSceneManager.MarkSceneDirty(integrated);
-            EditorSceneManager.SaveScene(integrated, IntegratedScenePath);
-
-            return $"{{\"status\":\"success\",\"integratedScene\":\"{IntegratedScenePath}\",\"synced\":true}}";
+            return $"{{\"status\":\"success\",\"scene\":\"{scenePath}\",\"synced\":true,\"autoStartDisabled\":{(autoStartDisabled ? "true" : "false")}}}";
         }
 
         public static string InspectHudLayout(string argsJson = null)

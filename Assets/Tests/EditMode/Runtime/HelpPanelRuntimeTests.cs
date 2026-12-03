@@ -256,7 +256,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test]
-        public void StartShiftPromptUI_StartShift_WhenHideHelpIsFalse_OpensHelpAndDelaysShiftStartUntilClosed()
+        public void StartShiftPromptUI_StartShift_WhenHideHelpIsFalse_OpensHelpAndDelaysCountdownUntilClosed()
         {
             var repo = new InMemorySaveGameRepository();
             SaveSettingsData settings = SaveSettingsData.CreateDefault();
@@ -276,16 +276,27 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             var promptGo = new GameObject("StartPromptUI");
             _createdObjects.Add(promptGo);
             var promptUI = promptGo.AddComponent<StartShiftPromptUI>();
-            GameObject promptPanel = CreatePanel("PromptPanel");
-            TMP_Text promptText = CreateText("PromptText");
-            Button promptStartBtn = CreateButton("PromptStartBtn");
-            promptUI.SetReferences(session, promptPanel, promptText, promptStartBtn, null, null, helpController);
+            GameObject countdownPanel = CreatePanel("Panel_StartCountdown");
+            var countdownGroup = countdownPanel.AddComponent<CanvasGroup>();
+            TMP_Text countdownText = CreateText("Text_CountdownValue", countdownPanel.transform);
+            promptUI.SetReferences(
+                session,
+                null,
+                null,
+                null,
+                null,
+                null,
+                helpController,
+                null,
+                countdownPanel,
+                countdownGroup,
+                countdownText);
 
-            promptUI.StartShift();
+            promptUI.BeginCountdownForTest();
 
             Assert.That(promptUI.HasStarted, Is.False);
             Assert.That(session.IsShiftActive, Is.False);
-            Assert.That(promptPanel.activeSelf, Is.False);
+            Assert.That(countdownPanel.activeSelf, Is.False);
             Assert.That(helpController.IsVisible, Is.True);
             Assert.That(helpController.CurrentSnapshot.Mode, Is.EqualTo(HelpPanelMode.ShiftStart));
             Assert.That(helpPanel.activeSelf, Is.True);
@@ -298,9 +309,19 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
             Assert.That(helpController.IsVisible, Is.False);
             Assert.That(helpPanel.activeSelf, Is.False);
+            Assert.That(promptUI.HasStarted, Is.False);
+            Assert.That(session.IsShiftActive, Is.False);
+            Assert.That(repo.LoadSettings().HideShiftStartHelp, Is.False);
+
+            // 1.0 s carga + 3.0 s ("3", "2", "1") -> entra en "¡YA!"
+            for (int i = 0; i < 41; i++)
+            {
+                promptUI.AdvanceCountdownForTest(0.10f);
+            }
+
             Assert.That(promptUI.HasStarted, Is.True);
             Assert.That(session.IsShiftActive, Is.True);
-            Assert.That(repo.LoadSettings().HideShiftStartHelp, Is.False);
+            Assert.That(countdownText.text, Is.EqualTo("¡YA!"));
         }
 
         [Test]
@@ -311,7 +332,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             settings.HideShiftStartHelp = false;
             repo.SaveSettings(settings);
 
-            // Primera jornada: abre ayuda, marca "No volver a mostrar nunca" y cierra para iniciar jornada
+            // Primera jornada: abre ayuda, marca "No volver a mostrar nunca" y cierra para iniciar conteo regresivo
             ShiftSessionController session1 = CreateSessionRig();
             HelpPanelController help1 = CreateHelpControllerRig(
                 repo,
@@ -325,16 +346,23 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             var promptGo1 = new GameObject("StartPromptUI_1");
             _createdObjects.Add(promptGo1);
             var prompt1 = promptGo1.AddComponent<StartShiftPromptUI>();
+            GameObject countdownPanel1 = CreatePanel("Panel_StartCountdown_1");
+            var countdownGroup1 = countdownPanel1.AddComponent<CanvasGroup>();
+            TMP_Text countdownText1 = CreateText("Text_CountdownValue_1", countdownPanel1.transform);
             prompt1.SetReferences(
                 session1,
-                CreatePanel("PromptPanel_1"),
-                CreateText("PromptText_1"),
-                CreateButton("PromptStartBtn_1"),
                 null,
                 null,
-                help1);
+                null,
+                null,
+                null,
+                help1,
+                null,
+                countdownPanel1,
+                countdownGroup1,
+                countdownText1);
 
-            prompt1.StartShift();
+            prompt1.BeginCountdownForTest();
             Assert.That(help1.IsVisible, Is.True);
             Assert.That(prompt1.HasStarted, Is.False);
 
@@ -342,9 +370,15 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             startShiftBtn1.onClick.Invoke();
 
             Assert.That(help1.IsVisible, Is.False);
+            Assert.That(repo.LoadSettings().HideShiftStartHelp, Is.True);
+
+            for (int i = 0; i < 41; i++)
+            {
+                prompt1.AdvanceCountdownForTest(0.10f);
+            }
+
             Assert.That(prompt1.HasStarted, Is.True);
             Assert.That(session1.IsShiftActive, Is.True);
-            Assert.That(repo.LoadSettings().HideShiftStartHelp, Is.True);
 
             // Segunda jornada con el mismo repositorio: no vuelve a abrir ayuda automáticamente
             ShiftSessionController session2 = CreateSessionRig();
@@ -360,19 +394,33 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             var promptGo2 = new GameObject("StartPromptUI_2");
             _createdObjects.Add(promptGo2);
             var prompt2 = promptGo2.AddComponent<StartShiftPromptUI>();
+            GameObject countdownPanel2 = CreatePanel("Panel_StartCountdown_2");
+            var countdownGroup2 = countdownPanel2.AddComponent<CanvasGroup>();
+            TMP_Text countdownText2 = CreateText("Text_CountdownValue_2", countdownPanel2.transform);
             prompt2.SetReferences(
                 session2,
-                CreatePanel("PromptPanel_2"),
-                CreateText("PromptText_2"),
-                CreateButton("PromptStartBtn_2"),
                 null,
                 null,
-                help2);
+                null,
+                null,
+                null,
+                help2,
+                null,
+                countdownPanel2,
+                countdownGroup2,
+                countdownText2);
 
-            prompt2.StartShift();
+            prompt2.BeginCountdownForTest();
 
             Assert.That(help2.IsVisible, Is.False);
             Assert.That(helpPanel2.activeSelf, Is.False);
+            Assert.That(prompt2.HasStarted, Is.False);
+
+            for (int i = 0; i < 41; i++)
+            {
+                prompt2.AdvanceCountdownForTest(0.10f);
+            }
+
             Assert.That(prompt2.HasStarted, Is.True);
             Assert.That(session2.IsShiftActive, Is.True);
         }
