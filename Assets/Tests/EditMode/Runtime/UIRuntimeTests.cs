@@ -892,5 +892,52 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(pausePanel.activeSelf, Is.False);
             Assert.That(Time.timeScale, Is.EqualTo(1f));
         }
+
+        [Test]
+        public void DrivingHUDController_SetAnalogClockReference_UpdatesAnalogWidgetAlongsideDigitalClock()
+        {
+            var (session, bus, door) = CreateSimulationRig();
+            session.StartShift();
+
+            var hudGo = new GameObject("HUD");
+            _createdObjects.Add(hudGo);
+            var hud = hudGo.AddComponent<DrivingHUDController>();
+
+            var clockText = CreateTextObject("ClockText");
+            var remainingClockText = CreateTextObject("RemainingClockText");
+
+            var clockRoot = new GameObject("Panel_ShiftClock", typeof(RectTransform), typeof(AnalogShiftClockWidget));
+            _createdObjects.Add(clockRoot);
+            var remainingSector = CreateImageObject("Img_ShiftRemainingSector");
+            remainingSector.type = Image.Type.Filled;
+            remainingSector.fillMethod = Image.FillMethod.Radial360;
+            remainingSector.fillOrigin = (int)Image.Origin360.Top;
+            remainingSector.fillClockwise = true;
+            var elapsedSector = CreateImageObject("Img_ShiftElapsedSector");
+            elapsedSector.type = Image.Type.Filled;
+            elapsedSector.fillMethod = Image.FillMethod.Radial360;
+            elapsedSector.fillOrigin = (int)Image.Origin360.Top;
+            elapsedSector.fillClockwise = true;
+            var hand = CreateImageObject("Hand_ShiftMinute").rectTransform;
+
+            var analogClock = clockRoot.GetComponent<AnalogShiftClockWidget>();
+            analogClock.ConfigureReferences(null, null, remainingSector, elapsedSector, null, null, null, null, hand, null);
+
+            hud.SetReferences(session, bus, door, null, clockText, null, null, null);
+            hud.SetHudVisualReferences(null, null, null, null, remainingClockText, null, null, null);
+            hud.SetAnalogClockReference(analogClock);
+
+            Assert.That(hud.AnalogShiftClock, Is.SameAs(analogClock));
+            Assert.That(clockText.text, Is.EqualTo("09:00"));
+            Assert.That(remainingSector.fillAmount, Is.EqualTo(0.25f).Within(1e-4f));
+            Assert.That(elapsedSector.fillAmount, Is.EqualTo(0.0f).Within(1e-4f));
+
+            session.Clock.Advance(360.0); // 90 min de juego (50%)
+
+            Assert.That(clockText.text, Is.EqualTo("10:30"));
+            Assert.That(remainingClockText.text, Is.EqualTo("Restan 1 h 30 min"));
+            Assert.That(remainingSector.fillAmount, Is.EqualTo(0.25f).Within(1e-4f));
+            Assert.That(elapsedSector.fillAmount, Is.EqualTo(0.125f).Within(1e-4f));
+        }
     }
 }

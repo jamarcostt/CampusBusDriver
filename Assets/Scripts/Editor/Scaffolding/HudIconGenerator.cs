@@ -13,6 +13,8 @@ namespace CampusBusDriver.Editor.Scaffolding
     {
         public const string IconsFolder = "Assets/UI/Icons";
         private const int Size = 128;
+        private const int ClockSpriteSize = 256;
+        private const int ClockTicksSpriteSize = 512;
 
         public const string CircleFile = "hud-circle.png";
         public const string CircleRingFile = "hud-circle-ring.png";
@@ -24,6 +26,16 @@ namespace CampusBusDriver.Editor.Scaffolding
         public const string PassengerFile = "hud-passenger.png";
         public const string HornFile = "hud-horn.png";
 
+        public const string ClockDialFile = "hud-clock-dial.png";
+        public const string ClockTicksFile = "hud-clock-ticks.png";
+        public const string ClockBezelFile = "hud-clock-bezel.png";
+        public const string ClockSectorFile = "hud-clock-sector.png";
+        public const string ClockMarkerLineFile = "hud-clock-marker-line.png";
+        public const string ClockHandFile = "hud-clock-hand.png";
+        public const string ClockHourHandFile = "hud-clock-hour-hand.png";
+        public const string ClockMinuteHandFile = "hud-clock-minute-hand.png";
+        public const string ClockPivotFile = "hud-clock-pivot.png";
+
         private static readonly string[] RequiredIcons =
         {
             CircleFile,
@@ -34,7 +46,16 @@ namespace CampusBusDriver.Editor.Scaffolding
             FaceNeutralFile,
             FaceStressedFile,
             PassengerFile,
-            HornFile
+            HornFile,
+            ClockDialFile,
+            ClockTicksFile,
+            ClockBezelFile,
+            ClockSectorFile,
+            ClockMarkerLineFile,
+            ClockHandFile,
+            ClockHourHandFile,
+            ClockMinuteHandFile,
+            ClockPivotFile
         };
 
         [MenuItem("CampusBusDriver/UI/Generate Circular HUD Icons")]
@@ -60,6 +81,15 @@ namespace CampusBusDriver.Editor.Scaffolding
             anyWritten |= WriteIfNeeded(FaceStressedFile, forceRegenerate, RenderFaceStressed);
             anyWritten |= WriteIfNeeded(PassengerFile, forceRegenerate, RenderPassenger);
             anyWritten |= WriteIfNeeded(HornFile, forceRegenerate, RenderHorn);
+            anyWritten |= WriteIfNeeded(ClockDialFile, ClockSpriteSize, forceRegenerate, RenderClockDial);
+            anyWritten |= WriteIfNeeded(ClockTicksFile, ClockTicksSpriteSize, forceRegenerate, RenderClockTicks);
+            anyWritten |= WriteIfNeeded(ClockBezelFile, ClockSpriteSize, forceRegenerate, RenderClockBezel);
+            anyWritten |= WriteIfNeeded(ClockSectorFile, ClockSpriteSize, forceRegenerate, RenderClockSector);
+            anyWritten |= WriteIfNeeded(ClockMarkerLineFile, ClockSpriteSize, forceRegenerate, RenderClockMarkerLine);
+            anyWritten |= WriteIfNeeded(ClockHandFile, ClockSpriteSize, forceRegenerate, RenderClockHand);
+            anyWritten |= WriteIfNeeded(ClockHourHandFile, ClockSpriteSize, forceRegenerate, RenderClockHourHand);
+            anyWritten |= WriteIfNeeded(ClockMinuteHandFile, ClockSpriteSize, forceRegenerate, RenderClockMinuteHand);
+            anyWritten |= WriteIfNeeded(ClockPivotFile, ClockSpriteSize, forceRegenerate, RenderClockPivot);
 
             if (anyWritten)
             {
@@ -85,25 +115,30 @@ namespace CampusBusDriver.Editor.Scaffolding
 
         private static bool WriteIfNeeded(string fileName, bool forceRegenerate, Func<float, float, float> sdfEvaluator)
         {
+            return WriteIfNeeded(fileName, Size, forceRegenerate, sdfEvaluator);
+        }
+
+        private static bool WriteIfNeeded(string fileName, int size, bool forceRegenerate, Func<float, float, float> sdfEvaluator)
+        {
             string assetPath = GetAssetPath(fileName);
             if (!forceRegenerate && File.Exists(assetPath))
             {
                 return false;
             }
 
-            Texture2D tex = new Texture2D(Size, Size, TextureFormat.RGBA32, false);
-            Color32[] pixels = new Color32[Size * Size];
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            Color32[] pixels = new Color32[size * size];
 
-            for (int y = 0; y < Size; y++)
+            for (int y = 0; y < size; y++)
             {
-                for (int x = 0; x < Size; x++)
+                for (int x = 0; x < size; x++)
                 {
                     float px = x + 0.5f;
                     float py = y + 0.5f;
                     float sdf = sdfEvaluator(px, py);
                     float alpha = Mathf.Clamp01(0.5f - sdf);
                     byte a = (byte)Mathf.RoundToInt(alpha * 255f);
-                    pixels[y * Size + x] = new Color32(255, 255, 255, a);
+                    pixels[y * size + x] = new Color32(255, 255, 255, a);
                 }
             }
 
@@ -325,6 +360,169 @@ namespace CampusBusDriver.Editor.Scaffolding
         }
 
         // =====================================================================
+        // Analog Shift Clock SDF Evaluators
+        // =====================================================================
+
+        private static float RenderClockDial(float x, float y)
+        {
+            const float half = ClockSpriteSize * 0.5f;
+            return SdfCircle(x, y, half, half, half * 0.96f);
+        }
+
+        private static float RenderClockBezel(float x, float y)
+        {
+            const float half = ClockSpriteSize * 0.5f;
+            float outer = SdfCircle(x, y, half, half, half * 0.98f);
+            float inner = SdfCircle(x, y, half, half, half * 0.89f);
+            return Mathf.Max(outer, -inner);
+        }
+
+        private static float RenderClockSector(float x, float y)
+        {
+            const float half = ClockSpriteSize * 0.5f;
+            return SdfCircle(x, y, half, half, half * 0.905f);
+        }
+
+        private static float RenderClockTicks(float x, float y)
+        {
+            const float half = ClockTicksSpriteSize * 0.5f;
+            float dx = x - half;
+            float dy = y - half;
+            float distFromCenter = Mathf.Sqrt(dx * dx + dy * dy);
+            float outerRadius = half * 0.88f;
+
+            // Descartar rápidamente píxeles lejos del anillo de marcas
+            if (distFromCenter < half * 0.68f || distFromCenter > half * 0.92f)
+            {
+                return 10f;
+            }
+
+            // Ángulo horario en [0, 360) con 0° arriba (12 en punto)
+            float angleDeg = Mathf.Atan2(dx, dy) * Mathf.Rad2Deg;
+            if (angleDeg < 0f)
+            {
+                angleDeg += 360f;
+            }
+
+            // Evaluar la marca más cercana (y vecinas por seguridad en bordes)
+            const int totalTicks = 72;
+            const float stepDeg = 5f;
+            int nearestIndex = Mathf.RoundToInt(angleDeg / stepDeg) % totalTicks;
+            float bestDist = float.MaxValue;
+
+            for (int offset = -1; offset <= 1; offset++)
+            {
+                int idx = (nearestIndex + offset + totalTicks) % totalTicks;
+                float tickAngleRad = idx * stepDeg * Mathf.Deg2Rad;
+                float dirX = Mathf.Sin(tickAngleRad);
+                float dirY = Mathf.Cos(tickAngleRad);
+
+                bool isCardinal = (idx % 18) == 0; // cada 90° (12, 3, 6, 9)
+                bool isHour = (idx % 6) == 0;      // cada 30° (horas)
+
+                float innerRadius = isCardinal
+                    ? half * 0.74f
+                    : (isHour ? half * 0.765f : half * 0.815f);
+                float halfThickness = isCardinal
+                    ? 4.2f
+                    : (isHour ? 3.2f : 2.1f);
+
+                float ax = half + dirX * innerRadius;
+                float ay = half + dirY * innerRadius;
+                float bx = half + dirX * outerRadius;
+                float by = half + dirY * outerRadius;
+
+                float segDist = SdfSegment(x, y, ax, ay, bx, by) - halfThickness;
+                if (segDist < bestDist)
+                {
+                    bestDist = segDist;
+                }
+            }
+
+            return bestDist;
+        }
+
+        private static float RenderClockMarkerLine(float x, float y)
+        {
+            // Línea radial vertical centrada a las 12 en punto para inicio y fin de jornada
+            const float half = ClockSpriteSize * 0.5f;
+            float startY = half + half * 0.70f;
+            float endY = half + half * 0.985f;
+            return SdfSegment(x, y, half, startY, half, endY) - 3.6f;
+        }
+
+        private static float RenderClockHand(float x, float y)
+        {
+            // Aguja apuntando hacia las 12 en punto, emergiendo del borde del eje central
+            const float half = ClockSpriteSize * 0.5f;
+            float startY = half + half * 0.065f;
+            float endY = half + half * 0.77f;
+            return SdfSegment(x, y, half, startY, half, endY) - 4.2f;
+        }
+
+        private static float RenderClockHourHand(float x, float y)
+        {
+            // Manecilla horaria fina con cabeza de flecha estrecha, emergiendo del borde exterior del anillo central
+            return RenderArrowHand(
+                x,
+                y,
+                startRatio: 0.100f,
+                endRatio: 0.44f,
+                halfThickness: 4.0f,
+                arrowHalfWidth: 4.0f * 1.7f,
+                arrowLength: 15.0f);
+        }
+
+        private static float RenderClockMinuteHand(float x, float y)
+        {
+            // Manecilla minutera larga y fina con cabeza de flecha estrecha, emergiendo del borde exterior del anillo central
+            return RenderArrowHand(
+                x,
+                y,
+                startRatio: 0.088f,
+                endRatio: 0.77f,
+                halfThickness: 2.4f,
+                arrowHalfWidth: 2.4f * 1.85f,
+                arrowLength: 13.0f);
+        }
+
+        private static float RenderArrowHand(
+            float x,
+            float y,
+            float startRatio,
+            float endRatio,
+            float halfThickness,
+            float arrowHalfWidth,
+            float arrowLength)
+        {
+            const float half = ClockSpriteSize * 0.5f;
+            float startY = half + half * startRatio;
+            float endY = half + half * endRatio;
+            float arrowBaseY = endY - arrowLength;
+
+            float shaft = SdfSegment(x, y, half, startY, half, arrowBaseY + 1.5f) - halfThickness;
+            float head = SdfTriangle(
+                x,
+                y,
+                half - arrowHalfWidth,
+                arrowBaseY,
+                half + arrowHalfWidth,
+                arrowBaseY,
+                half,
+                endY);
+
+            return Mathf.Min(shaft, head);
+        }
+
+        private static float RenderClockPivot(float x, float y)
+        {
+            const float half = ClockSpriteSize * 0.5f;
+            float outer = SdfCircle(x, y, half, half, half * 0.72f);
+            float inner = SdfCircle(x, y, half, half, half * 0.42f);
+            return Mathf.Max(outer, -inner);
+        }
+
+        // =====================================================================
         // SDF Primitives
         // =====================================================================
 
@@ -374,6 +572,47 @@ namespace CampusBusDriver.Editor.Scaffolding
             float dStart = Mathf.Sqrt((px - sx) * (px - sx) + (py - sy) * (py - sy));
             float dEnd = Mathf.Sqrt((px - ex) * (px - ex) + (py - ey) * (py - ey));
             return Mathf.Min(dStart, dEnd) - halfThickness;
+        }
+
+        private static float SdfTriangle(float px, float py, float ax, float ay, float bx, float by, float cx, float cy)
+        {
+            float e0x = bx - ax;
+            float e0y = by - ay;
+            float e1x = cx - bx;
+            float e1y = cy - by;
+            float e2x = ax - cx;
+            float e2y = ay - cy;
+
+            float v0x = px - ax;
+            float v0y = py - ay;
+            float v1x = px - bx;
+            float v1y = py - by;
+            float v2x = px - cx;
+            float v2y = py - cy;
+
+            float t0 = Mathf.Clamp01((v0x * e0x + v0y * e0y) / (e0x * e0x + e0y * e0y));
+            float t1 = Mathf.Clamp01((v1x * e1x + v1y * e1y) / (e1x * e1x + e1y * e1y));
+            float t2 = Mathf.Clamp01((v2x * e2x + v2y * e2y) / (e2x * e2x + e2y * e2y));
+
+            float pq0x = v0x - e0x * t0;
+            float pq0y = v0y - e0y * t0;
+            float pq1x = v1x - e1x * t1;
+            float pq1y = v1y - e1y * t1;
+            float pq2x = v2x - e2x * t2;
+            float pq2y = v2y - e2y * t2;
+
+            float s = Mathf.Sign(e0x * e2y - e0y * e2x);
+            float d0 = pq0x * pq0x + pq0y * pq0y;
+            float d1 = pq1x * pq1x + pq1y * pq1y;
+            float d2 = pq2x * pq2x + pq2y * pq2y;
+
+            float c0 = s * (v0x * e0y - v0y * e0x);
+            float c1 = s * (v1x * e1y - v1y * e1x);
+            float c2 = s * (v2x * e2y - v2y * e2x);
+
+            float minD = Mathf.Min(d0, Mathf.Min(d1, d2));
+            float minC = Mathf.Min(c0, Mathf.Min(c1, c2));
+            return -Mathf.Sqrt(minD) * Mathf.Sign(minC);
         }
     }
 }

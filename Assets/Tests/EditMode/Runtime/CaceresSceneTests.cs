@@ -379,13 +379,14 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(hud.SpeedArcFill, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener SpeedArcFill enlazado.");
             Assert.That(hud.SpeedArcFill.type, Is.EqualTo(Image.Type.Filled), $"[{scenePath}] SpeedArcFill debe ser Image.Type.Filled.");
             Assert.That(hud.SpeedArcFill.fillMethod, Is.EqualTo(Image.FillMethod.Radial360), $"[{scenePath}] SpeedArcFill debe usar Image.FillMethod.Radial360.");
-            Assert.That(hud.ClockText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener ClockText enlazado.");
-            Assert.That(hud.RemainingClockText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener RemainingClockText enlazado.");
             Assert.That(hud.NextStopHeaderText, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener NextStopHeaderText enlazado.");
             Assert.That(hud.NextStopLedDisplay, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener NextStopLedDisplay enlazado.");
+            Assert.That(hud.AnalogShiftClock, Is.Not.Null, $"[{scenePath}] DrivingHUDController debe tener AnalogShiftClock enlazado.");
 
             GameObject canvasHud = FindGameObjectInScene(scene, "Canvas_HUD");
             Assert.That(canvasHud, Is.Not.Null, $"[{scenePath}] Falta 'Canvas_HUD' en la escena.");
+
+            AssertAnalogShiftClockConfigured(scenePath, hud, canvasHud);
 
             Transform panelStatusIndicators = canvasHud.transform.Find("Panel_StatusIndicators");
             Assert.That(panelStatusIndicators, Is.Not.Null, $"[{scenePath}] Falta 'Panel_StatusIndicators' en Canvas_HUD.");
@@ -435,6 +436,99 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(startPrompt.CountdownText, Is.EqualTo(countdownText), $"[{scenePath}] StartShiftPromptUI.CountdownText debe apuntar a Text_CountdownValue.");
             Assert.That(startPrompt.BusInputReader, Is.Not.Null, $"[{scenePath}] StartShiftPromptUI.BusInputReader debe estar enlazado.");
             Assert.That(startPrompt.StartButton, Is.Null, $"[{scenePath}] StartShiftPromptUI.StartButton debe ser null.");
+        }
+
+        private static void AssertAnalogShiftClockConfigured(string scenePath, DrivingHUDController hud, GameObject canvasHud)
+        {
+            Transform shiftClockTransform = canvasHud.transform.Find("Panel_ShiftClock");
+            Assert.That(shiftClockTransform, Is.Not.Null, $"[{scenePath}] Falta 'Panel_ShiftClock' en Canvas_HUD.");
+
+            GameObject shiftClockGo = shiftClockTransform.gameObject;
+            Assert.That(
+                hud.AnalogShiftClock,
+                Is.EqualTo(shiftClockGo.GetComponent<AnalogShiftClockWidget>()),
+                $"[{scenePath}] DrivingHUDController.AnalogShiftClock debe apuntar al AnalogShiftClockWidget de Panel_ShiftClock.");
+
+            RectTransform shiftClockRt = shiftClockGo.GetComponent<RectTransform>();
+            Assert.That(shiftClockRt, Is.Not.Null, $"[{scenePath}] 'Panel_ShiftClock' debe tener RectTransform.");
+            Assert.That(
+                shiftClockRt.sizeDelta.x,
+                Is.InRange(200f, 230f),
+                $"[{scenePath}] 'Panel_ShiftClock' debe tener sizeDelta.x entre 200f y 230f (actual: {shiftClockRt.sizeDelta.x}).");
+
+            GameObject animRootGo = FindDescendantByName(shiftClockGo, "Clock_AnimRoot");
+            Assert.That(animRootGo, Is.Not.Null, $"[{scenePath}] Falta 'Clock_AnimRoot' en Panel_ShiftClock.");
+            RectTransform animRootRt = animRootGo.GetComponent<RectTransform>();
+            Assert.That(animRootRt, Is.Not.Null, $"[{scenePath}] 'Clock_AnimRoot' requiere RectTransform.");
+            Assert.That(
+                animRootRt.pivot,
+                Is.EqualTo(new Vector2(0.5f, 0.5f)),
+                $"[{scenePath}] 'Clock_AnimRoot' debe tener pivot == (0.5f, 0.5f).");
+
+            string[] sectorNames = { "Img_ShiftRemainingSector", "Img_ShiftElapsedSector" };
+            for (int i = 0; i < sectorNames.Length; i++)
+            {
+                GameObject sectorGo = FindDescendantByName(shiftClockGo, sectorNames[i]);
+                Assert.That(sectorGo, Is.Not.Null, $"[{scenePath}] Falta '{sectorNames[i]}' en Panel_ShiftClock.");
+                Image sectorImg = sectorGo.GetComponent<Image>();
+                Assert.That(sectorImg, Is.Not.Null, $"[{scenePath}] '{sectorNames[i]}' requiere Image.");
+                Assert.That(sectorImg.type, Is.EqualTo(Image.Type.Filled), $"[{scenePath}] '{sectorNames[i]}' debe ser Image.Type.Filled.");
+                Assert.That(sectorImg.fillMethod, Is.EqualTo(Image.FillMethod.Radial360), $"[{scenePath}] '{sectorNames[i]}' debe usar Radial360.");
+                Assert.That(sectorImg.fillOrigin, Is.EqualTo((int)Image.Origin360.Top), $"[{scenePath}] '{sectorNames[i]}' debe usar Origin360.Top.");
+                Assert.That(sectorImg.fillClockwise, Is.True, $"[{scenePath}] '{sectorNames[i]}' debe tener fillClockwise == true.");
+            }
+
+            GameObject startMarkerGo = FindDescendantByName(shiftClockGo, "Marker_ShiftStart");
+            GameObject endMarkerGo = FindDescendantByName(shiftClockGo, "Marker_ShiftEnd");
+            GameObject bezelGo = FindDescendantByName(shiftClockGo, "Img_ClockBezel");
+            Assert.That(startMarkerGo, Is.Not.Null, $"[{scenePath}] Falta 'Marker_ShiftStart' en Panel_ShiftClock.");
+            Assert.That(endMarkerGo, Is.Not.Null, $"[{scenePath}] Falta 'Marker_ShiftEnd' en Panel_ShiftClock.");
+            Assert.That(bezelGo, Is.Not.Null, $"[{scenePath}] Falta 'Img_ClockBezel' en Panel_ShiftClock.");
+            Assert.That(
+                startMarkerGo.transform.GetSiblingIndex(),
+                Is.GreaterThan(bezelGo.transform.GetSiblingIndex()),
+                $"[{scenePath}] 'Marker_ShiftStart' debe renderizarse por encima de 'Img_ClockBezel'.");
+            Assert.That(
+                endMarkerGo.transform.GetSiblingIndex(),
+                Is.GreaterThan(bezelGo.transform.GetSiblingIndex()),
+                $"[{scenePath}] 'Marker_ShiftEnd' debe renderizarse por encima de 'Img_ClockBezel'.");
+
+            CampusUiThemeAsset theme = hud.Theme ?? CampusUiThemeAsset.Resolve(null);
+            GameObject hourHandGo = FindDescendantByName(shiftClockGo, "Hand_ShiftHour");
+            GameObject minuteHandGo = FindDescendantByName(shiftClockGo, "Hand_ShiftMinute");
+            Assert.That(hourHandGo, Is.Not.Null, $"[{scenePath}] Falta 'Hand_ShiftHour' en Panel_ShiftClock.");
+            Assert.That(minuteHandGo, Is.Not.Null, $"[{scenePath}] Falta 'Hand_ShiftMinute' en Panel_ShiftClock.");
+
+            Image hourHandImg = hourHandGo.GetComponent<Image>();
+            Image minuteHandImg = minuteHandGo.GetComponent<Image>();
+            Assert.That(hourHandImg, Is.Not.Null, $"[{scenePath}] 'Hand_ShiftHour' requiere Image.");
+            Assert.That(minuteHandImg, Is.Not.Null, $"[{scenePath}] 'Hand_ShiftMinute' requiere Image.");
+            Assert.That(hourHandImg.sprite, Is.Not.Null, $"[{scenePath}] 'Hand_ShiftHour' requiere sprite real.");
+            Assert.That(minuteHandImg.sprite, Is.Not.Null, $"[{scenePath}] 'Hand_ShiftMinute' requiere sprite real.");
+            Assert.That(hourHandImg.sprite.name, Is.EqualTo("hud-clock-hour-hand"), $"[{scenePath}] 'Hand_ShiftHour' debe usar 'hud-clock-hour-hand'.");
+            Assert.That(minuteHandImg.sprite.name, Is.EqualTo("hud-clock-minute-hand"), $"[{scenePath}] 'Hand_ShiftMinute' debe usar 'hud-clock-minute-hand'.");
+            Assert.That(hourHandImg.sprite, Is.Not.EqualTo(minuteHandImg.sprite), $"[{scenePath}] Las manecillas horaria y minutera deben usar sprites distintos.");
+            Assert.That(hourHandImg.color, Is.EqualTo(theme.TextMutedOnDark), $"[{scenePath}] 'Hand_ShiftHour' debe usar theme.TextMutedOnDark.");
+            Assert.That(minuteHandImg.color, Is.EqualTo(theme.TextMutedOnDark), $"[{scenePath}] 'Hand_ShiftMinute' debe usar theme.TextMutedOnDark.");
+
+            GameObject ticksGo = FindDescendantByName(shiftClockGo, "Img_ClockTicks");
+            Assert.That(ticksGo, Is.Not.Null, $"[{scenePath}] Falta 'Img_ClockTicks' en Panel_ShiftClock.");
+            Image ticksImg = ticksGo.GetComponent<Image>();
+            Assert.That(ticksImg, Is.Not.Null, $"[{scenePath}] 'Img_ClockTicks' requiere Image.");
+            Assert.That(ticksImg.sprite, Is.Not.Null, $"[{scenePath}] 'Img_ClockTicks' requiere sprite real asignado.");
+
+            string[] cardinals = { "12", "3", "6", "9" };
+            for (int i = 0; i < cardinals.Length; i++)
+            {
+                string cardinal = cardinals[i];
+                GameObject cardinalGo = FindDescendantByName(shiftClockGo, $"Text_Cardinal_{cardinal}");
+                Assert.That(cardinalGo, Is.Not.Null, $"[{scenePath}] Falta 'Text_Cardinal_{cardinal}' en Panel_ShiftClock.");
+                TMP_Text cardinalText = cardinalGo.GetComponent<TMP_Text>();
+                Assert.That(cardinalText, Is.Not.Null, $"[{scenePath}] 'Text_Cardinal_{cardinal}' requiere TMP_Text.");
+                Assert.That(cardinalText.text, Is.EqualTo(cardinal), $"[{scenePath}] 'Text_Cardinal_{cardinal}' debe mostrar '{cardinal}'.");
+                Assert.That(cardinalText.fontSize, Is.GreaterThanOrEqualTo(18f), $"[{scenePath}] 'Text_Cardinal_{cardinal}' debe tener fontSize >= 18f.");
+                Assert.That(cardinalText.overflowMode, Is.Not.EqualTo(TextOverflowModes.Ellipsis), $"[{scenePath}] 'Text_Cardinal_{cardinal}' no debe usar TextOverflowModes.Ellipsis.");
+            }
         }
 
         [Test]

@@ -11,6 +11,7 @@ using CampusBusDriver.Runtime.Passengers;
 using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Editor.Tooling
 {
@@ -111,6 +112,85 @@ namespace CampusBusDriver.Editor.Tooling
         public static string SyncHelpAndPauseInGreyboxScene(string argsJson = null)
         {
             return SyncHelpPauseAndCountdownInScene("Assets/Scenes/GreyboxScene.unity");
+        }
+
+        [MenuItem("CampusBusDriver/Sync Analog Clock in Integrated Scene")]
+        public static string SyncAnalogClockInIntegratedScene(string argsJson = null)
+        {
+            return SyncAnalogClockInScene(IntegratedScenePath);
+        }
+
+        public static string SyncAnalogClockInGreyboxScene(string argsJson = null)
+        {
+            return SyncAnalogClockInScene("Assets/Scenes/GreyboxScene.unity");
+        }
+
+        public static string SyncAnalogClockInScene(string scenePath)
+        {
+            Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            GameObject canvas = FindRoot(scene, "Canvas_HUD");
+            if (canvas == null)
+            {
+                return $"{{\"status\":\"error\",\"message\":\"No se encontró Canvas_HUD en {scenePath}.\"}}";
+            }
+
+            Transform existingClock = canvas.transform.Find("Panel_ShiftClock");
+            int targetSiblingIndex = 1;
+            if (existingClock != null)
+            {
+                targetSiblingIndex = existingClock.GetSiblingIndex();
+                Object.DestroyImmediate(existingClock.gameObject);
+            }
+            else
+            {
+                Transform ledPanel = canvas.transform.Find("Panel_NextStopLed");
+                if (ledPanel != null)
+                {
+                    targetSiblingIndex = ledPanel.GetSiblingIndex() + 1;
+                }
+            }
+
+            CampusUiThemeAsset theme = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(
+                CampusBusDriver.Editor.Scaffolding.CampusUiAssetPipeline.ThemeAssetPath);
+
+            AnalogShiftClockWidget clockWidget = DrivingHudScaffoldBuilder.BuildShiftClockPanel(canvas.transform, theme);
+            int maxIndex = Mathf.Max(0, canvas.transform.childCount - 1);
+            clockWidget.transform.SetSiblingIndex(Mathf.Clamp(targetSiblingIndex, 0, maxIndex));
+
+            DrivingHUDController hudController = canvas.GetComponent<DrivingHUDController>();
+            if (hudController == null)
+            {
+                hudController = Object.FindAnyObjectByType<DrivingHUDController>();
+            }
+
+            if (hudController != null)
+            {
+                SerializedObject hudSo = new SerializedObject(hudController);
+                SerializedProperty analogProp = hudSo.FindProperty("_analogShiftClock");
+                if (analogProp != null)
+                {
+                    analogProp.objectReferenceValue = clockWidget;
+                }
+
+                SerializedProperty clockTextProp = hudSo.FindProperty("_clockText");
+                if (clockTextProp != null)
+                {
+                    clockTextProp.objectReferenceValue = null;
+                }
+
+                SerializedProperty remainingClockProp = hudSo.FindProperty("_remainingClockText");
+                if (remainingClockProp != null)
+                {
+                    remainingClockProp.objectReferenceValue = null;
+                }
+
+                hudSo.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene, scenePath);
+
+            return $"{{\"status\":\"success\",\"scene\":\"{scenePath}\",\"analogClockSynced\":true,\"siblingIndex\":{clockWidget.transform.GetSiblingIndex()}}}";
         }
 
         private static string SyncHelpPauseAndCountdownInScene(string scenePath)
