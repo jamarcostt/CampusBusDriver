@@ -15,6 +15,7 @@ using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.Stops;
 using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
 {
@@ -408,6 +409,176 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(startPrompt.DailyEventText, Is.Null, $"[{scenePath}] StartShiftPromptUI debe tener DailyEventText == null en modo minimalista.");
             Assert.That(startPrompt.PromptText, Is.Not.Null, $"[{scenePath}] StartShiftPromptUI debe tener PromptText enlazado.");
             Assert.That(startPrompt.StartButton, Is.Not.Null, $"[{scenePath}] StartShiftPromptUI debe tener StartButton enlazado.");
+        }
+
+        [Test]
+        public void CaceresCampusScene_HelpModal_IsConfiguredWithCategoriesAndPreviewWidgets()
+        {
+            AssertHelpModalConfigured(_loadedScene, ScenePath);
+        }
+
+        [TestCase("Assets/Scenes/GreyboxScene.unity")]
+        [TestCase("Assets/Scenes/AdvancedTrackScene.unity")]
+        public void DrivingTestScenes_HelpModal_IsConfiguredWithCategoriesAndPreviewWidgets(string scenePath)
+        {
+            Assert.That(File.Exists(scenePath), Is.True, $"No existe el archivo de escena '{scenePath}'.");
+
+            Scene scene = SceneManager.GetSceneByPath(scenePath);
+            bool openedByTest = false;
+
+            if (!scene.IsValid() || !scene.isLoaded)
+            {
+                scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
+                openedByTest = true;
+            }
+
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True, $"La escena '{scenePath}' no pudo cargarse en EditMode.");
+                AssertHelpModalConfigured(scene, scenePath);
+            }
+            finally
+            {
+                if (openedByTest && scene.IsValid() && scene.isLoaded)
+                {
+                    EditorSceneManager.CloseScene(scene, true);
+                }
+            }
+        }
+
+        private static void AssertHelpModalConfigured(Scene scene, string scenePath)
+        {
+            GameObject btnHelp = FindGameObjectInScene(scene, "Btn_Help");
+            Assert.That(btnHelp, Is.Not.Null, $"[{scenePath}] Falta 'Btn_Help' en Panel_PauseMenu.");
+            Assert.That(btnHelp.GetComponent<Button>(), Is.Not.Null, $"[{scenePath}] 'Btn_Help' debe tener componente Button.");
+
+            GameObject helpModal = FindGameObjectInScene(scene, "Panel_HelpModal");
+            Assert.That(helpModal, Is.Not.Null, $"[{scenePath}] Falta 'Panel_HelpModal' en Canvas_HUD.");
+
+            ScrollRect scrollRect = helpModal.GetComponentInChildren<ScrollRect>(true);
+            Assert.That(scrollRect, Is.Not.Null, $"[{scenePath}] 'Panel_HelpModal' debe contener un ScrollRect.");
+
+            HelpPanelController helpController = FindInScene<HelpPanelController>(scene);
+            Assert.That(helpController, Is.Not.Null, $"[{scenePath}] Falta HelpPanelController en la escena.");
+
+            var helpSo = new SerializedObject(helpController);
+            Assert.That(helpSo.FindProperty("_helpPanel").objectReferenceValue, Is.EqualTo(helpModal), $"[{scenePath}] HelpPanelController._helpPanel debe apuntar a Panel_HelpModal.");
+            Assert.That(helpSo.FindProperty("_scrollRect").objectReferenceValue, Is.EqualTo(scrollRect), $"[{scenePath}] HelpPanelController._scrollRect debe estar enlazado.");
+            Assert.That(helpSo.FindProperty("_backButton").objectReferenceValue, Is.Not.Null, $"[{scenePath}] HelpPanelController._backButton debe estar enlazado.");
+            Assert.That(helpSo.FindProperty("_startShiftButton").objectReferenceValue, Is.Not.Null, $"[{scenePath}] HelpPanelController._startShiftButton debe estar enlazado.");
+            Assert.That(helpSo.FindProperty("_footerContainer").objectReferenceValue, Is.Not.Null, $"[{scenePath}] HelpPanelController._footerContainer debe estar enlazado.");
+            Assert.That(helpSo.FindProperty("_dontShowAgainToggle").objectReferenceValue, Is.Not.Null, $"[{scenePath}] HelpPanelController._dontShowAgainToggle debe estar enlazado.");
+
+            PauseMenuController pauseController = FindInScene<PauseMenuController>(scene);
+            Assert.That(pauseController, Is.Not.Null, $"[{scenePath}] Falta PauseMenuController en la escena.");
+            var pauseSo = new SerializedObject(pauseController);
+            Assert.That(pauseSo.FindProperty("_helpButton").objectReferenceValue, Is.EqualTo(btnHelp.GetComponent<Button>()), $"[{scenePath}] PauseMenuController._helpButton debe apuntar a Btn_Help.");
+            Assert.That(pauseSo.FindProperty("_helpPanelController").objectReferenceValue, Is.EqualTo(helpController), $"[{scenePath}] PauseMenuController._helpPanelController debe apuntar a HelpPanelController.");
+
+            StartShiftPromptUI startPrompt = FindInScene<StartShiftPromptUI>(scene);
+            Assert.That(startPrompt, Is.Not.Null, $"[{scenePath}] Falta StartShiftPromptUI en la escena.");
+            var promptSo = new SerializedObject(startPrompt);
+            Assert.That(promptSo.FindProperty("_helpPanelController").objectReferenceValue, Is.EqualTo(helpController), $"[{scenePath}] StartShiftPromptUI._helpPanelController debe apuntar a HelpPanelController.");
+
+            GameObject helpWindow = FindDescendantByName(helpModal, "Panel_HelpWindow");
+            Assert.That(helpWindow, Is.Not.Null, $"[{scenePath}] Falta 'Panel_HelpWindow' en Panel_HelpModal.");
+            RectTransform helpWindowRt = helpWindow.GetComponent<RectTransform>();
+            Assert.That(helpWindowRt, Is.Not.Null, $"[{scenePath}] 'Panel_HelpWindow' debe tener RectTransform.");
+            Assert.That(helpWindowRt.sizeDelta.x, Is.LessThanOrEqualTo(1120f), $"[{scenePath}] 'Panel_HelpWindow' debe tener ancho <= 1120f.");
+
+            CampusUiThemeAsset theme = helpController.Theme;
+            Assert.That(theme, Is.Not.Null, $"[{scenePath}] HelpPanelController debe resolver CampusUiThemeAsset.");
+
+            GameObject titleLedGo = FindDescendantByName(helpModal, "Display_HelpTitleLed");
+            Assert.That(titleLedGo, Is.Not.Null, $"[{scenePath}] Falta 'Display_HelpTitleLed' en Panel_HelpModal.");
+            LedDotMatrixDisplay titleLed = titleLedGo.GetComponent<LedDotMatrixDisplay>();
+            Assert.That(titleLed, Is.Not.Null, $"[{scenePath}] 'Display_HelpTitleLed' debe tener componente LedDotMatrixDisplay.");
+
+            TMP_Text titleText = FindDescendantByName(titleLedGo, "Text_HelpTitle")?.GetComponent<TMP_Text>();
+            Assert.That(titleText, Is.Not.Null, $"[{scenePath}] Falta 'Text_HelpTitle' dentro de 'Display_HelpTitleLed'.");
+            Assert.That(titleText.text, Does.Contain("INFORMACIÓN"), $"[{scenePath}] 'Text_HelpTitle' debe contener 'INFORMACIÓN'.");
+            Assert.That(titleText.alignment, Is.EqualTo(TextAlignmentOptions.Center), $"[{scenePath}] 'Text_HelpTitle' debe estar centrado.");
+            Assert.That(titleText.font, Is.EqualTo(theme.LedMatrixFont), $"[{scenePath}] 'Text_HelpTitle' debe usar theme.LedMatrixFont.");
+
+            GameObject objCard = FindDescendantByName(helpModal, "Card_HelpObjective");
+            GameObject mechCard = FindDescendantByName(helpModal, "Card_HelpMechanics");
+            GameObject indCard = FindDescendantByName(helpModal, "Card_HelpIndicators");
+            Assert.That(objCard, Is.Not.Null, $"[{scenePath}] Falta tarjeta 'Card_HelpObjective'.");
+            Assert.That(mechCard, Is.Not.Null, $"[{scenePath}] Falta tarjeta 'Card_HelpMechanics'.");
+            Assert.That(indCard, Is.Not.Null, $"[{scenePath}] Falta tarjeta 'Card_HelpIndicators'.");
+
+            TMP_Text objHeader = FindDescendantByName(objCard, "Text_ObjectiveHeader")?.GetComponent<TMP_Text>();
+            TMP_Text mechHeader = FindDescendantByName(mechCard, "Text_MechanicsHeader")?.GetComponent<TMP_Text>();
+            TMP_Text indHeader = FindDescendantByName(indCard, "Text_IndicatorsHeader")?.GetComponent<TMP_Text>();
+            Assert.That(objHeader?.text, Is.EqualTo("OBJETIVO DEL JUEGO"));
+            Assert.That(mechHeader?.text, Is.EqualTo("MECÁNICAS BÁSICAS"));
+            Assert.That(indHeader?.text, Is.EqualTo("INDICADORES"));
+
+            Assert.That(objHeader.GetComponent<ThemedLabel>()?.Tone, Is.EqualTo(LabelTone.DeepInk));
+            Assert.That(mechHeader.GetComponent<ThemedLabel>()?.Tone, Is.EqualTo(LabelTone.DeepInk));
+            Assert.That(indHeader.GetComponent<ThemedLabel>()?.Tone, Is.EqualTo(LabelTone.DeepInk));
+            Assert.That(objHeader.color, Is.EqualTo(theme.LedHousingDark));
+            Assert.That(mechHeader.color, Is.EqualTo(theme.LedHousingDark));
+            Assert.That(indHeader.color, Is.EqualTo(theme.LedHousingDark));
+
+            Assert.That(FindDescendantByName(objCard, "Diagram_RouteLine"), Is.Null, $"[{scenePath}] 'Diagram_RouteLine' no debe existir en Card_HelpObjective.");
+            Assert.That(FindDescendantByName(objCard, "Row_ObjectivePillars"), Is.Null, $"[{scenePath}] 'Row_ObjectivePillars' no debe existir en Card_HelpObjective.");
+
+            GameObject goalsList = FindDescendantByName(objCard, "List_ObjectiveGoals");
+            Assert.That(goalsList, Is.Not.Null, $"[{scenePath}] Falta 'List_ObjectiveGoals' en Card_HelpObjective.");
+            Assert.That(goalsList.transform.childCount, Is.EqualTo(3), $"[{scenePath}] 'List_ObjectiveGoals' debe tener 3 filas.");
+            for (int i = 0; i < goalsList.transform.childCount; i++)
+            {
+                Image[] rowImages = goalsList.transform.GetChild(i).GetComponentsInChildren<Image>(true);
+                bool hasAssignedIcon = false;
+                for (int j = 0; j < rowImages.Length; j++)
+                {
+                    if (rowImages[j] != null && rowImages[j].sprite != null)
+                    {
+                        hasAssignedIcon = true;
+                        break;
+                    }
+                }
+                Assert.That(hasAssignedIcon, Is.True, $"[{scenePath}] La fila #{i} de 'List_ObjectiveGoals' debe tener un icono asignado.");
+            }
+
+            HudIndicatorPreviewWidget[] previewWidgets = helpModal.GetComponentsInChildren<HudIndicatorPreviewWidget>(true);
+            Assert.That(previewWidgets.Length, Is.GreaterThanOrEqualTo(11), $"[{scenePath}] Se esperaban al menos 11 HudIndicatorPreviewWidget en Panel_HelpModal.");
+
+            for (int i = 0; i < previewWidgets.Length; i++)
+            {
+                var widgetSo = new SerializedObject(previewWidgets[i]);
+                var bg = widgetSo.FindProperty("_circleBackground").objectReferenceValue as Image;
+                var icon = widgetSo.FindProperty("_icon").objectReferenceValue as Image;
+                var alertRing = widgetSo.FindProperty("_alertRing").objectReferenceValue as Image;
+                var ringFill = widgetSo.FindProperty("_ringFill").objectReferenceValue as Image;
+
+                Assert.That(bg, Is.Not.Null, $"[{scenePath}] HudIndicatorPreviewWidget '{previewWidgets[i].name}' requiere _circleBackground.");
+                Assert.That(bg.sprite, Is.Not.Null, $"[{scenePath}] _circleBackground de '{previewWidgets[i].name}' requiere sprite real.");
+                Assert.That(icon, Is.Not.Null, $"[{scenePath}] HudIndicatorPreviewWidget '{previewWidgets[i].name}' requiere _icon.");
+                Assert.That(icon.sprite, Is.Not.Null, $"[{scenePath}] _icon de '{previewWidgets[i].name}' requiere sprite real.");
+
+                if (alertRing != null)
+                {
+                    Assert.That(alertRing.sprite, Is.Not.Null, $"[{scenePath}] _alertRing de '{previewWidgets[i].name}' requiere sprite real.");
+                }
+
+                if (ringFill != null)
+                {
+                    Assert.That(ringFill.sprite, Is.Not.Null, $"[{scenePath}] _ringFill de '{previewWidgets[i].name}' requiere sprite real.");
+                }
+            }
+
+            Assert.That(helpModal.GetComponentsInChildren<Text>(true), Is.Empty, $"[{scenePath}] Panel_HelpModal no debe contener UnityEngine.UI.Text legacy.");
+
+            TMP_Text[] helpTexts = helpModal.GetComponentsInChildren<TMP_Text>(true);
+            Assert.That(helpTexts.Length, Is.GreaterThan(0), $"[{scenePath}] Panel_HelpModal debe contener componentes TMP_Text.");
+            for (int i = 0; i < helpTexts.Length; i++)
+            {
+                TMP_Text t = helpTexts[i];
+                Assert.That(t.fontSize, Is.GreaterThanOrEqualTo(18f), $"[{scenePath}] El TMP_Text '{t.gameObject.name}' en Panel_HelpModal tiene fontSize < 18f ({t.fontSize}).");
+                Assert.That(t.overflowMode, Is.Not.EqualTo(TextOverflowModes.Ellipsis), $"[{scenePath}] El TMP_Text '{t.gameObject.name}' en Panel_HelpModal no debe usar TextOverflowModes.Ellipsis.");
+            }
         }
     }
 }
