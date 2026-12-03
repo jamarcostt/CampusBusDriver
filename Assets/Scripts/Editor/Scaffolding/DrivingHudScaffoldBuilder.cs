@@ -1,6 +1,8 @@
 using System;
 using CampusBusDriver.Core.Passengers;
 using CampusBusDriver.Core.Reputation;
+using CampusBusDriver.Core.Shift;
+using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Input;
@@ -58,12 +60,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 out TextMeshProUGUI nextStopHeaderText,
                 out LedDotMatrixDisplay nextStopLedDisplay);
 
-            // 2. Superior derecha: Ficha de papel con reloj y tiempo restante
-            BuildShiftClockPanel(
+            // 2. Superior derecha: Reloj analógico de jornada
+            AnalogShiftClockWidget analogShiftClock = BuildShiftClockPanel(
                 canvasGo.transform,
-                theme,
-                out TextMeshProUGUI clockText,
-                out TextMeshProUGUI remainingClockText);
+                theme);
 
             // 3. Inferior izquierda (sobre el minimapa): 4 indicadores circulares (Estrés, Pasajeros, Puertas, Claxon)
             Sprite circleSprite = HudIconGenerator.LoadIcon(HudIconGenerator.CircleFile);
@@ -125,7 +125,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             hudSo.FindProperty("_busController").objectReferenceValue = busController;
             hudSo.FindProperty("_doorController").objectReferenceValue = busDoorController;
             hudSo.FindProperty("_speedometerText").objectReferenceValue = speedValueText;
-            hudSo.FindProperty("_clockText").objectReferenceValue = clockText;
+            hudSo.FindProperty("_clockText").objectReferenceValue = null;
             hudSo.FindProperty("_occupancyText").objectReferenceValue = null;
             hudSo.FindProperty("_doorsStateText").objectReferenceValue = null;
             hudSo.FindProperty("_nextStopText").objectReferenceValue = null;
@@ -136,7 +136,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             hudSo.FindProperty("_speedUnitText").objectReferenceValue = speedUnitText;
             hudSo.FindProperty("_gearText").objectReferenceValue = gearText;
             hudSo.FindProperty("_speedArcFill").objectReferenceValue = speedArcFill;
-            hudSo.FindProperty("_remainingClockText").objectReferenceValue = remainingClockText;
+            hudSo.FindProperty("_remainingClockText").objectReferenceValue = null;
+            hudSo.FindProperty("_analogShiftClock").objectReferenceValue = analogShiftClock;
             hudSo.FindProperty("_nextStopHeaderText").objectReferenceValue = nextStopHeaderText;
             hudSo.FindProperty("_nextStopLedDisplay").objectReferenceValue = nextStopLedDisplay;
             hudSo.FindProperty("_doorIndicatorLight").objectReferenceValue = null;
@@ -338,79 +339,212 @@ namespace CampusBusDriver.Editor.Scaffolding
             CampusUiTheme.ApplyHardShadow(panel, theme.HardShadowColor, theme.HardShadowOffset);
         }
 
-        private static void BuildShiftClockPanel(
+        public static AnalogShiftClockWidget BuildShiftClockPanel(
             Transform parent,
-            CampusUiThemeAsset theme,
-            out TextMeshProUGUI clockText,
-            out TextMeshProUGUI remainingClockText)
+            CampusUiThemeAsset theme)
         {
-            GameObject cardGo = CreateUiObject("Panel_ShiftClock", parent);
-            RectTransform cardRt = cardGo.GetComponent<RectTransform>();
-            cardRt.anchorMin = new Vector2(1f, 1f);
-            cardRt.anchorMax = new Vector2(1f, 1f);
-            cardRt.pivot = new Vector2(1f, 1f);
-            cardRt.anchoredPosition = new Vector2(-24f, -22f);
-            cardRt.sizeDelta = new Vector2(292f, 112f);
+            theme = CampusUiThemeAsset.Resolve(theme);
+            HudIconGenerator.EnsureIconsGenerated();
 
-            Image bgImg = cardGo.AddComponent<Image>();
-            bgImg.raycastTarget = false;
+            Sprite dialSprite = HudIconGenerator.LoadIcon(HudIconGenerator.ClockDialFile);
+            Sprite ticksSprite = HudIconGenerator.LoadIcon(HudIconGenerator.ClockTicksFile);
+            Sprite bezelSprite = HudIconGenerator.LoadIcon(HudIconGenerator.ClockBezelFile);
+            Sprite sectorSprite = HudIconGenerator.LoadIcon(HudIconGenerator.ClockSectorFile);
+            Sprite markerLineSprite = HudIconGenerator.LoadIcon(HudIconGenerator.ClockMarkerLineFile);
+            Sprite hourHandSprite = HudIconGenerator.LoadIcon(HudIconGenerator.ClockHourHandFile);
+            Sprite minuteHandSprite = HudIconGenerator.LoadIcon(HudIconGenerator.ClockMinuteHandFile);
+            Sprite pivotSprite = HudIconGenerator.LoadIcon(HudIconGenerator.ClockPivotFile);
 
-            GameObject stripeGo = CreateUiObject("TopStripe", cardGo.transform);
-            RectTransform stripeRt = stripeGo.GetComponent<RectTransform>();
-            stripeRt.anchorMin = new Vector2(0f, 1f);
-            stripeRt.anchorMax = new Vector2(1f, 1f);
-            stripeRt.pivot = new Vector2(0.5f, 1f);
-            stripeRt.offsetMin = new Vector2(2f, -10f);
-            stripeRt.offsetMax = new Vector2(-2f, -2f);
-            Image stripeImg = stripeGo.AddComponent<Image>();
-            stripeImg.raycastTarget = false;
+            GameObject panelGo = CreateUiObject("Panel_ShiftClock", parent);
+            RectTransform panelRt = panelGo.GetComponent<RectTransform>();
+            panelRt.anchorMin = new Vector2(1f, 1f);
+            panelRt.anchorMax = new Vector2(1f, 1f);
+            panelRt.pivot = new Vector2(1f, 1f);
+            panelRt.anchoredPosition = new Vector2(-24f, -20f);
+            panelRt.sizeDelta = new Vector2(212f, 212f);
 
-            PaperCardWidget paperCard = cardGo.AddComponent<PaperCardWidget>();
-            paperCard.ConfigureReferences(
+            GameObject animRootGo = CreateUiObject("Clock_AnimRoot", panelGo.transform);
+            RectTransform animRootRt = animRootGo.GetComponent<RectTransform>();
+            animRootRt.anchorMin = Vector2.zero;
+            animRootRt.anchorMax = Vector2.one;
+            animRootRt.pivot = new Vector2(0.5f, 0.5f);
+            animRootRt.offsetMin = Vector2.zero;
+            animRootRt.offsetMax = Vector2.zero;
+
+            // 1) Shadow_Clock
+            Image shadowImg = CreateFullStretchClockLayer(
+                animRootRt,
+                "Shadow_Clock",
+                dialSprite,
+                theme.HardShadowColor,
+                theme.HardShadowOffset);
+
+            // 2) Img_ClockDialBg
+            Image dialBgImg = CreateFullStretchClockLayer(
+                animRootRt,
+                "Img_ClockDialBg",
+                dialSprite,
+                theme.SurfaceBase,
+                Vector2.zero);
+
+            // 3) Img_ShiftRemainingSector (verde, cubre toda la jornada debajo del rojo)
+            Image remainingSectorImg = CreateFullStretchClockLayer(
+                animRootRt,
+                "Img_ShiftRemainingSector",
+                sectorSprite,
+                theme.BusGreen,
+                Vector2.zero);
+            remainingSectorImg.type = Image.Type.Filled;
+            remainingSectorImg.fillMethod = Image.FillMethod.Radial360;
+            remainingSectorImg.fillOrigin = (int)Image.Origin360.Top;
+            remainingSectorImg.fillClockwise = true;
+            remainingSectorImg.fillAmount = 0.25f;
+
+            // 4) Img_ShiftElapsedSector (rojo, cubre el tiempo transcurrido encima del verde)
+            Image elapsedSectorImg = CreateFullStretchClockLayer(
+                animRootRt,
+                "Img_ShiftElapsedSector",
+                sectorSprite,
+                theme.AlertRed,
+                Vector2.zero);
+            elapsedSectorImg.type = Image.Type.Filled;
+            elapsedSectorImg.fillMethod = Image.FillMethod.Radial360;
+            elapsedSectorImg.fillOrigin = (int)Image.Origin360.Top;
+            elapsedSectorImg.fillClockwise = true;
+            elapsedSectorImg.fillAmount = 0f;
+
+            // 5) Img_ClockTicks
+            Image ticksImg = CreateFullStretchClockLayer(
+                animRootRt,
+                "Img_ClockTicks",
+                ticksSprite,
+                theme.TextOnDark,
+                Vector2.zero);
+
+            // 6) Text_Cardinal_12, Text_Cardinal_3, Text_Cardinal_6, Text_Cardinal_9
+            CreateClockCardinalLabel(animRootRt, "Text_Cardinal_12", "12", theme, new Vector2(0f, 62f));
+            CreateClockCardinalLabel(animRootRt, "Text_Cardinal_3", "3", theme, new Vector2(62f, 0f));
+            CreateClockCardinalLabel(animRootRt, "Text_Cardinal_6", "6", theme, new Vector2(0f, -62f));
+            CreateClockCardinalLabel(animRootRt, "Text_Cardinal_9", "9", theme, new Vector2(-62f, 0f));
+
+            // 7) Img_ClockBezel
+            Image bezelImg = CreateFullStretchClockLayer(
+                animRootRt,
+                "Img_ClockBezel",
+                bezelSprite,
+                theme.LedHousingDark,
+                Vector2.zero);
+
+            // 8) Marker_ShiftStart, Marker_ShiftEnd (por encima del bisel)
+            Image startMarkerImg = CreateFullStretchClockLayer(
+                animRootRt,
+                "Marker_ShiftStart",
+                markerLineSprite,
+                theme.SignalAmber,
+                Vector2.zero);
+            Image endMarkerImg = CreateFullStretchClockLayer(
+                animRootRt,
+                "Marker_ShiftEnd",
+                markerLineSprite,
+                theme.SignalAmber,
+                Vector2.zero);
+
+            // 9) Hand_ShiftHour
+            Image hourHandImg = CreateFullStretchClockLayer(
+                animRootRt,
+                "Hand_ShiftHour",
+                hourHandSprite,
+                theme.TextMutedOnDark,
+                Vector2.zero);
+
+            // 10) Hand_ShiftMinute
+            Image minuteHandImg = CreateFullStretchClockLayer(
+                animRootRt,
+                "Hand_ShiftMinute",
+                minuteHandSprite,
+                theme.TextMutedOnDark,
+                Vector2.zero);
+
+            // 11) Img_ClockPivot (anillo central hueco de 20x20 px)
+            GameObject pivotGo = CreateUiObject("Img_ClockPivot", animRootRt);
+            RectTransform pivotRt = pivotGo.GetComponent<RectTransform>();
+            pivotRt.anchorMin = new Vector2(0.5f, 0.5f);
+            pivotRt.anchorMax = new Vector2(0.5f, 0.5f);
+            pivotRt.pivot = new Vector2(0.5f, 0.5f);
+            pivotRt.anchoredPosition = Vector2.zero;
+            pivotRt.sizeDelta = new Vector2(20f, 20f);
+            Image pivotImg = pivotGo.AddComponent<Image>();
+            pivotImg.sprite = pivotSprite;
+            pivotImg.color = theme.TextMutedOnDark;
+            pivotImg.raycastTarget = false;
+
+            AnalogShiftClockWidget widget = panelGo.AddComponent<AnalogShiftClockWidget>();
+            widget.ConfigureReferences(
                 theme,
-                stripeImg,
-                null,
-                null,
-                null,
-                null,
-                null,
-                showTopStripe: true,
-                showSeal: false,
-                useHardShadow: true);
+                dialBgImg,
+                remainingSectorImg,
+                elapsedSectorImg,
+                ticksImg,
+                bezelImg,
+                startMarkerImg.rectTransform,
+                endMarkerImg.rectTransform,
+                hourHandImg.rectTransform,
+                pivotImg,
+                minuteHandImg.rectTransform,
+                animRootRt);
 
-            clockText = CreateThemedLabel(
-                cardGo.transform,
-                "Text_Clock",
-                "09:00",
+            widget.ApplySnapshot(AnalogClockCalculator.EvaluateFallback(ShiftSchedule.FromTuning(ShiftTuning.Default)));
+            return widget;
+        }
+
+        private static Image CreateFullStretchClockLayer(
+            Transform parent,
+            string name,
+            Sprite sprite,
+            Color color,
+            Vector2 offset)
+        {
+            GameObject layerGo = CreateUiObject(name, parent);
+            RectTransform rt = layerGo.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.offsetMin = offset;
+            rt.offsetMax = offset;
+
+            Image img = layerGo.AddComponent<Image>();
+            img.sprite = sprite;
+            img.color = color;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        private static void CreateClockCardinalLabel(
+            Transform parent,
+            string name,
+            string text,
+            CampusUiThemeAsset theme,
+            Vector2 anchoredPosition)
+        {
+            TextMeshProUGUI label = CreateThemedLabel(
+                parent,
+                name,
+                text,
                 theme,
                 TextRole.Title,
-                LabelTone.OnPaper,
-                50f,
-                TextAlignmentOptions.MidlineRight,
-                new Vector2(0f, 1f),
-                new Vector2(1f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(0f, -12f),
-                new Vector2(-40f, 54f),
+                LabelTone.OnDark,
+                22f,
+                TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                anchoredPosition,
+                new Vector2(32f, 26f),
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
-
-            remainingClockText = CreateThemedLabel(
-                cardGo.transform,
-                "Text_RemainingClock",
-                "Restan 3 h 00 min",
-                theme,
-                TextRole.Body,
-                LabelTone.MutedOnPaper,
-                18f,
-                TextAlignmentOptions.MidlineRight,
-                new Vector2(0f, 0f),
-                new Vector2(1f, 0f),
-                new Vector2(0.5f, 0f),
-                new Vector2(0f, 12f),
-                new Vector2(-40f, 28f),
-                FontStyles.Normal,
-                TextWrappingModes.NoWrap);
+            label.overflowMode = TextOverflowModes.Overflow;
+            label.raycastTarget = false;
         }
 
         private static void BuildCircularStatusIndicatorsPanel(
@@ -2002,6 +2136,63 @@ namespace CampusBusDriver.Editor.Scaffolding
             EditorCaptureUtility.CaptureGameView("_Capturas/Fase3_HUD_Caceres_1080.png", 1920, 1080);
             EditorCaptureUtility.CaptureGameView("_Capturas/Fase3_HUD_Caceres_720.png", 1280, 720);
             return "Capturadas: _Capturas/Fase3_HUD_Caceres_1080.png y _Capturas/Fase3_HUD_Caceres_720.png";
+        }
+
+        /// <summary>
+        /// Captura el reloj analógico de jornada en estados 0% (09:00), 25% (09:45), 50% (10:30) y 100% (12:00)
+        /// en 1920x1080 y 1280x720 sobre CaceresCampusIntegrated.
+        /// </summary>
+        [MenuItem("CampusBusDriver/Capture Analog Clock Screenshots")]
+        public static string CaptureAnalogClockScreenshots()
+        {
+            try
+            {
+                EditorSceneManager.OpenScene("Assets/Scenes/CaceresCampusIntegrated.unity", OpenSceneMode.Single);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[CaptureAnalogClock] No se pudo abrir la escena: {exception.Message}");
+                return "{\"status\":\"error\",\"reason\":\"scene_open_failed\"}";
+            }
+
+            AnalogShiftClockWidget clockWidget = UnityEngine.Object.FindAnyObjectByType<AnalogShiftClockWidget>();
+            if (clockWidget == null)
+            {
+                Debug.LogWarning("[CaptureAnalogClock] No se encontró AnalogShiftClockWidget en la escena.");
+                return "{\"status\":\"error\",\"reason\":\"analog_clock_missing\"}";
+            }
+
+            AnalogClockSnapshot previousSnapshot = clockWidget.CurrentSnapshot;
+            ShiftSchedule schedule = ShiftSchedule.FromTuning(ShiftTuning.Default);
+
+            try
+            {
+                clockWidget.ApplySnapshot(AnalogClockCalculator.Evaluate(schedule, 0.0));
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Reloj_00_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Reloj_00_720.png", 1280, 720);
+
+                clockWidget.ApplySnapshot(AnalogClockCalculator.Evaluate(schedule, schedule.DurationGameMinutes * 0.25));
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Reloj_25_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Reloj_25_720.png", 1280, 720);
+
+                clockWidget.ApplySnapshot(AnalogClockCalculator.Evaluate(schedule, schedule.DurationGameMinutes * 0.5));
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Reloj_50_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Reloj_50_720.png", 1280, 720);
+
+                clockWidget.ApplySnapshot(AnalogClockCalculator.Evaluate(schedule, schedule.DurationGameMinutes));
+                Canvas.ForceUpdateCanvases();
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Reloj_100_1080.png", 1920, 1080);
+                EditorCaptureUtility.CaptureGameView("_Capturas/Fase_Reloj_100_720.png", 1280, 720);
+            }
+            finally
+            {
+                clockWidget.ApplySnapshot(previousSnapshot);
+            }
+
+            return "{\"status\":\"success\",\"folder\":\"_Capturas\"}";
         }
 
         /// <summary>
