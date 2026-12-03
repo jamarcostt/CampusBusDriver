@@ -339,8 +339,9 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             ReputationEvaluation receivedEvaluation = default;
             session.OnShiftFinished += eval => receivedEvaluation = eval;
 
-            // Avanzar el reloj 180 segundos reales (equivalente a 180 minutos de juego = 3 horas completas de 09:00 a 12:00)
-            session.Clock.Advance(180.0);
+            // Avanzar el reloj el equivalente completo de la jornada según el ritmo configurado
+            double fullShiftRealSeconds = session.Clock.Schedule.DurationGameMinutes / session.GameplayTuning.Shift.GameMinutesPerRealSecond;
+            session.Clock.Advance(fullShiftRealSeconds);
 
             Assert.That(session.IsShiftFinished, Is.True);
             Assert.That(session.Clock.State, Is.EqualTo(ShiftClockState.Finished));

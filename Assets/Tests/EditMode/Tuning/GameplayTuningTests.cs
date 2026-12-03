@@ -48,7 +48,7 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
 
             Assert.That(tuning.Shift.ShiftStart, Is.EqualTo(new GameTime(9, 0)));
             Assert.That(tuning.Shift.ShiftEnd, Is.EqualTo(new GameTime(12, 0)));
-            Assert.That(tuning.Shift.GameMinutesPerRealSecond, Is.EqualTo(1.0).Within(Tolerance));
+            Assert.That(tuning.Shift.GameMinutesPerRealSecond, Is.EqualTo(0.25).Within(Tolerance));
             Assert.That(tuning.Shift.SpeedingLimitKmh, Is.EqualTo(90.0).Within(Tolerance));
             Assert.That(tuning.Shift.SpeedingEpisodeSeconds, Is.EqualTo(3.0).Within(Tolerance));
 

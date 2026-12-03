@@ -42,21 +42,27 @@ namespace CampusBusDriver.Tests.EditMode.Shift
         [Test]
         public void Advance_ConvertsRealSecondsToGameMinutes()
         {
+            ShiftClock oneMinute = CreateClock();
+            oneMinute.Start();
+            oneMinute.Advance(4.0);
+            Assert.That(oneMinute.ElapsedGameMinutes, Is.EqualTo(1.0).Within(Tolerance));
+            Assert.That(oneMinute.CurrentGameTime, Is.EqualTo(new GameTime(9, 1)));
+
             ShiftClock sixty = CreateClock();
             sixty.Start();
-            sixty.Advance(60.0);
+            sixty.Advance(240.0);
             Assert.That(sixty.ElapsedGameMinutes, Is.EqualTo(60.0).Within(Tolerance));
             Assert.That(sixty.CurrentGameTime, Is.EqualTo(new GameTime(10, 0)));
 
             ShiftClock ninety = CreateClock();
             ninety.Start();
-            ninety.Advance(90.0);
+            ninety.Advance(360.0);
             Assert.That(ninety.CurrentGameTime, Is.EqualTo(new GameTime(10, 30)));
 
             ShiftClock halfSecond = CreateClock();
             halfSecond.Start();
             halfSecond.Advance(0.5);
-            Assert.That(halfSecond.ElapsedGameMinutes, Is.EqualTo(0.5).Within(Tolerance));
+            Assert.That(halfSecond.ElapsedGameMinutes, Is.EqualTo(0.125).Within(Tolerance));
         }
 
         [Test]
@@ -81,7 +87,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             ShiftClock clock = CreateClock();
             clock.Start();
 
-            clock.Advance(180.0);
+            clock.Advance(720.0);
 
             Assert.That(clock.State, Is.EqualTo(ShiftClockState.Finished));
             Assert.That(clock.CurrentGameTime, Is.EqualTo(new GameTime(12, 0)));
@@ -97,7 +103,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             clock.ShiftEnded += _ => count++;
 
             clock.Start();
-            clock.Advance(200.0);
+            clock.Advance(800.0);
             Assert.That(count, Is.EqualTo(1));
 
             clock.Advance(10.0);
@@ -111,7 +117,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             int count = 0;
             clock.ShiftEnded += _ => count++;
             clock.Start();
-            clock.Advance(200.0);
+            clock.Advance(800.0);
 
             double elapsed = clock.ElapsedGameMinutes;
             GameTime time = clock.CurrentGameTime;
@@ -132,7 +138,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             double previous = 0.0;
             for (int i = 1; i <= 6; i++)
             {
-                clock.Advance(30.0);
+                clock.Advance(120.0);
                 double progress = clock.Progress01;
 
                 Assert.That(progress, Is.GreaterThanOrEqualTo(previous));
@@ -168,7 +174,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             int endedCount = 0;
             clock.ShiftEnded += _ => endedCount++;
             clock.Start();
-            clock.Advance(200.0);
+            clock.Advance(800.0);
             Assert.That(endedCount, Is.EqualTo(1));
 
             clock.Reset();
@@ -178,7 +184,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             Assert.That(clock.RemainingGameMinutes, Is.EqualTo(180.0).Within(Tolerance));
 
             clock.Start();
-            clock.Advance(200.0);
+            clock.Advance(800.0);
 
             Assert.That(endedCount, Is.EqualTo(2));
         }
@@ -199,7 +205,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
         {
             ShiftClock clock = CreateClock();
             clock.Start();
-            clock.Advance(45.0);
+            clock.Advance(180.0);
 
             ShiftClockSnapshot snapshot = clock.Snapshot;
 

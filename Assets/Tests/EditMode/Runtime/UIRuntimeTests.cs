@@ -535,11 +535,12 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(hud.ClockText.text, Is.EqualTo("09:00"));
             Assert.That(hud.RemainingClockText.text, Is.EqualTo("Restan 3 h 00 min"));
 
-            session.Clock.Advance(12.0);
+            double gameMinutesPerRealSecond = session.GameplayTuning.Shift.GameMinutesPerRealSecond;
+            session.Clock.Advance(12.0 / gameMinutesPerRealSecond);
             Assert.That(hud.ClockText.text, Is.EqualTo("09:12"));
             Assert.That(hud.RemainingClockText.text, Is.EqualTo("Restan 2 h 48 min"));
 
-            session.Clock.Advance(123.0);
+            session.Clock.Advance(123.0 / gameMinutesPerRealSecond);
             Assert.That(hud.ClockText.text, Is.EqualTo("11:15"));
             Assert.That(hud.RemainingClockText.text, Is.EqualTo("Restan 45 min"));
 
