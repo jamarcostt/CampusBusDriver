@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using NUnit.Framework;
 using TMPro;
@@ -387,6 +388,153 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 Assert.That(rpAsset, Is.Not.Null, $"Falta {UrpAssetPath}.");
                 Assert.That(rpAsset.useSRPBatcher, Is.True);
                 Assert.That(rpAsset.shadowDistance, Is.LessThanOrEqualTo(110f));
+            }
+            finally
+            {
+                CloseIfOpened(scene, openedByTest);
+            }
+        }
+
+        [Test]
+        public void CaceresIntegratedScene_Phase2Optimizations_LayersRoadSurface_SedanLod_StaticCombining_AndOcclusionBaked()
+        {
+            // 1. Capas registradas y matriz de colisiones
+            int roadSurfaceLayer = LayerMask.NameToLayer("RoadSurface");
+            int trafficDrivingLayer = LayerMask.NameToLayer("TrafficDriving");
+            int trafficDisabledLayer = LayerMask.NameToLayer("TrafficDisabled");
+            int busLayer = LayerMask.NameToLayer("Bus");
+            int pedestrianLayer = LayerMask.NameToLayer("Pedestrian");
+            int decorSmallLayer = LayerMask.NameToLayer("DecorSmall");
+            int defaultLayer = LayerMask.NameToLayer("Default");
+
+            Assert.That(roadSurfaceLayer, Is.GreaterThanOrEqualTo(0), "La capa 'RoadSurface' debe estar registrada.");
+            Assert.That(trafficDrivingLayer, Is.GreaterThanOrEqualTo(0), "La capa 'TrafficDriving' debe estar registrada.");
+            Assert.That(trafficDisabledLayer, Is.GreaterThanOrEqualTo(0), "La capa 'TrafficDisabled' debe estar registrada.");
+            Assert.That(busLayer, Is.GreaterThanOrEqualTo(0), "La capa 'Bus' debe estar registrada.");
+            Assert.That(pedestrianLayer, Is.GreaterThanOrEqualTo(0), "La capa 'Pedestrian' debe estar registrada.");
+            Assert.That(decorSmallLayer, Is.GreaterThanOrEqualTo(0), "La capa 'DecorSmall' debe estar registrada.");
+
+            Assert.That(Physics.GetIgnoreLayerCollision(trafficDrivingLayer, trafficDrivingLayer), Is.True,
+                "TrafficDriving debe ignorar colisiones consigo misma.");
+            Assert.That(Physics.GetIgnoreLayerCollision(trafficDrivingLayer, pedestrianLayer), Is.True,
+                "TrafficDriving debe ignorar colisiones con Pedestrian.");
+            Assert.That(Physics.GetIgnoreLayerCollision(busLayer, roadSurfaceLayer), Is.False,
+                "Bus debe mantener colisión activa contra RoadSurface.");
+            Assert.That(Physics.GetIgnoreLayerCollision(busLayer, trafficDrivingLayer), Is.False,
+                "Bus debe mantener colisión activa contra TrafficDriving.");
+            Assert.That(Physics.GetIgnoreLayerCollision(busLayer, trafficDisabledLayer), Is.False,
+                "Bus debe mantener colisión activa contra TrafficDisabled.");
+            Assert.That(Physics.GetIgnoreLayerCollision(busLayer, pedestrianLayer), Is.False,
+                "Bus debe mantener colisión activa contra Pedestrian.");
+            Assert.That(Physics.GetIgnoreLayerCollision(busLayer, defaultLayer), Is.False,
+                "Bus debe mantener colisión activa contra Default.");
+
+            // 2. OcclusionCullingData.asset en disco (> 0 bytes)
+            const string occlusionDataPath = "Assets/Scenes/CaceresCampusIntegrated/OcclusionCullingData.asset";
+            Assert.That(File.Exists(occlusionDataPath), Is.True, $"Debe existir '{occlusionDataPath}'.");
+            Assert.That(new FileInfo(occlusionDataPath).Length, Is.GreaterThan(0),
+                $"'{occlusionDataPath}' debe tener tamaño > 0.");
+
+            Scene scene = OpenForInspection(IntegratedScenePath, out bool openedByTest);
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True);
+
+                // 3. Ways:highway* en capa RoadSurface con colliders activos, CrosswalkZone y StopZoneTrigger intactos
+                int highwayCount = 0;
+                int activeRoadColliderCount = 0;
+                int crosswalkZoneCount = 0;
+                int stopTriggerCount = 0;
+
+                GameObject[] roots = scene.GetRootGameObjects();
+                for (int i = 0; i < roots.Length; i++)
+                {
+                    Transform[] allTransforms = roots[i].GetComponentsInChildren<Transform>(true);
+                    for (int j = 0; j < allTransforms.Length; j++)
+                    {
+                        Transform t = allTransforms[j];
+                        if (t != null && t.name.StartsWith("Ways:highway", StringComparison.Ordinal))
+                        {
+                            highwayCount++;
+                            Assert.That(t.gameObject.layer, Is.EqualTo(roadSurfaceLayer),
+                                $"'{t.name}' debe estar en la capa RoadSurface.");
+
+                            Collider[] roadCols = t.GetComponents<Collider>();
+                            for (int k = 0; k < roadCols.Length; k++)
+                            {
+                                if (roadCols[k] != null && roadCols[k].enabled)
+                                {
+                                    activeRoadColliderCount++;
+                                }
+                            }
+                        }
+                    }
+
+                    CrosswalkZone[] zones = roots[i].GetComponentsInChildren<CrosswalkZone>(true);
+                    for (int z = 0; z < zones.Length; z++)
+                    {
+                        if (zones[z] != null)
+                        {
+                            crosswalkZoneCount++;
+                        }
+                    }
+
+                    StopZoneTrigger[] stops = roots[i].GetComponentsInChildren<StopZoneTrigger>(true);
+                    for (int s = 0; s < stops.Length; s++)
+                    {
+                        if (stops[s] != null)
+                        {
+                            stopTriggerCount++;
+                            Collider stopCol = stops[s].GetComponent<Collider>();
+                            Assert.That(stopCol, Is.Not.Null, $"StopZoneTrigger '{stops[s].name}' debe conservar su Collider.");
+                            Assert.That(stopCol.enabled, Is.True, $"StopZoneTrigger '{stops[s].name}' debe tener Collider habilitado.");
+                        }
+                    }
+                }
+
+                Assert.That(highwayCount, Is.GreaterThan(0), "Debe haber objetos Ways:highway* en la escena integrada.");
+                Assert.That(activeRoadColliderCount, Is.GreaterThan(0), "Las calzadas Ways:highway* deben conservar colliders activos.");
+                Assert.That(crosswalkZoneCount, Is.GreaterThan(0), "Los CrosswalkZone deben seguir intactos.");
+                Assert.That(stopTriggerCount, Is.GreaterThanOrEqualTo(6), "Todos los StopZoneTrigger deben seguir intactos.");
+
+                // 4. Main Camera useOcclusionCulling == true y MinimapCamera.cullingMask excluye DecorSmall y Pedestrian
+                GameObject mainCamGo = FindObjectInScene(scene, "Main Camera");
+                Assert.That(mainCamGo, Is.Not.Null, "Falta Main Camera en la escena integrada.");
+                UnityEngine.Camera mainCam = mainCamGo.GetComponent<UnityEngine.Camera>();
+                Assert.That(mainCam, Is.Not.Null);
+                Assert.That(mainCam.useOcclusionCulling, Is.True, "Main Camera debe tener useOcclusionCulling == true.");
+
+                GameObject minimapCamGo = FindObjectInScene(scene, "MinimapCamera");
+                Assert.That(minimapCamGo, Is.Not.Null, "Falta MinimapCamera en la escena integrada.");
+                UnityEngine.Camera minimapCam = minimapCamGo.GetComponent<UnityEngine.Camera>();
+                Assert.That(minimapCam, Is.Not.Null);
+                Assert.That((minimapCam.cullingMask & (1 << decorSmallLayer)), Is.EqualTo(0),
+                    "MinimapCamera.cullingMask debe excluir DecorSmall.");
+                Assert.That((minimapCam.cullingMask & (1 << pedestrianLayer)), Is.EqualTo(0),
+                    "MinimapCamera.cullingMask debe excluir Pedestrian.");
+
+                // 5. Mallas combinadas Stripe_Combined_* bajo Crosswalks sin colliders no-trigger
+                GameObject crosswalksRoot = FindObjectInScene(scene, "Crosswalks");
+                Assert.That(crosswalksRoot, Is.Not.Null, "Falta el contenedor Crosswalks en la escena integrada.");
+                Transform[] crosswalkTransforms = crosswalksRoot.GetComponentsInChildren<Transform>(true);
+                int combinedStripeCount = 0;
+                for (int i = 0; i < crosswalkTransforms.Length; i++)
+                {
+                    Transform t = crosswalkTransforms[i];
+                    if (t != null && t.name.StartsWith("Stripe_Combined_", StringComparison.Ordinal))
+                    {
+                        combinedStripeCount++;
+                        Collider[] colliders = t.GetComponentsInChildren<Collider>(true);
+                        for (int c = 0; c < colliders.Length; c++)
+                        {
+                            Assert.That(colliders[c].isTrigger, Is.True,
+                                $"Malla combinada '{t.name}' no debe tener colliders no-trigger.");
+                        }
+                    }
+                }
+
+                Assert.That(combinedStripeCount, Is.GreaterThan(0),
+                    "Deben existir mallas combinadas 'Stripe_Combined_*' bajo Crosswalks.");
             }
             finally
             {
