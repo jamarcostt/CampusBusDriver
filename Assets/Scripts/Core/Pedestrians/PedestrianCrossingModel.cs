@@ -10,6 +10,7 @@ namespace CampusBusDriver.Core.Pedestrians
     {
         private readonly PedestrianTuning _tuning;
         private readonly double _crossingLengthMeters;
+        private readonly bool _singleCrossing;
 
         private PedestrianCrossingPhase _phase;
         private double _progress01;
@@ -23,7 +24,9 @@ namespace CampusBusDriver.Core.Pedestrians
         public PedestrianCrossingModel(
             PedestrianTuning tuning,
             double crossingLengthMeters,
-            bool startAtOppositeCurb = false)
+            bool startAtOppositeCurb = false,
+            bool singleCrossing = false,
+            double? initialWaitAtCurbSeconds = null)
         {
             if (double.IsNaN(crossingLengthMeters) ||
                 double.IsInfinity(crossingLengthMeters) ||
@@ -34,9 +37,19 @@ namespace CampusBusDriver.Core.Pedestrians
                     "La longitud del cruce debe ser un número finito mayor que cero.");
             }
 
+            if (initialWaitAtCurbSeconds.HasValue &&
+                (double.IsNaN(initialWaitAtCurbSeconds.Value) ||
+                 double.IsInfinity(initialWaitAtCurbSeconds.Value)))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(initialWaitAtCurbSeconds),
+                    "La espera inicial en el bordillo debe ser un número finito.");
+            }
+
             _tuning = tuning;
             _crossingLengthMeters = crossingLengthMeters;
-            InitializeState(startAtOppositeCurb);
+            _singleCrossing = singleCrossing;
+            InitializeState(startAtOppositeCurb, initialWaitAtCurbSeconds);
         }
 
         /// <inheritdoc />
@@ -53,6 +66,15 @@ namespace CampusBusDriver.Core.Pedestrians
 
         /// <inheritdoc />
         public double CrossingLengthMeters => _crossingLengthMeters;
+
+        /// <inheritdoc />
+        public double PhaseRemainingSeconds => _phaseRemainingSeconds;
+
+        /// <inheritdoc />
+        public bool IsSingleCrossing => _singleCrossing;
+
+        /// <inheritdoc />
+        public bool IsCompleted => _phase == PedestrianCrossingPhase.Completed;
 
         /// <inheritdoc />
         public PedestrianCrossingSnapshot Snapshot => new PedestrianCrossingSnapshot(
@@ -79,7 +101,7 @@ namespace CampusBusDriver.Core.Pedestrians
                     "El delta de tiempo real debe ser un número finito no negativo.");
             }
 
-            if (realDeltaSeconds <= 0.0)
+            if (realDeltaSeconds <= 0.0 || _phase == PedestrianCrossingPhase.Completed)
             {
                 return;
             }
@@ -106,20 +128,36 @@ namespace CampusBusDriver.Core.Pedestrians
                         ? _progress01 + deltaProgress
                         : _progress01 - deltaProgress;
 
-                    const double arrivalEpsilon = 1e-12;
+                    const double arrivalEpsilon = 1e-6;
                     if (_movingToEnd && nextProgress >= 1.0 - arrivalEpsilon)
                     {
                         _progress01 = 1.0;
-                        _movingToEnd = false;
-                        _phase = PedestrianCrossingPhase.WaitingAtCurb;
-                        _phaseRemainingSeconds = _tuning.WaitAtCurbSeconds;
+                        if (_singleCrossing)
+                        {
+                            _phase = PedestrianCrossingPhase.Completed;
+                            _phaseRemainingSeconds = 0.0;
+                        }
+                        else
+                        {
+                            _movingToEnd = false;
+                            _phase = PedestrianCrossingPhase.WaitingAtCurb;
+                            _phaseRemainingSeconds = _tuning.WaitAtCurbSeconds;
+                        }
                     }
                     else if (!_movingToEnd && nextProgress <= arrivalEpsilon)
                     {
                         _progress01 = 0.0;
-                        _movingToEnd = true;
-                        _phase = PedestrianCrossingPhase.WaitingAtCurb;
-                        _phaseRemainingSeconds = _tuning.WaitAtCurbSeconds;
+                        if (_singleCrossing)
+                        {
+                            _phase = PedestrianCrossingPhase.Completed;
+                            _phaseRemainingSeconds = 0.0;
+                        }
+                        else
+                        {
+                            _movingToEnd = true;
+                            _phase = PedestrianCrossingPhase.WaitingAtCurb;
+                            _phaseRemainingSeconds = _tuning.WaitAtCurbSeconds;
+                        }
                     }
                     else
                     {
@@ -132,10 +170,18 @@ namespace CampusBusDriver.Core.Pedestrians
                     _phaseRemainingSeconds -= realDeltaSeconds;
                     if (_phaseRemainingSeconds <= 0.0)
                     {
-                        // Reposiciona en el bordillo de partida coherente con la dirección actual para poder volver a cruzar.
-                        _progress01 = _movingToEnd ? 0.0 : 1.0;
-                        _phase = PedestrianCrossingPhase.WaitingAtCurb;
-                        _phaseRemainingSeconds = _tuning.WaitAtCurbSeconds;
+                        if (_singleCrossing)
+                        {
+                            _phase = PedestrianCrossingPhase.Completed;
+                            _phaseRemainingSeconds = 0.0;
+                        }
+                        else
+                        {
+                            // Reposiciona en el bordillo de partida coherente con la dirección actual para poder volver a cruzar.
+                            _progress01 = _movingToEnd ? 0.0 : 1.0;
+                            _phase = PedestrianCrossingPhase.WaitingAtCurb;
+                            _phaseRemainingSeconds = _tuning.WaitAtCurbSeconds;
+                        }
                     }
 
                     break;
@@ -184,7 +230,7 @@ namespace CampusBusDriver.Core.Pedestrians
             bool previousMovingToEnd = _movingToEnd;
             int previousRunOverCount = _runOverCount;
 
-            InitializeState(startAtOppositeCurb);
+            InitializeState(startAtOppositeCurb, null);
 
             if (_phase != previousPhase ||
                 _progress01 != previousProgress ||
@@ -195,13 +241,15 @@ namespace CampusBusDriver.Core.Pedestrians
             }
         }
 
-        private void InitializeState(bool startAtOppositeCurb)
+        private void InitializeState(bool startAtOppositeCurb, double? initialWaitAtCurbSeconds)
         {
             _phase = PedestrianCrossingPhase.WaitingAtCurb;
             _progress01 = startAtOppositeCurb ? 1.0 : 0.0;
             _movingToEnd = !startAtOppositeCurb;
             _runOverCount = 0;
-            _phaseRemainingSeconds = _tuning.WaitAtCurbSeconds;
+            _phaseRemainingSeconds = initialWaitAtCurbSeconds.HasValue
+                ? Math.Max(0.0, initialWaitAtCurbSeconds.Value)
+                : _tuning.WaitAtCurbSeconds;
         }
     }
 }

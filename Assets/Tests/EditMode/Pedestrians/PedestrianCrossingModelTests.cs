@@ -176,5 +176,109 @@ namespace CampusBusDriver.Tests.EditMode.Pedestrians
             Assert.Throws<ArgumentOutOfRangeException>(() => model.TryRegisterRunOver(-1.0));
             Assert.Throws<ArgumentOutOfRangeException>(() => model.TryRegisterRunOver(double.NaN));
         }
+
+        [Test]
+        public void PhaseRemainingSeconds_TracksWaitingAtCurbCrossingAndKnockedDown()
+        {
+            PedestrianTuning tuning = PedestrianTuning.Default;
+            var model = new PedestrianCrossingModel(tuning, crossingLengthMeters: 7.0);
+
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.WaitingAtCurb));
+            Assert.That(model.PhaseRemainingSeconds, Is.EqualTo(tuning.WaitAtCurbSeconds).Within(Tolerance));
+
+            model.Advance(0.6);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.WaitingAtCurb));
+            Assert.That(model.PhaseRemainingSeconds, Is.EqualTo(tuning.WaitAtCurbSeconds - 0.6).Within(Tolerance));
+
+            // Transición a Crossing
+            model.Advance(tuning.WaitAtCurbSeconds - 0.6);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.PhaseRemainingSeconds, Is.EqualTo(0.0).Within(Tolerance));
+
+            model.Advance(1.0);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.PhaseRemainingSeconds, Is.EqualTo(0.0).Within(Tolerance));
+
+            // Transición a KnockedDown
+            Assert.That(model.TryRegisterRunOver(20.0), Is.True);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.KnockedDown));
+            Assert.That(model.PhaseRemainingSeconds, Is.EqualTo(tuning.RunOverCooldownSeconds).Within(Tolerance));
+
+            model.Advance(0.75);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.KnockedDown));
+            Assert.That(model.PhaseRemainingSeconds, Is.EqualTo(tuning.RunOverCooldownSeconds - 0.75).Within(Tolerance));
+
+            // Recuperación a WaitingAtCurb
+            model.Advance(tuning.RunOverCooldownSeconds - 0.75);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.WaitingAtCurb));
+            Assert.That(model.PhaseRemainingSeconds, Is.EqualTo(tuning.WaitAtCurbSeconds).Within(Tolerance));
+        }
+
+        [Test]
+        public void SingleCrossing_TransitionsToCompletedAtOppositeCurb_AndDoesNotReverse()
+        {
+            // 7.0 m a 1.4 m/s = 5.0 s de cruce; 1.5 s de espera en bordillo.
+            var model = new PedestrianCrossingModel(
+                PedestrianTuning.Default,
+                crossingLengthMeters: 7.0,
+                startAtOppositeCurb: false,
+                singleCrossing: true);
+
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.WaitingAtCurb));
+            Assert.That(model.IsSingleCrossing, Is.True);
+            Assert.That(model.IsCompleted, Is.False);
+
+            model.Advance(1.5);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.IsCompleted, Is.False);
+
+            model.Advance(2.5);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.Progress01, Is.EqualTo(0.5).Within(Tolerance));
+
+            model.Advance(2.5);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Completed));
+            Assert.That(model.IsCompleted, Is.True);
+            Assert.That(model.Progress01, Is.EqualTo(1.0).Within(Tolerance));
+            Assert.That(model.MovingToEnd, Is.True);
+
+            // Avances posteriores mantienen Completed y no revierten hacia el bordillo inicial.
+            model.Advance(5.0);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Completed));
+            Assert.That(model.IsCompleted, Is.True);
+            Assert.That(model.Progress01, Is.EqualTo(1.0).Within(Tolerance));
+            Assert.That(model.MovingToEnd, Is.True);
+        }
+
+        [Test]
+        public void SingleCrossing_KnockedDown_TransitionsToCompletedAfterCooldown()
+        {
+            PedestrianTuning tuning = PedestrianTuning.Default;
+            var model = new PedestrianCrossingModel(
+                tuning,
+                crossingLengthMeters: 7.0,
+                startAtOppositeCurb: false,
+                singleCrossing: true);
+
+            model.Advance(tuning.WaitAtCurbSeconds);
+            model.Advance(2.0);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+
+            Assert.That(model.TryRegisterRunOver(25.0), Is.True);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.KnockedDown));
+            Assert.That(model.IsCompleted, Is.False);
+
+            model.Advance(tuning.RunOverCooldownSeconds * 0.5);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.KnockedDown));
+            Assert.That(model.IsCompleted, Is.False);
+
+            model.Advance(tuning.RunOverCooldownSeconds * 0.5);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Completed));
+            Assert.That(model.IsCompleted, Is.True);
+
+            model.Advance(3.0);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Completed));
+            Assert.That(model.IsCompleted, Is.True);
+        }
     }
 }

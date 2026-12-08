@@ -204,6 +204,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 useLocalOffsets: true,
                 pedestrianCount: 2,
                 startAtOppositeCurb: false);
+            crosswalk.ConfigureWaves(useWaves: false);
 
             crosswalk.SpawnPedestrians();
 
@@ -221,6 +222,67 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
             Assert.That(crosswalk.SpawnedPedestrians[0].Model.Progress01, Is.EqualTo(0.0).Within(Tolerance));
             Assert.That(crosswalk.SpawnedPedestrians[1].Model.Progress01, Is.EqualTo(1.0).Within(Tolerance));
+        }
+
+        [Test]
+        public void CrosswalkZone_WaveMode_PreallocatesThreePooledPedestrians_RunsOneShotWaveAndDeactivatesOnCompletion()
+        {
+            var crosswalkGo = new GameObject("TestWaveCrosswalk");
+            _createdObjects.Add(crosswalkGo);
+
+            var crosswalk = crosswalkGo.AddComponent<CrosswalkZone>();
+            crosswalk.Configure(
+                new Vector3(-4f, 0f, 0f),
+                new Vector3(4f, 0f, 0f),
+                useLocalOffsets: true,
+                pedestrianCount: 1,
+                startAtOppositeCurb: false);
+            crosswalk.ConfigureWaves(
+                useWaves: true,
+                minWaveSize: 1,
+                maxWaveSize: 3,
+                useFixedSeed: true,
+                seed: 2028);
+
+            crosswalk.SpawnPedestrians();
+
+            Assert.That(crosswalk.UseWaves, Is.True);
+            Assert.That(crosswalk.SpawnedPedestrians.Count, Is.EqualTo(3));
+            Assert.That(crosswalk.ActivePedestrianCount, Is.EqualTo(0));
+            Assert.That(crosswalk.IsWaveActive, Is.False);
+            for (int i = 0; i < crosswalk.SpawnedPedestrians.Count; i++)
+            {
+                Assert.That(crosswalk.SpawnedPedestrians[i].gameObject.activeSelf, Is.False);
+            }
+
+            crosswalk.TriggerWaveNowForTest(waveSize: 2, forceStartAtOppositeCurb: false);
+
+            Assert.That(crosswalk.SpawnedPedestrians.Count, Is.EqualTo(3), "No debe instanciar nuevos peatones al lanzar la oleada.");
+            Assert.That(crosswalk.IsWaveActive, Is.True);
+            Assert.That(crosswalk.ActivePedestrianCount, Is.EqualTo(2));
+
+            int activeGameObjects = 0;
+            for (int i = 0; i < crosswalk.SpawnedPedestrians.Count; i++)
+            {
+                if (crosswalk.SpawnedPedestrians[i].gameObject.activeSelf)
+                {
+                    activeGameObjects++;
+                }
+            }
+            Assert.That(activeGameObjects, Is.EqualTo(2));
+
+            for (int step = 0; step < 200 && crosswalk.IsWaveActive; step++)
+            {
+                crosswalk.AdvanceWaveStep(0.1f);
+            }
+
+            Assert.That(crosswalk.IsWaveActive, Is.False);
+            Assert.That(crosswalk.ActivePedestrianCount, Is.EqualTo(0));
+            Assert.That(crosswalk.SpawnedPedestrians.Count, Is.EqualTo(3));
+            for (int i = 0; i < crosswalk.SpawnedPedestrians.Count; i++)
+            {
+                Assert.That(crosswalk.SpawnedPedestrians[i].gameObject.activeSelf, Is.False);
+            }
         }
 
         [Test]
