@@ -38,6 +38,9 @@ namespace CampusBusDriver.Core.Events
         /// <summary>Multiplicador aplicado a la actividad peatonal en cruces (JUG-10).</summary>
         public double PedestrianActivityMultiplier { get; }
 
+        /// <summary>Multiplicador aplicado a la densidad del tráfico rodado (JUG-10).</summary>
+        public double TrafficDensityMultiplier { get; }
+
         /// <summary>Indica si el evento altera algún parámetro de jugabilidad respecto a una jornada normal.</summary>
         public bool HasGameplayModifiers { get; }
 
@@ -51,7 +54,8 @@ namespace CampusBusDriver.Core.Events
             double reputationDelta = 0.0,
             double passengerDemandMultiplier = 1.0,
             double speedLimitOffsetKmh = 0.0,
-            double pedestrianActivityMultiplier = 1.0)
+            double pedestrianActivityMultiplier = 1.0,
+            double trafficDensityMultiplier = 1.0)
         {
             if (string.IsNullOrWhiteSpace(id))
             {
@@ -98,6 +102,15 @@ namespace CampusBusDriver.Core.Events
                     "El multiplicador de actividad peatonal debe ser finito y mayor que cero.");
             }
 
+            if (double.IsNaN(trafficDensityMultiplier) ||
+                double.IsInfinity(trafficDensityMultiplier) ||
+                trafficDensityMultiplier <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(trafficDensityMultiplier),
+                    "El multiplicador de densidad de tráfico debe ser finito y mayor que cero.");
+            }
+
             Id = id;
             Title = title;
             Description = description;
@@ -105,10 +118,12 @@ namespace CampusBusDriver.Core.Events
             PassengerDemandMultiplier = passengerDemandMultiplier;
             SpeedLimitOffsetKmh = speedLimitOffsetKmh;
             PedestrianActivityMultiplier = pedestrianActivityMultiplier;
+            TrafficDensityMultiplier = trafficDensityMultiplier;
             HasGameplayModifiers =
                 passengerDemandMultiplier != 1.0 ||
                 speedLimitOffsetKmh != 0.0 ||
-                pedestrianActivityMultiplier != 1.0;
+                pedestrianActivityMultiplier != 1.0 ||
+                trafficDensityMultiplier != 1.0;
         }
     }
 }

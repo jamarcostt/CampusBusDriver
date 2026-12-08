@@ -29,6 +29,7 @@ namespace CampusBusDriver.Tests.EditMode.Events
             Assert.That(none.PassengerDemandMultiplier, Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(none.SpeedLimitOffsetKmh, Is.EqualTo(0.0).Within(Tolerance));
             Assert.That(none.PedestrianActivityMultiplier, Is.EqualTo(1.0).Within(Tolerance));
+            Assert.That(none.TrafficDensityMultiplier, Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(none.HasGameplayModifiers, Is.False);
         }
 
@@ -83,6 +84,11 @@ namespace CampusBusDriver.Tests.EditMode.Events
             Assert.Throws<ArgumentOutOfRangeException>(() => new DailyEventDefinition("ID", "Título", "Desc", pedestrianActivityMultiplier: -1.0));
             Assert.Throws<ArgumentOutOfRangeException>(() => new DailyEventDefinition("ID", "Título", "Desc", pedestrianActivityMultiplier: double.NaN));
             Assert.Throws<ArgumentOutOfRangeException>(() => new DailyEventDefinition("ID", "Título", "Desc", pedestrianActivityMultiplier: double.PositiveInfinity));
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => new DailyEventDefinition("ID", "Título", "Desc", trafficDensityMultiplier: 0.0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new DailyEventDefinition("ID", "Título", "Desc", trafficDensityMultiplier: -0.5));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new DailyEventDefinition("ID", "Título", "Desc", trafficDensityMultiplier: double.NaN));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new DailyEventDefinition("ID", "Título", "Desc", trafficDensityMultiplier: double.PositiveInfinity));
         }
 
         [Test]
@@ -98,6 +104,11 @@ namespace CampusBusDriver.Tests.EditMode.Events
             Assert.That(catalog.GetById("UNIVERSITY_FESTIVAL").PedestrianActivityMultiplier, Is.EqualTo(1.5).Within(Tolerance));
             Assert.That(catalog.GetById("RAINY_DAY").SpeedLimitOffsetKmh, Is.EqualTo(-15.0).Within(Tolerance));
             Assert.That(catalog.GetById("RAINY_DAY").PedestrianActivityMultiplier, Is.EqualTo(0.85).Within(Tolerance));
+            Assert.That(catalog.GetById("RAINY_DAY").TrafficDensityMultiplier, Is.EqualTo(1.30).Within(Tolerance));
+            Assert.That(catalog.GetById("CAMPUS_EXAMS").TrafficDensityMultiplier, Is.EqualTo(1.25).Within(Tolerance));
+            Assert.That(catalog.GetById("ROAD_WORKS").TrafficDensityMultiplier, Is.EqualTo(1.20).Within(Tolerance));
+            Assert.That(catalog.GetById("UNIVERSITY_FESTIVAL").TrafficDensityMultiplier, Is.EqualTo(1.15).Within(Tolerance));
+            Assert.That(catalog.GetById("FREE_TRANSIT").TrafficDensityMultiplier, Is.EqualTo(0.85).Within(Tolerance));
         }
 
         [Test]
