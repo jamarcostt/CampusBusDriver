@@ -65,6 +65,23 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test]
+        public void BusController_EnforcesRigidbodyInterpolation_OnInitAndTeleport()
+        {
+            var rb = _busGo.AddComponent<Rigidbody>();
+            var controller = _busGo.AddComponent<BusController>();
+
+            Assert.That(controller.Rigidbody, Is.EqualTo(rb));
+            Assert.That(controller.Rigidbody.interpolation, Is.EqualTo(RigidbodyInterpolation.Interpolate));
+
+            controller.Rigidbody.interpolation = RigidbodyInterpolation.None;
+            Assert.That(controller.Rigidbody.interpolation, Is.EqualTo(RigidbodyInterpolation.None));
+
+            controller.TeleportAndResetPhysics(new Vector3(10f, 0f, 20f), Quaternion.Euler(0f, 90f, 0f));
+
+            Assert.That(controller.Rigidbody.interpolation, Is.EqualTo(RigidbodyInterpolation.Interpolate));
+        }
+
+        [Test]
         public void BusDoorController_InstantOpenAndClose_UpdatesStateAndEmitsEvents()
         {
             var doorController = _busGo.AddComponent<BusDoorController>();
