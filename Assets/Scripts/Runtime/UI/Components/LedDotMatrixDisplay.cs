@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using TMPro;
 using UnityEngine;
@@ -19,6 +20,8 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         private Image _housingImage;
         private Outline _housingOutline;
+        private string _lastRawText;
+        private bool _hasLastRawText;
 
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
         public string CurrentText => _displayText != null ? _displayText.text : string.Empty;
@@ -56,6 +59,11 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         public void SetDisplayText(string text)
         {
+            if (_hasLastRawText && string.Equals(_lastRawText, text, StringComparison.Ordinal))
+            {
+                return;
+            }
+
             EnsureCached();
             if (_displayText != null)
             {
@@ -63,6 +71,9 @@ namespace CampusBusDriver.Runtime.UI.Components
                     ? string.Empty
                     : text.ToUpper(SpanishCulture);
             }
+
+            _lastRawText = text;
+            _hasLastRawText = true;
         }
 
         public void ApplyTheme(CampusUiThemeAsset theme = null)
@@ -78,6 +89,8 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         private void ApplyThemeInternal(CampusUiThemeAsset theme, bool allowAddOutline)
         {
+            _hasLastRawText = false;
+            _lastRawText = null;
             CampusUiThemeAsset resolved = CampusUiThemeAsset.Resolve(theme);
             resolved.GetPanelStyle(
                 PanelVariant.LedHousing,

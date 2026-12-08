@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using CampusBusDriver.Core.Pedestrians;
+using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.NPCs;
 using CampusBusDriver.Runtime.Session;
 
@@ -61,9 +62,14 @@ namespace CampusBusDriver.Runtime.Pedestrians
         [SerializeField] private bool _useFixedWaveSeed = false;
         [SerializeField] private int _waveSeed = 2028;
 
+        [Header("Performance")]
+        [SerializeField, Min(0f)] private float _waveActivationDistanceMeters = 220f;
+
         private readonly List<CrossingPedestrianController> _spawnedPedestrians = new List<CrossingPedestrianController>();
         private readonly List<CrosswalkWaveSpawnDirective> _pendingDirectives = new List<CrosswalkWaveSpawnDirective>(4);
         private CrosswalkWaveModel _waveModel;
+        private Transform _distanceReferenceTransform;
+        private bool _distanceReferenceSearched;
 
         /// <summary>Peatones instanciados por esta zona.</summary>
         public IReadOnlyList<CrossingPedestrianController> SpawnedPedestrians => _spawnedPedestrians;
@@ -79,6 +85,13 @@ namespace CampusBusDriver.Runtime.Pedestrians
 
         /// <summary>Indica si la zona opera en modo por oleadas.</summary>
         public bool UseWaves => _useWaves;
+
+        /// <summary>Distancia máxima horizontal para activar oleadas en reposo.</summary>
+        public float WaveActivationDistanceMeters
+        {
+            get => _waveActivationDistanceMeters;
+            set => _waveActivationDistanceMeters = Mathf.Max(0f, value);
+        }
 
         /// <summary>Cantidad de peatones actualmente activos y en curso de cruce.</summary>
         public int ActivePedestrianCount
@@ -160,10 +173,53 @@ namespace CampusBusDriver.Runtime.Pedestrians
 
         private void Update()
         {
-            if (_useWaves)
+            if (!_useWaves)
             {
-                AdvanceWaveStep(Time.deltaTime);
+                return;
             }
+
+            if (_waveActivationDistanceMeters > 0f && ActivePedestrianCount == 0)
+            {
+                Transform distanceRef = ResolveDistanceReferenceTransform();
+                if (distanceRef != null)
+                {
+                    Vector3 delta = transform.position - distanceRef.position;
+                    delta.y = 0f;
+                    float maxDistSq = _waveActivationDistanceMeters * _waveActivationDistanceMeters;
+                    if (delta.sqrMagnitude > maxDistSq)
+                    {
+                        return;
+                    }
+                }
+            }
+
+            AdvanceWaveStep(Time.deltaTime);
+        }
+
+        private Transform ResolveDistanceReferenceTransform()
+        {
+            if (_distanceReferenceTransform != null)
+            {
+                return _distanceReferenceTransform;
+            }
+
+            if (_sessionController != null && _sessionController.BusController != null)
+            {
+                _distanceReferenceTransform = _sessionController.BusController.transform;
+                return _distanceReferenceTransform;
+            }
+
+            if (!_distanceReferenceSearched)
+            {
+                _distanceReferenceSearched = true;
+                BusController bus = FindAnyObjectByType<BusController>();
+                if (bus != null)
+                {
+                    _distanceReferenceTransform = bus.transform;
+                }
+            }
+
+            return _distanceReferenceTransform;
         }
 
         /// <summary>
