@@ -224,7 +224,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             bloom.threshold.Override(bloomThreshold);
             bloom.intensity.Override(bloomIntensity);
             bloom.scatter.Override(bloomScatter);
-            bloom.highQualityFiltering.Override(true);
+            bloom.highQualityFiltering.Override(false);
             EditorUtility.SetDirty(bloom);
 
             ColorAdjustments colorAdjustments = GetOrAddVolumeComponent<ColorAdjustments>(profile);

@@ -1,0 +1,501 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using NUnit.Framework;
+using TMPro;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+using CampusBusDriver.Core.Powertrain;
+using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.NPCs;
+using CampusBusDriver.Runtime.Pedestrians;
+using CampusBusDriver.Runtime.Session;
+using CampusBusDriver.Runtime.Stops;
+using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
+
+namespace CampusBusDriver.Tests.EditMode.Runtime
+{
+    /// <summary>
+    /// Tests de optimización de rendimiento y regresión de invariantes de escena (GRA-01, TEC-01).
+    /// </summary>
+    [TestFixture]
+    public sealed class PerformanceOptimizationTests
+    {
+        private const string IntegratedScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
+        private const string MinimapRtPath = "Assets/Settings/MinimapRT.renderTexture";
+        private const string UrpAssetPath = "Assets/Settings/PC_RPAsset.asset";
+
+        private List<GameObject> _createdObjects;
+        private List<UnityEngine.Object> _createdAssets;
+        private bool _hadEventSystemBeforeTest;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _createdObjects = new List<GameObject>();
+            _createdAssets = new List<UnityEngine.Object>();
+            _hadEventSystemBeforeTest = UnityEngine.Object.FindAnyObjectByType<EventSystem>() != null;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            for (int i = 0; i < _createdObjects.Count; i++)
+            {
+                if (_createdObjects[i] != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(_createdObjects[i]);
+                }
+            }
+            _createdObjects.Clear();
+
+            for (int i = 0; i < _createdAssets.Count; i++)
+            {
+                if (_createdAssets[i] != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(_createdAssets[i]);
+                }
+            }
+            _createdAssets.Clear();
+
+            if (!_hadEventSystemBeforeTest)
+            {
+                EventSystem stray = UnityEngine.Object.FindAnyObjectByType<EventSystem>();
+                if (stray != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(stray.gameObject);
+                }
+            }
+        }
+
+        [Test]
+        public void DrivingHUDController_DirtyChecking_UpdatesValuesAccuratelyAndSkipsRedundantLedFormatting()
+        {
+            GameObject busGo = new GameObject("PerfTest_Bus", typeof(BoxCollider), typeof(Rigidbody));
+            _createdObjects.Add(busGo);
+            BusController bus = busGo.AddComponent<BusController>();
+            BusDoorController door = busGo.AddComponent<BusDoorController>();
+            door.DoorTransitionDuration = 0f;
+
+            GameObject sessionGo = new GameObject("PerfTest_Session");
+            _createdObjects.Add(sessionGo);
+            ShiftSessionController session = sessionGo.AddComponent<ShiftSessionController>();
+            session.SetBusController(bus);
+            session.SetDoorController(door);
+            session.Initialize();
+
+            GameObject hudGo = new GameObject("PerfTest_HUD");
+            _createdObjects.Add(hudGo);
+            DrivingHUDController hud = hudGo.AddComponent<DrivingHUDController>();
+
+            TMP_Text occupancyText = CreateText("OccupancyText");
+            TMP_Text doorsStateText = CreateText("DoorsStateText");
+            TMP_Text nextStopText = CreateText("NextStopText");
+            TMP_Text speedValueText = CreateText("SpeedValueText");
+            TMP_Text speedUnitText = CreateText("SpeedUnitText");
+            TMP_Text gearText = CreateText("GearText");
+            Image speedArcFill = CreateImage("SpeedArcFill");
+            TMP_Text nextStopHeaderText = CreateText("NextStopHeaderText");
+            Image doorIndicatorLight = CreateImage("DoorIndicatorLight");
+            Image stressBarFill = CreateImage("StressBarFill");
+            TMP_Text stressText = CreateText("StressText");
+            TMP_Text hornStatusText = CreateText("HornStatusText");
+            Image hornCooldownFill = CreateImage("HornCooldownFill");
+
+            GameObject ledGo = new GameObject("NextStopLed", typeof(RectTransform), typeof(Image), typeof(LedDotMatrixDisplay));
+            _createdObjects.Add(ledGo);
+            TMP_Text ledInnerText = CreateText("LedInnerText");
+            LedDotMatrixDisplay ledDisplay = ledGo.GetComponent<LedDotMatrixDisplay>();
+            ledDisplay.ConfigureReferences(null, ledInnerText);
+
+            hud.SetReferences(session, bus, door, null, null, occupancyText, doorsStateText, nextStopText);
+            hud.SetStressAndHornReferences(stressBarFill, stressText, hornStatusText, hornCooldownFill);
+            hud.SetHudVisualReferences(
+                speedValueText,
+                speedUnitText,
+                gearText,
+                speedArcFill,
+                null,
+                nextStopHeaderText,
+                ledDisplay,
+                doorIndicatorLight);
+
+            // Estado inicial
+            Assert.That(speedValueText.text, Is.EqualTo("0"));
+            Assert.That(gearText.text, Is.EqualTo("N"));
+            Assert.That(doorsStateText.text, Does.Contain("CERRADAS").IgnoreCase);
+            Assert.That(stressText.text, Is.EqualTo("Estrés: 0 %"));
+            Assert.That(hornStatusText.text, Does.Contain("LISTO").IgnoreCase);
+            string initialOccupancy = occupancyText.text;
+            string initialNextStop = nextStopText.text;
+            string initialLedText = ledDisplay.CurrentText;
+            Assert.That(initialLedText, Is.Not.Empty);
+
+            // Cambio de velocidad, marcha, puertas, ocupación, estrés y claxon
+            Rigidbody rb = busGo.GetComponent<Rigidbody>();
+            rb.linearVelocity = new Vector3(10f, 0f, 0f); // 36 km/h
+            bus.Transmission.SetMode(TransmissionMode.Drive);
+
+            door.OpenDoors();
+            session.Passengers.Board(0, true);
+            session.Stress.ApplyIncrease(45.0);
+            Assert.That(session.Horn.TryHonk(), Is.True);
+
+            hud.InvalidateUiCache();
+            InvokeMethod(hud, "Update");
+
+            Assert.That(speedValueText.text, Is.EqualTo("36"));
+            Assert.That(gearText.text, Is.EqualTo("1"));
+            Assert.That(doorsStateText.text, Does.Contain("ABIERTAS").IgnoreCase);
+            Assert.That(stressText.text, Is.EqualTo("Estrés: 45 %"));
+            Assert.That(hornStatusText.text, Does.Not.Contain("LISTO").IgnoreCase);
+            Assert.That(occupancyText.text, Is.Not.EqualTo(initialOccupancy));
+            Assert.That(nextStopText.text, Is.EqualTo(initialNextStop));
+
+            // LedDotMatrixDisplay: formateo y dirty-checking en llamadas repetidas con el mismo string
+            ledDisplay.SetDisplayText("campus universitario");
+            Assert.That(ledDisplay.CurrentText, Is.EqualTo("CAMPUS UNIVERSITARIO"));
+
+            // Mutamos internamente el TMP_Text para comprobar que la llamada repetida con el mismo string omite el reformateo
+            ledInnerText.text = "SENTINEL_UNTOUCHED";
+            ledDisplay.SetDisplayText("campus universitario");
+            Assert.That(ledInnerText.text, Is.EqualTo("SENTINEL_UNTOUCHED"));
+
+            // Al cambiar a un nuevo string sí debe formatear y actualizar
+            ledDisplay.SetDisplayText("plaza mayor");
+            Assert.That(ledDisplay.CurrentText, Is.EqualTo("PLAZA MAYOR"));
+        }
+
+        [Test]
+        public void MinimapController_OnDemandRendering_DisablesContinuousCameraAndRendersOnIntervalOrMotion()
+        {
+            GameObject targetGo = new GameObject("PerfTest_MinimapTarget");
+            _createdObjects.Add(targetGo);
+
+            GameObject camGo = new GameObject("PerfTest_MinimapCam", typeof(UnityEngine.Camera));
+            _createdObjects.Add(camGo);
+            UnityEngine.Camera minimapCam = camGo.GetComponent<UnityEngine.Camera>();
+            minimapCam.enabled = true;
+
+            RenderTexture rt = new RenderTexture(64, 64, 16);
+            rt.Create();
+            _createdAssets.Add(rt);
+            minimapCam.targetTexture = rt;
+
+            GameObject minimapGo = new GameObject("PerfTest_MinimapController");
+            _createdObjects.Add(minimapGo);
+            MinimapController controller = minimapGo.AddComponent<MinimapController>();
+
+            SetSerializedField(controller, "_target", targetGo.transform);
+            SetSerializedField(controller, "_minimapCamera", minimapCam);
+            SetSerializedField(controller, "_renderTexture", rt);
+            SetSerializedFloat(controller, "_renderFrequencyHz", 1f); // minInterval = 1.0s
+            SetSerializedFloat(controller, "_minPositionDeltaMeters", 0.20f);
+            SetSerializedFloat(controller, "_minYawDeltaDegrees", 0.75f);
+            SetSerializedBool(controller, "_useOnDemandRendering", true);
+
+            Assert.That(controller.UseOnDemandRendering, Is.True);
+
+            InvokeMethod(controller, "Awake");
+            InvokeMethod(controller, "Start");
+
+            Assert.That(minimapCam.enabled, Is.False, "MinimapCamera debe deshabilitarse en modo bajo demanda.");
+            Assert.That(controller.ManualRenderCount, Is.EqualTo(1), "Start() debe realizar el render inicial.");
+
+            // Invocación inmediata sin movimiento ni intervalo cumplido: debe omitir render
+            SetPrivateField(controller, "_renderTimer", 0f);
+            InvokeMethod(controller, "LateUpdate");
+            Assert.That(controller.ManualRenderCount, Is.EqualTo(1), "No debe re-renderizar si no se ha cumplido el intervalo.");
+            Assert.That(minimapCam.enabled, Is.False);
+
+            // Mover target y superar intervalo configurado -> debe incrementar ManualRenderCount
+            targetGo.transform.position = new Vector3(5f, 0f, 0f);
+            targetGo.transform.eulerAngles = new Vector3(0f, 30f, 0f);
+            SetPrivateField(controller, "_renderTimer", 1.1f);
+            InvokeMethod(controller, "LateUpdate");
+
+            Assert.That(controller.ManualRenderCount, Is.EqualTo(2), "Debe renderizar al mover/girar el target tras el intervalo.");
+            Assert.That(minimapCam.enabled, Is.False);
+        }
+
+        [Test]
+        public void CrosswalkZone_And_LowPolyNpcVisual_DistanceCulling_PausesDistantUpdatesWithoutBreakingDirectApi()
+        {
+            // 1. Valores por defecto de distancia de culling
+            GameObject zoneGo = new GameObject("PerfTest_CrosswalkZone");
+            _createdObjects.Add(zoneGo);
+            CrosswalkZone zone = zoneGo.AddComponent<CrosswalkZone>();
+            Assert.That(zone.WaveActivationDistanceMeters, Is.EqualTo(220f).Within(0.001f));
+
+            GameObject npcGo = LowPolyNpcVisual.CreateBasicLowPolyNpc(
+                "PerfTest_Npc",
+                null,
+                null,
+                null,
+                Color.cyan);
+            _createdObjects.Add(npcGo);
+            LowPolyNpcVisual npcVisual = npcGo.GetComponent<LowPolyNpcVisual>();
+            Assert.That(npcVisual, Is.Not.Null);
+            Assert.That(npcVisual.AnimationCullDistanceMeters, Is.EqualTo(90f).Within(0.001f));
+
+            // 2. API directa determinista CrosswalkZone.AdvanceWaveStep(dt)
+            zone.Configure(new Vector3(-4f, 0f, 0f), new Vector3(4f, 0f, 0f), true, 2, false, null, null, null, null);
+            zone.ConfigureWaves(true, 1, 1, 1f, 1f, 0f, 0f, true, 42);
+            zone.SpawnPedestrians();
+            zone.TriggerWaveNowForTest(1, false);
+            Assert.That(zone.IsWaveActive, Is.True);
+            Assert.That(zone.ActivePedestrianCount, Is.EqualTo(1));
+
+            Vector3 pedPosBefore = zone.SpawnedPedestrians[0].transform.position;
+            zone.AdvanceWaveStep(0.25f);
+            zone.AdvanceWaveStep(0.25f);
+            Vector3 pedPosAfter = zone.SpawnedPedestrians[0].transform.position;
+            Assert.That(pedPosAfter, Is.Not.EqualTo(pedPosBefore), "AdvanceWaveStep(dt) debe seguir moviendo al peatón directamente.");
+
+            // 3. Distance culling de LowPolyNpcVisual.Update() y API directa UpdateVisual(dt)
+            GameObject mainCamGo = new GameObject("PerfTest_MainCamera", typeof(UnityEngine.Camera));
+            mainCamGo.tag = "MainCamera";
+            mainCamGo.transform.position = Vector3.zero;
+            _createdObjects.Add(mainCamGo);
+
+            npcVisual.SetMoving(true);
+            npcVisual.UpdateVisual(0.20f);
+            Vector3 closePose = npcVisual.BodyPivot.localPosition;
+            Assert.That(npcVisual.BodyPivot.localRotation.eulerAngles.x, Is.EqualTo(10f).Within(0.1f));
+
+            // Lejos de Main Camera (> 90 m): Update() debe pausar animación
+            npcGo.transform.position = new Vector3(200f, 0f, 0f);
+            InvokeMethod(npcVisual, "Update");
+            Assert.That(npcVisual.BodyPivot.localPosition, Is.EqualTo(closePose), "Fuera de AnimationCullDistanceMeters no debe animar en Update().");
+
+            // Llamada directa a UpdateVisual(dt) debe seguir funcionando intacta incluso lejos
+            npcVisual.UpdateVisual(0.20f);
+            Assert.That(npcVisual.BodyPivot.localPosition, Is.Not.EqualTo(closePose), "UpdateVisual(dt) directo debe actualizar la pose.");
+        }
+
+        [Test]
+        public void CaceresIntegratedScene_PerformanceInvariants_ParkVegetationHasNoColliders_AndRenderSettingsOptimized()
+        {
+            Scene scene = OpenForInspection(IntegratedScenePath, out bool openedByTest);
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True);
+
+                // 1. Vegetación de parques sin colliders
+                GameObject parkVeg = FindObjectInScene(scene, "Park_Vegetation");
+                Assert.That(parkVeg, Is.Not.Null, "Falta Park_Vegetation en CaceresCampusIntegrated.");
+                Assert.That(parkVeg.GetComponentsInChildren<Collider>(true).Length, Is.EqualTo(0),
+                    "Park_Vegetation debe tener 0 colliders en todo su sub-árbol.");
+
+                GameObject parkGreenVeg = FindObjectInScene(scene, "Park_CaceresGreenVegetation");
+                Assert.That(parkGreenVeg, Is.Not.Null, "Falta Park_CaceresGreenVegetation en CaceresCampusIntegrated.");
+                Assert.That(parkGreenVeg.GetComponentsInChildren<Collider>(true).Length, Is.EqualTo(0),
+                    "Park_CaceresGreenVegetation debe tener 0 colliders en todo su sub-árbol.");
+
+                // 2. Rayas Stripe_* bajo Crosswalks sin colliders no-trigger
+                GameObject crosswalksRoot = FindObjectInScene(scene, "Crosswalks");
+                Assert.That(crosswalksRoot, Is.Not.Null, "Falta el contenedor Crosswalks en la escena integrada.");
+                Transform[] crosswalkTransforms = crosswalksRoot.GetComponentsInChildren<Transform>(true);
+                int stripeCount = 0;
+                for (int i = 0; i < crosswalkTransforms.Length; i++)
+                {
+                    Transform t = crosswalkTransforms[i];
+                    if (t != null && t.name.StartsWith("Stripe_", StringComparison.Ordinal))
+                    {
+                        stripeCount++;
+                        Collider[] stripeColliders = t.GetComponentsInChildren<Collider>(true);
+                        for (int c = 0; c < stripeColliders.Length; c++)
+                        {
+                            Assert.That(stripeColliders[c].isTrigger, Is.True,
+                                $"Stripe '{t.name}' no debe tener colliders no-trigger.");
+                        }
+                    }
+                }
+                Assert.That(stripeCount, Is.GreaterThan(0), "Debe haber rayas Stripe_* bajo Crosswalks.");
+
+                // 3. Calzadas Ways:highway* conservan colliders activos y StopZoneTrigger intactos
+                int activeRoadColliderCount = 0;
+                int stopTriggerCount = 0;
+                GameObject[] roots = scene.GetRootGameObjects();
+                for (int i = 0; i < roots.Length; i++)
+                {
+                    Transform[] allTransforms = roots[i].GetComponentsInChildren<Transform>(true);
+                    for (int j = 0; j < allTransforms.Length; j++)
+                    {
+                        Transform t = allTransforms[j];
+                        if (t != null && t.name.StartsWith("Ways:highway", StringComparison.Ordinal))
+                        {
+                            Collider[] roadCols = t.GetComponents<Collider>();
+                            for (int k = 0; k < roadCols.Length; k++)
+                            {
+                                if (roadCols[k] != null && roadCols[k].enabled)
+                                {
+                                    activeRoadColliderCount++;
+                                }
+                            }
+                        }
+                    }
+
+                    StopZoneTrigger[] stops = roots[i].GetComponentsInChildren<StopZoneTrigger>(true);
+                    for (int s = 0; s < stops.Length; s++)
+                    {
+                        if (stops[s] != null)
+                        {
+                            stopTriggerCount++;
+                            Collider stopCol = stops[s].GetComponent<Collider>();
+                            Assert.That(stopCol, Is.Not.Null, $"StopZoneTrigger '{stops[s].name}' debe conservar su Collider.");
+                            Assert.That(stopCol.enabled, Is.True, $"StopZoneTrigger '{stops[s].name}' debe tener Collider habilitado.");
+                        }
+                    }
+                }
+                Assert.That(activeRoadColliderCount, Is.GreaterThan(0), "Las calzadas Ways:highway* deben conservar colliders activos.");
+                Assert.That(stopTriggerCount, Is.GreaterThanOrEqualTo(6), "Todos los StopZoneTrigger deben seguir intactos.");
+
+                // 4. Main Camera farClipPlane <= 1050f
+                GameObject mainCamGo = FindObjectInScene(scene, "Main Camera");
+                Assert.That(mainCamGo, Is.Not.Null, "Falta Main Camera en la escena integrada.");
+                UnityEngine.Camera mainCam = mainCamGo.GetComponent<UnityEngine.Camera>();
+                Assert.That(mainCam, Is.Not.Null);
+                Assert.That(mainCam.farClipPlane, Is.LessThanOrEqualTo(1050f));
+
+                // 5. MinimapRT y MinimapCamera
+                RenderTexture minimapRt = AssetDatabase.LoadAssetAtPath<RenderTexture>(MinimapRtPath);
+                Assert.That(minimapRt, Is.Not.Null, $"Falta {MinimapRtPath}.");
+                Assert.That(minimapRt.width, Is.EqualTo(256));
+                Assert.That(minimapRt.height, Is.EqualTo(256));
+                Assert.That(minimapRt.useMipMap, Is.False);
+
+                GameObject minimapCamGo = FindObjectInScene(scene, "MinimapCamera");
+                Assert.That(minimapCamGo, Is.Not.Null, "Falta MinimapCamera en la escena integrada.");
+                UnityEngine.Camera minimapCam = minimapCamGo.GetComponent<UnityEngine.Camera>();
+                Assert.That(minimapCam, Is.Not.Null);
+                Assert.That(minimapCam.enabled, Is.False, "MinimapCamera debe estar deshabilitada para render bajo demanda.");
+
+                UniversalAdditionalCameraData minimapUrpData = minimapCamGo.GetComponent<UniversalAdditionalCameraData>();
+                Assert.That(minimapUrpData, Is.Not.Null, "MinimapCamera debe tener UniversalAdditionalCameraData.");
+                Assert.That(minimapUrpData.renderShadows, Is.False);
+                Assert.That(minimapUrpData.renderPostProcessing, Is.False);
+
+                // 6. PC_RPAsset.asset
+                UniversalRenderPipelineAsset rpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(UrpAssetPath);
+                Assert.That(rpAsset, Is.Not.Null, $"Falta {UrpAssetPath}.");
+                Assert.That(rpAsset.useSRPBatcher, Is.True);
+                Assert.That(rpAsset.shadowDistance, Is.LessThanOrEqualTo(110f));
+            }
+            finally
+            {
+                CloseIfOpened(scene, openedByTest);
+            }
+        }
+
+        private TMP_Text CreateText(string name)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+            _createdObjects.Add(go);
+            return go.GetComponent<TextMeshProUGUI>();
+        }
+
+        private Image CreateImage(string name)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            _createdObjects.Add(go);
+            return go.GetComponent<Image>();
+        }
+
+        private static void InvokeMethod(object target, string methodName)
+        {
+            MethodInfo method = target.GetType().GetMethod(
+                methodName,
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            Assert.That(method, Is.Not.Null, $"Método '{methodName}' no encontrado en {target.GetType().Name}.");
+            method.Invoke(target, null);
+        }
+
+        private static void SetPrivateField(object target, string fieldName, object value)
+        {
+            FieldInfo field = target.GetType().GetField(
+                fieldName,
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            Assert.That(field, Is.Not.Null, $"Campo '{fieldName}' no encontrado en {target.GetType().Name}.");
+            field.SetValue(target, value);
+        }
+
+        private static void SetSerializedField(UnityEngine.Object target, string propertyName, UnityEngine.Object value)
+        {
+            SerializedObject so = new SerializedObject(target);
+            SerializedProperty prop = so.FindProperty(propertyName);
+            Assert.That(prop, Is.Not.Null, $"SerializedProperty '{propertyName}' no encontrada en {target.GetType().Name}.");
+            prop.objectReferenceValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetSerializedFloat(UnityEngine.Object target, string propertyName, float value)
+        {
+            SerializedObject so = new SerializedObject(target);
+            SerializedProperty prop = so.FindProperty(propertyName);
+            Assert.That(prop, Is.Not.Null, $"SerializedProperty '{propertyName}' no encontrada en {target.GetType().Name}.");
+            prop.floatValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetSerializedBool(UnityEngine.Object target, string propertyName, bool value)
+        {
+            SerializedObject so = new SerializedObject(target);
+            SerializedProperty prop = so.FindProperty(propertyName);
+            Assert.That(prop, Is.Not.Null, $"SerializedProperty '{propertyName}' no encontrada en {target.GetType().Name}.");
+            prop.boolValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static Scene OpenForInspection(string path, out bool openedByTest)
+        {
+            openedByTest = false;
+            Scene scene = SceneManager.GetSceneByPath(path);
+            if (scene.IsValid() && scene.isLoaded)
+            {
+                return scene;
+            }
+
+            openedByTest = true;
+            return EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+        }
+
+        private static void CloseIfOpened(Scene scene, bool openedByTest)
+        {
+            if (openedByTest && scene.IsValid() && scene.isLoaded)
+            {
+                EditorSceneManager.CloseScene(scene, true);
+            }
+        }
+
+        private static GameObject FindObjectInScene(Scene scene, string name)
+        {
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                GameObject root = roots[i];
+                if (root.name == name)
+                {
+                    return root;
+                }
+
+                Transform[] transforms = root.GetComponentsInChildren<Transform>(true);
+                for (int j = 0; j < transforms.Length; j++)
+                {
+                    if (transforms[j] != null && transforms[j].name == name)
+                    {
+                        return transforms[j].gameObject;
+                    }
+                }
+            }
+
+            return null;
+        }
+    }
+}

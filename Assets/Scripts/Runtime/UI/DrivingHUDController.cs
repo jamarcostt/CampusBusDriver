@@ -26,6 +26,9 @@ namespace CampusBusDriver.Runtime.UI
     {
         public const float SpeedArcStartFill = 1f / 6f;
         public const float SpeedArcEndFill = 5f / 6f;
+
+        private static readonly string[] SpeedStrings = CreateSpeedStrings(160);
+        private static readonly string[] GearStrings = { "R", "N", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
         [Header("Theme")]
         [SerializeField] private CampusUiThemeAsset _theme;
 
@@ -137,6 +140,46 @@ namespace CampusBusDriver.Runtime.UI
         private bool _isSubscribed;
         private float _doorsOpenDurationSeconds;
         private bool _isStressMaxed;
+
+        // UI dirty-checking cache
+        private bool _hasLastSpeed;
+        private int _lastSpeedKmh = int.MinValue;
+        private int _lastGearIndex = int.MinValue;
+        private float _lastSpeedArcFill = -1f;
+
+        private bool _hasLastClock;
+        private bool _lastClockHasData;
+        private int _lastFormattedGameMinute = int.MinValue;
+        private int _lastRemainingMinutes = int.MinValue;
+
+        private bool _hasLastOccupancy;
+        private int _lastPassengerCount = int.MinValue;
+        private int _lastPassengerCapacity = int.MinValue;
+        private bool _lastInStopOpen;
+        private int _lastBoarded = int.MinValue;
+        private int _lastAlighted = int.MinValue;
+        private int _lastOccupancyZone = -1;
+
+        private bool _hasLastDoors;
+        private bool _lastDoorsOpen;
+        private bool _lastDoorsAlertActive;
+
+        private bool _hasLastNextStop;
+        private bool _lastNextStopHasRoute;
+        private int _lastCurrentStopIndex = int.MinValue;
+        private int _lastNextStopCompletedIndex = int.MinValue;
+
+        private bool _hasLastStress;
+        private float _lastStressNormalized = -1f;
+        private StressThresholdZone _lastStressZone = (StressThresholdZone)(-1);
+        private int _lastStressPercentInt = int.MinValue;
+        private bool _lastStressMaxed;
+
+        private bool _hasLastHorn;
+        private bool _lastHornReady;
+        private int _lastHornRemainingTenths = int.MinValue;
+        private float _lastHornCooldownFill = -1f;
+        private int _lastHornColorTier = -1;
 
         /// <summary>Tema visual resuelto para el HUD.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -260,6 +303,51 @@ namespace CampusBusDriver.Runtime.UI
         }
 
         /// <summary>
+        /// Invalida la caché de dirty-checking del HUD para forzar el repintado de todos los sub-paneles.
+        /// </summary>
+        public void InvalidateUiCache()
+        {
+            _hasLastSpeed = false;
+            _lastSpeedKmh = int.MinValue;
+            _lastGearIndex = int.MinValue;
+            _lastSpeedArcFill = -1f;
+
+            _hasLastClock = false;
+            _lastClockHasData = false;
+            _lastFormattedGameMinute = int.MinValue;
+            _lastRemainingMinutes = int.MinValue;
+
+            _hasLastOccupancy = false;
+            _lastPassengerCount = int.MinValue;
+            _lastPassengerCapacity = int.MinValue;
+            _lastInStopOpen = false;
+            _lastBoarded = int.MinValue;
+            _lastAlighted = int.MinValue;
+            _lastOccupancyZone = -1;
+
+            _hasLastDoors = false;
+            _lastDoorsOpen = false;
+            _lastDoorsAlertActive = false;
+
+            _hasLastNextStop = false;
+            _lastNextStopHasRoute = false;
+            _lastCurrentStopIndex = int.MinValue;
+            _lastNextStopCompletedIndex = int.MinValue;
+
+            _hasLastStress = false;
+            _lastStressNormalized = -1f;
+            _lastStressZone = (StressThresholdZone)(-1);
+            _lastStressPercentInt = int.MinValue;
+            _lastStressMaxed = false;
+
+            _hasLastHorn = false;
+            _lastHornReady = false;
+            _lastHornRemainingTenths = int.MinValue;
+            _lastHornCooldownFill = -1f;
+            _lastHornColorTier = -1;
+        }
+
+        /// <summary>
         /// Configura manualmente las dependencias de UI y runtime (útil para tests e inicialización procedural).
         /// </summary>
         public void SetReferences(
@@ -272,6 +360,7 @@ namespace CampusBusDriver.Runtime.UI
             TMP_Text doorsStateText,
             TMP_Text nextStopText)
         {
+            InvalidateUiCache();
             UnsubscribeEvents();
 
             _sessionController = sessionController;
@@ -296,6 +385,7 @@ namespace CampusBusDriver.Runtime.UI
             TMP_Text hornStatusText,
             Image hornCooldownFill = null)
         {
+            InvalidateUiCache();
             _stressBarFill = stressBarFill;
             _stressText = stressText;
             _hornStatusText = hornStatusText;
@@ -318,6 +408,7 @@ namespace CampusBusDriver.Runtime.UI
             LedDotMatrixDisplay nextStopLedDisplay,
             Image doorIndicatorLight)
         {
+            InvalidateUiCache();
             _speedValueText = speedValueText;
             _speedUnitText = speedUnitText;
             _gearText = gearText;
@@ -335,6 +426,7 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void SetAnalogClockReference(AnalogShiftClockWidget analogShiftClock)
         {
+            InvalidateUiCache();
             _analogShiftClock = analogShiftClock;
             UpdateClock();
         }
@@ -344,6 +436,7 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void RefreshAll()
         {
+            InvalidateUiCache();
             UpdateSpeedometer();
             UpdateClock();
             UpdateOccupancy();
@@ -481,38 +574,57 @@ namespace CampusBusDriver.Runtime.UI
         {
             int speed = _busController != null ? Mathf.RoundToInt(_busController.CurrentSpeedKmh) : 0;
             int gearIndex = _busController != null ? _busController.CurrentGear : 0;
-            string compactGear = gearIndex < 0
-                ? "R"
-                : (gearIndex == 0 ? "N" : gearIndex.ToString(CultureInfo.InvariantCulture));
 
-            if (_speedValueText != null)
+            float maxSpeed = _busController != null && _busController.EffectiveMaxSpeedKmh > 0f
+                ? _busController.EffectiveMaxSpeedKmh
+                : 60f;
+            float t = Mathf.Clamp01(speed / maxSpeed);
+            float targetArcFill = Mathf.Lerp(SpeedArcStartFill, SpeedArcEndFill, t);
+
+            bool speedOrGearChanged = !_hasLastSpeed || speed != _lastSpeedKmh || gearIndex != _lastGearIndex;
+            bool arcChanged = !_hasLastSpeed || Mathf.Abs(targetArcFill - _lastSpeedArcFill) > 0.001f;
+
+            if (!speedOrGearChanged && !arcChanged)
             {
-                _speedValueText.text = speed.ToString(CultureInfo.InvariantCulture);
+                return;
             }
 
-            if (_speedUnitText != null)
+            if (speedOrGearChanged)
             {
-                _speedUnitText.text = "KM/H";
+                string compactGear = GetGearString(gearIndex);
+                string speedStr = GetSpeedString(speed);
+
+                if (_speedValueText != null)
+                {
+                    _speedValueText.text = speedStr;
+                }
+
+                if (_speedUnitText != null && !_hasLastSpeed)
+                {
+                    _speedUnitText.text = "KM/H";
+                }
+
+                if (_gearText != null)
+                {
+                    _gearText.text = compactGear;
+                }
+
+                if (_speedometerText != null && _speedometerText != _speedValueText)
+                {
+                    _speedometerText.text = $"{speedStr} km/h  [{compactGear}]";
+                }
+
+                _lastSpeedKmh = speed;
+                _lastGearIndex = gearIndex;
             }
 
-            if (_gearText != null)
+            if (arcChanged && _speedArcFill != null)
             {
-                _gearText.text = compactGear;
+                _speedArcFill.fillAmount = targetArcFill;
             }
 
-            if (_speedArcFill != null)
-            {
-                float maxSpeed = _busController != null && _busController.EffectiveMaxSpeedKmh > 0f
-                    ? _busController.EffectiveMaxSpeedKmh
-                    : 60f;
-                float t = Mathf.Clamp01(speed / maxSpeed);
-                _speedArcFill.fillAmount = Mathf.Lerp(SpeedArcStartFill, SpeedArcEndFill, t);
-            }
-
-            if (_speedometerText != null && _speedometerText != _speedValueText)
-            {
-                _speedometerText.text = $"{speed} km/h  [{compactGear}]";
-            }
+            _lastSpeedArcFill = targetArcFill;
+            _hasLastSpeed = true;
         }
 
         private void UpdateClock()
@@ -529,6 +641,11 @@ namespace CampusBusDriver.Runtime.UI
                 _analogShiftClock.ApplySnapshot(AnalogClockCalculator.EvaluateFallback(fallbackSchedule));
             }
 
+            if (_hasLastClock && !_lastClockHasData)
+            {
+                return;
+            }
+
             if (_remainingClockText != null)
             {
                 if (_clockText != null)
@@ -542,6 +659,11 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _clockText.text = "--:-- | Restante: --";
             }
+
+            _hasLastClock = true;
+            _lastClockHasData = false;
+            _lastFormattedGameMinute = int.MinValue;
+            _lastRemainingMinutes = int.MinValue;
         }
 
         private void FormatClock(ShiftClockSnapshot snapshot)
@@ -557,7 +679,17 @@ namespace CampusBusDriver.Runtime.UI
                     snapshot.State == ShiftClockState.Running);
             }
 
+            int gameMinute = snapshot.CurrentGameTime.TotalMinutes;
             int remaining = Mathf.Max(0, Mathf.RoundToInt((float)snapshot.RemainingGameMinutes));
+
+            if (_hasLastClock &&
+                _lastClockHasData &&
+                _lastFormattedGameMinute == gameMinute &&
+                _lastRemainingMinutes == remaining)
+            {
+                return;
+            }
+
             int hours = remaining / 60;
             int minutes = remaining % 60;
 
@@ -576,6 +708,11 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _clockText.text = $"{snapshot.CurrentGameTime} | Restante: {hours}h {minutes:D2}m";
             }
+
+            _hasLastClock = true;
+            _lastClockHasData = true;
+            _lastFormattedGameMinute = gameMinute;
+            _lastRemainingMinutes = remaining;
         }
 
         private void UpdateOccupancy()
@@ -603,14 +740,35 @@ namespace CampusBusDriver.Runtime.UI
 
             CampusUiThemeAsset resolvedTheme = Theme;
             float ratio = capacity > 0 ? Mathf.Clamp01((float)count / capacity) : 0f;
+            int occupancyZone = ratio >= 0.8f ? 2 : (ratio >= 0.5f ? 1 : 0);
 
-            if (_passengersCircleBackground != null)
+            bool passengersFull = capacity > 0 && count >= capacity;
+            ApplyAlertBlink(_passengersAlertRing, passengersFull, resolvedTheme);
+
+            bool inStopWithDoorsOpen = _doorController != null &&
+                                      _doorController.AreDoorsOpen &&
+                                      _sessionController != null &&
+                                      _sessionController.CurrentStopIndex >= 0;
+
+            bool needsUpdate = !_hasLastOccupancy ||
+                               count != _lastPassengerCount ||
+                               capacity != _lastPassengerCapacity ||
+                               occupancyZone != _lastOccupancyZone ||
+                               inStopWithDoorsOpen != _lastInStopOpen ||
+                               (inStopWithDoorsOpen && (_boardedThisStop != _lastBoarded || _alightedThisStop != _lastAlighted));
+
+            if (!needsUpdate)
             {
-                if (ratio >= 0.8f)
+                return;
+            }
+
+            if (_passengersCircleBackground != null && (!_hasLastOccupancy || occupancyZone != _lastOccupancyZone))
+            {
+                if (occupancyZone == 2)
                 {
                     _passengersCircleBackground.color = resolvedTheme.AlertRed;
                 }
-                else if (ratio >= 0.5f)
+                else if (occupancyZone == 1)
                 {
                     _passengersCircleBackground.color = resolvedTheme.SignalAmber;
                 }
@@ -620,21 +778,14 @@ namespace CampusBusDriver.Runtime.UI
                 }
             }
 
-            bool passengersFull = capacity > 0 && count >= capacity;
-            ApplyAlertBlink(_passengersAlertRing, passengersFull, resolvedTheme);
-
-            if (_passengersCircleText != null)
+            if (_passengersCircleText != null &&
+                (!_hasLastOccupancy || count != _lastPassengerCount || capacity != _lastPassengerCapacity))
             {
                 _passengersCircleText.text = $"{count}/{capacity}";
             }
 
             if (_occupancyText != null)
             {
-                bool inStopWithDoorsOpen = _doorController != null &&
-                                          _doorController.AreDoorsOpen &&
-                                          _sessionController != null &&
-                                          _sessionController.CurrentStopIndex >= 0;
-
                 if (inStopWithDoorsOpen)
                 {
                     _occupancyText.text = $"Pasajeros: {count} / {capacity} (+{_boardedThisStop} / -{_alightedThisStop})";
@@ -644,6 +795,14 @@ namespace CampusBusDriver.Runtime.UI
                     _occupancyText.text = $"Pasajeros: {count} / {capacity}";
                 }
             }
+
+            _hasLastOccupancy = true;
+            _lastPassengerCount = count;
+            _lastPassengerCapacity = capacity;
+            _lastOccupancyZone = occupancyZone;
+            _lastInStopOpen = inStopWithDoorsOpen;
+            _lastBoarded = _boardedThisStop;
+            _lastAlighted = _alightedThisStop;
         }
 
         private void UpdateDoorsState()
@@ -663,7 +822,16 @@ namespace CampusBusDriver.Runtime.UI
 
             bool movingWithOpenDoors = _busController != null && _busController.CurrentSpeedKmh > 1.0f;
             bool doorsAlert = open && (_doorsOpenDurationSeconds >= 10.0f || movingWithOpenDoors);
-            ApplyAlertBlink(_doorsAlertRing, doorsAlert, resolvedTheme);
+            if (doorsAlert || _lastDoorsAlertActive || !_hasLastDoors)
+            {
+                ApplyAlertBlink(_doorsAlertRing, doorsAlert, resolvedTheme);
+            }
+            _lastDoorsAlertActive = doorsAlert;
+
+            if (_hasLastDoors && open == _lastDoorsOpen)
+            {
+                return;
+            }
 
             if (_doorsCircleBackground != null)
             {
@@ -690,6 +858,9 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _doorIndicatorLight.color = open ? resolvedTheme.SignalAmber : resolvedTheme.BusGreenSoft;
             }
+
+            _hasLastDoors = true;
+            _lastDoorsOpen = open;
         }
 
         private void UpdateNextStop()
@@ -701,6 +872,11 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_sessionController == null || _sessionController.Route == null)
             {
+                if (_hasLastNextStop && !_lastNextStopHasRoute)
+                {
+                    return;
+                }
+
                 if (_nextStopText != null)
                 {
                     _nextStopText.text = "Línea: Sin datos";
@@ -716,11 +892,23 @@ namespace CampusBusDriver.Runtime.UI
                     _nextStopLedDisplay.SetDisplayText("SIN DATOS");
                 }
 
+                _hasLastNextStop = true;
+                _lastNextStopHasRoute = false;
+                _lastCurrentStopIndex = int.MinValue;
+                _lastNextStopCompletedIndex = int.MinValue;
                 return;
             }
 
             RouteDefinition route = _sessionController.Route;
             int currentStop = _sessionController.CurrentStopIndex;
+
+            if (_hasLastNextStop &&
+                _lastNextStopHasRoute &&
+                _lastCurrentStopIndex == currentStop &&
+                _lastNextStopCompletedIndex == _lastCompletedStopIndex)
+            {
+                return;
+            }
 
             if (currentStop >= 0 && currentStop < route.StopCount)
             {
@@ -779,6 +967,11 @@ namespace CampusBusDriver.Runtime.UI
                     }
                 }
             }
+
+            _hasLastNextStop = true;
+            _lastNextStopHasRoute = true;
+            _lastCurrentStopIndex = currentStop;
+            _lastNextStopCompletedIndex = _lastCompletedStopIndex;
         }
 
         private void UpdateStressFromSession()
@@ -793,67 +986,94 @@ namespace CampusBusDriver.Runtime.UI
         private void ApplyStressSnapshot(StressSnapshot snapshot)
         {
             CampusUiThemeAsset resolvedTheme = Theme;
-            Color zoneColor = resolvedTheme.GetStressZoneColor(snapshot.Zone);
             float normalized = Mathf.Clamp01((float)snapshot.Normalized);
             _isStressMaxed = normalized >= 0.999f;
+            int percentInt = Mathf.RoundToInt((float)(snapshot.Normalized * 100.0));
+
+            bool normalizedChanged = !_hasLastStress || Mathf.Abs(normalized - _lastStressNormalized) > 0.002f;
+            bool zoneChanged = !_hasLastStress || snapshot.Zone != _lastStressZone;
+            bool percentChanged = !_hasLastStress || percentInt != _lastStressPercentInt;
+            bool maxedChanged = !_hasLastStress || _isStressMaxed != _lastStressMaxed;
+
+            if (!normalizedChanged && !zoneChanged && !percentChanged && !maxedChanged)
+            {
+                if (_isStressMaxed && _stressRingFill != null)
+                {
+                    _stressRingFill.color = GetBlinkingAlertColor(resolvedTheme);
+                }
+
+                return;
+            }
 
             if (_stressRingFill != null)
             {
-                _stressRingFill.fillAmount = normalized;
+                if (normalizedChanged)
+                {
+                    _stressRingFill.fillAmount = normalized;
+                }
+
                 if (_isStressMaxed)
                 {
                     _stressRingFill.color = GetBlinkingAlertColor(resolvedTheme);
                 }
-                else
+                else if (maxedChanged || !_hasLastStress)
                 {
                     _stressRingFill.color = resolvedTheme.TextOnDark;
                 }
             }
 
-            Color circleColor;
-            Sprite faceSprite;
-            Color faceTint;
-            switch (snapshot.Zone)
+            if (zoneChanged)
             {
-                case StressThresholdZone.Yellow:
-                    circleColor = resolvedTheme.SignalAmber;
-                    faceSprite = _faceNeutralSprite;
-                    faceTint = resolvedTheme.TextOnDark;
-                    break;
-                case StressThresholdZone.Red:
-                    circleColor = resolvedTheme.AlertRed;
-                    faceSprite = _faceStressedSprite;
-                    faceTint = resolvedTheme.TextOnDark;
-                    break;
-                default:
-                    circleColor = resolvedTheme.BusGreenSoft;
-                    faceSprite = _faceHappySprite;
-                    faceTint = resolvedTheme.TextOnDark;
-                    break;
-            }
-
-            if (_stressCircleBackground != null)
-            {
-                _stressCircleBackground.color = circleColor;
-            }
-
-            if (_stressFaceIcon != null)
-            {
-                if (faceSprite != null)
+                Color zoneColor = resolvedTheme.GetStressZoneColor(snapshot.Zone);
+                Color circleColor;
+                Sprite faceSprite;
+                Color faceTint;
+                switch (snapshot.Zone)
                 {
-                    _stressFaceIcon.sprite = faceSprite;
+                    case StressThresholdZone.Yellow:
+                        circleColor = resolvedTheme.SignalAmber;
+                        faceSprite = _faceNeutralSprite;
+                        faceTint = resolvedTheme.TextOnDark;
+                        break;
+                    case StressThresholdZone.Red:
+                        circleColor = resolvedTheme.AlertRed;
+                        faceSprite = _faceStressedSprite;
+                        faceTint = resolvedTheme.TextOnDark;
+                        break;
+                    default:
+                        circleColor = resolvedTheme.BusGreenSoft;
+                        faceSprite = _faceHappySprite;
+                        faceTint = resolvedTheme.TextOnDark;
+                        break;
                 }
 
-                _stressFaceIcon.color = faceTint;
+                if (_stressCircleBackground != null)
+                {
+                    _stressCircleBackground.color = circleColor;
+                }
+
+                if (_stressFaceIcon != null)
+                {
+                    if (faceSprite != null)
+                    {
+                        _stressFaceIcon.sprite = faceSprite;
+                    }
+
+                    _stressFaceIcon.color = faceTint;
+                }
+
+                if (_stressBarFill != null)
+                {
+                    _stressBarFill.color = zoneColor;
+                }
             }
 
-            if (_stressBarFill != null)
+            if (normalizedChanged && _stressBarFill != null)
             {
                 _stressBarFill.fillAmount = normalized;
-                _stressBarFill.color = zoneColor;
             }
 
-            if (_stressText != null)
+            if (percentChanged && _stressText != null)
             {
                 double percent = snapshot.Normalized * 100.0;
                 _stressText.text = string.Format(
@@ -861,6 +1081,12 @@ namespace CampusBusDriver.Runtime.UI
                     "Estrés: {0:F0} %",
                     percent);
             }
+
+            _hasLastStress = true;
+            _lastStressNormalized = normalized;
+            _lastStressZone = snapshot.Zone;
+            _lastStressPercentInt = percentInt;
+            _lastStressMaxed = _isStressMaxed;
         }
 
         private void UpdateHornFromSession()
@@ -874,15 +1100,31 @@ namespace CampusBusDriver.Runtime.UI
 
         private void ApplyHornSnapshot(HornSnapshot snapshot)
         {
+            int remainingTenths = snapshot.IsReady
+                ? 0
+                : Mathf.RoundToInt((float)snapshot.RemainingCooldownSeconds * 10f);
+            float cooldownFill = Mathf.Clamp01((float)snapshot.CooldownProgress);
+            int colorTier = snapshot.IsReady ? 0 : (snapshot.CooldownProgress >= 0.70 ? 1 : 2);
+
+            bool readyChanged = !_hasLastHorn || snapshot.IsReady != _lastHornReady;
+            bool tenthsChanged = !_hasLastHorn || remainingTenths != _lastHornRemainingTenths;
+            bool fillChanged = !_hasLastHorn || Mathf.Abs(cooldownFill - _lastHornCooldownFill) > 0.002f;
+            bool tierChanged = !_hasLastHorn || colorTier != _lastHornColorTier;
+
+            if (!readyChanged && !tenthsChanged && !fillChanged && !tierChanged)
+            {
+                return;
+            }
+
             CampusUiThemeAsset resolvedTheme = Theme;
 
-            if (_hornCircleBackground != null)
+            if (tierChanged && _hornCircleBackground != null)
             {
-                if (snapshot.IsReady)
+                if (colorTier == 0)
                 {
                     _hornCircleBackground.color = resolvedTheme.BusGreenSoft;
                 }
-                else if (snapshot.CooldownProgress >= 0.70)
+                else if (colorTier == 1)
                 {
                     _hornCircleBackground.color = resolvedTheme.SignalAmber;
                 }
@@ -892,25 +1134,34 @@ namespace CampusBusDriver.Runtime.UI
                 }
             }
 
-            if (_hornContourFill != null)
+            if ((readyChanged || fillChanged) && _hornContourFill != null)
             {
                 _hornContourFill.fillAmount = snapshot.IsReady
                     ? 0f
-                    : Mathf.Clamp01(1f - (float)snapshot.CooldownProgress);
-                _hornContourFill.color = resolvedTheme.TextOnDark;
+                    : Mathf.Clamp01(1f - cooldownFill);
+                if (!_hasLastHorn)
+                {
+                    _hornContourFill.color = resolvedTheme.TextOnDark;
+                }
             }
 
-            if (_hornStatusText != null)
+            if ((readyChanged || tenthsChanged) && _hornStatusText != null)
             {
                 _hornStatusText.text = snapshot.IsReady
                     ? "Claxon [H]: LISTO"
                     : string.Format(CultureInfo.InvariantCulture, "Claxon [H]: {0:F1}s", snapshot.RemainingCooldownSeconds);
             }
 
-            if (_hornCooldownFill != null)
+            if (fillChanged && _hornCooldownFill != null)
             {
-                _hornCooldownFill.fillAmount = Mathf.Clamp01((float)snapshot.CooldownProgress);
+                _hornCooldownFill.fillAmount = cooldownFill;
             }
+
+            _hasLastHorn = true;
+            _lastHornReady = snapshot.IsReady;
+            _lastHornRemainingTenths = remainingTenths;
+            _lastHornCooldownFill = cooldownFill;
+            _lastHornColorTier = colorTier;
         }
 
         private void UpdateRepositionPrompt()
@@ -939,14 +1190,46 @@ namespace CampusBusDriver.Runtime.UI
                 float t = (Mathf.Sin(Time.time * _promptPulseSpeed) + 1f) * 0.5f;
                 _repositionPromptGroup.alpha = Mathf.Lerp(0.20f, 0.95f, t);
             }
-            else
+            else if (_repositionPromptGroup.gameObject.activeSelf)
             {
                 _repositionPromptGroup.alpha = 0f;
-                if (_repositionPromptGroup.gameObject.activeSelf)
-                {
-                    _repositionPromptGroup.gameObject.SetActive(false);
-                }
+                _repositionPromptGroup.gameObject.SetActive(false);
             }
+        }
+
+        private static string[] CreateSpeedStrings(int maxSpeed)
+        {
+            string[] values = new string[maxSpeed + 1];
+            for (int i = 0; i <= maxSpeed; i++)
+            {
+                values[i] = i.ToString(CultureInfo.InvariantCulture);
+            }
+
+            return values;
+        }
+
+        private static string GetSpeedString(int speed)
+        {
+            return speed >= 0 && speed < SpeedStrings.Length
+                ? SpeedStrings[speed]
+                : speed.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static string GetGearString(int gearIndex)
+        {
+            if (gearIndex < 0)
+            {
+                return GearStrings[0];
+            }
+
+            if (gearIndex == 0)
+            {
+                return GearStrings[1];
+            }
+
+            return gearIndex <= 9
+                ? GearStrings[gearIndex + 1]
+                : gearIndex.ToString(CultureInfo.InvariantCulture);
         }
 
         private void ApplyAlertBlink(Image alertRing, bool isActive, CampusUiThemeAsset resolvedTheme)
