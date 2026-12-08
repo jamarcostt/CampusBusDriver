@@ -5,6 +5,7 @@ using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Traffic;
 using CampusBusDriver.Runtime.UI;
 
 namespace CampusBusDriver.Editor.Tooling
@@ -79,6 +80,17 @@ namespace CampusBusDriver.Editor.Tooling
             cam.depth = -10f;
             cam.targetTexture = rt;
             cam.enabled = false;
+
+            int cullingMask = cam.cullingMask;
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.DecorSmall, out int decorSmallLayer))
+            {
+                cullingMask &= ~(1 << decorSmallLayer);
+            }
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.Pedestrian, out int pedestrianLayer))
+            {
+                cullingMask &= ~(1 << pedestrianLayer);
+            }
+            cam.cullingMask = cullingMask;
 
             UniversalAdditionalCameraData uacd = camGo.GetComponent<UniversalAdditionalCameraData>();
             if (uacd == null)
