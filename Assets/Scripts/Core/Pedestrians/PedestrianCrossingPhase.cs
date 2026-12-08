@@ -12,6 +12,9 @@ namespace CampusBusDriver.Core.Pedestrians
         Crossing = 1,
 
         /// <summary>Derribado temporalmente tras sufrir un atropello.</summary>
-        KnockedDown = 2
+        KnockedDown = 2,
+
+        /// <summary>Cruce único completado; el peatón permanece inactivo.</summary>
+        Completed = 3
     }
 }

@@ -43,14 +43,65 @@ namespace CampusBusDriver.Runtime.Pedestrians
         /// <summary>Fase actual del ciclo de cruce.</summary>
         public PedestrianCrossingPhase CurrentPhase => _model != null ? _model.Phase : PedestrianCrossingPhase.WaitingAtCurb;
 
+        /// <summary>Segundos restantes en la fase actual del cruce.</summary>
+        public float PhaseRemainingSeconds => _model != null ? (float)_model.PhaseRemainingSeconds : 0f;
+
         /// <summary>Punto de inicio del cruce en mundo.</summary>
         public Vector3 StartPoint => _startPoint;
 
         /// <summary>Punto de fin del cruce en mundo.</summary>
         public Vector3 EndPoint => _endPoint;
 
+        /// <summary>Indica si el ciclo de este peatón está gestionado por oleadas de <see cref="CrosswalkZone"/>.</summary>
+        public bool ManagedByWaveZone { get; set; }
+
+        /// <summary>Indica si el cruce único actual ha finalizado.</summary>
+        public bool IsCompleted => _model != null && _model.IsCompleted;
+
+        /// <summary>Punto de destino actual según el sentido de cruce.</summary>
+        public Vector3 DestinationPoint => _model != null && !_model.MovingToEnd ? _startPoint : _endPoint;
+
+        /// <summary>Vector unitario XZ desde el bordillo de origen hacia <see cref="DestinationPoint"/>.</summary>
+        public Vector3 CurrentCrossingDirectionXZ
+        {
+            get
+            {
+                Vector3 origin = _model != null && !_model.MovingToEnd ? _endPoint : _startPoint;
+                Vector3 delta = DestinationPoint - origin;
+                delta.y = 0f;
+                float dist = delta.magnitude;
+                return dist <= 1e-4f ? Vector3.zero : delta / dist;
+            }
+        }
+
         /// <summary>Referencia al visual asociado.</summary>
         public LowPolyNpcVisual Visual => _visual;
+
+        /// <summary>
+        /// Indica si el peatón está bloqueando o a punto de bloquear el paso de cebra para el tráfico.
+        /// </summary>
+        public bool IsBlockingTraffic(float preWarnSeconds)
+        {
+            if (!gameObject.activeInHierarchy)
+            {
+                return false;
+            }
+
+            PedestrianCrossingPhase phase = CurrentPhase;
+            if (phase == PedestrianCrossingPhase.Completed)
+            {
+                return false;
+            }
+
+            if (phase == PedestrianCrossingPhase.Crossing || phase == PedestrianCrossingPhase.KnockedDown)
+            {
+                return true;
+            }
+
+            return phase == PedestrianCrossingPhase.WaitingAtCurb &&
+                   _model != null &&
+                   _model.PhaseRemainingSeconds <= preWarnSeconds;
+        }
 
         private void Awake()
         {
@@ -102,9 +153,49 @@ namespace CampusBusDriver.Runtime.Pedestrians
             SyncTransformAndVisual();
         }
 
+        /// <summary>
+        /// Inicia un cruce único gestionado por oleada desde el bordillo especificado.
+        /// </summary>
+        public void StartSingleCrossing(
+            ShiftSessionController session,
+            Vector3 startPoint,
+            Vector3 endPoint,
+            bool startAtOppositeCurb,
+            double waitAtCurbSeconds)
+        {
+            SetupCollider();
+            if (_visual == null)
+            {
+                _visual = GetComponent<LowPolyNpcVisual>();
+            }
+
+            _sessionController = session;
+            _startPoint = startPoint;
+            _endPoint = endPoint;
+            _startAtOppositeCurb = startAtOppositeCurb;
+
+            PedestrianTuning tuning = ResolveTuning(_sessionController);
+            double crossingLength = Math.Max(0.1, Vector3.Distance(startPoint, endPoint));
+            _model = new PedestrianCrossingModel(
+                tuning,
+                crossingLength,
+                startAtOppositeCurb,
+                singleCrossing: true,
+                initialWaitAtCurbSeconds: waitAtCurbSeconds);
+            _isConfigured = true;
+
+            gameObject.SetActive(true);
+            _visual?.SetKnockedDown(false);
+            _visual?.SetMoving(false);
+            SyncTransformAndVisual();
+        }
+
         private void Update()
         {
-            AdvanceStep(Time.deltaTime);
+            if (!ManagedByWaveZone)
+            {
+                AdvanceStep(Time.deltaTime);
+            }
         }
 
         /// <summary>
