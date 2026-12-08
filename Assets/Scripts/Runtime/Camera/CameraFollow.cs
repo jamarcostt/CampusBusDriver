@@ -1,4 +1,5 @@
 using System;
+using CampusBusDriver.Runtime.Traffic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -60,6 +61,12 @@ namespace CampusBusDriver.Runtime.Camera
 
         [Tooltip("Salto vertical mínimo en metros que se interpreta como teletransporte para enganchar inmediatamente el pivote.")]
         [SerializeField] private float _teleportSnapThreshold = 2.0f;
+
+        [Header("Performance Culling")]
+        [SerializeField] private bool _applyLayerCullDistances = true;
+        [SerializeField, Min(0f)] private float _decorSmallCullDistance = 170f;
+        [SerializeField, Min(0f)] private float _pedestrianCullDistance = 150f;
+        [SerializeField, Min(0f)] private float _trafficCullDistance = 260f;
 
         private float _yaw = 0f;
         private float _pitch = 16.7f;
@@ -240,6 +247,53 @@ namespace CampusBusDriver.Runtime.Camera
         private void Awake()
         {
             InitializeFromOffset();
+            ApplyLayerCullDistances();
+        }
+
+        private void OnEnable()
+        {
+            ApplyLayerCullDistances();
+        }
+
+        /// <summary>
+        /// Configura las distancias esféricas de culling por capa en la cámara adjunta.
+        /// </summary>
+        public void ApplyLayerCullDistances()
+        {
+            if (!_applyLayerCullDistances)
+            {
+                return;
+            }
+
+            UnityEngine.Camera cam = GetComponent<UnityEngine.Camera>();
+            if (cam == null)
+            {
+                return;
+            }
+
+            float[] distances = new float[32];
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.DecorSmall, out int decorSmallLayer))
+            {
+                distances[decorSmallLayer] = _decorSmallCullDistance;
+            }
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.Pedestrian, out int pedestrianLayer))
+            {
+                distances[pedestrianLayer] = _pedestrianCullDistance;
+            }
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDriving, out int trafficDrivingLayer))
+            {
+                distances[trafficDrivingLayer] = _trafficCullDistance;
+            }
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDisabled, out int trafficDisabledLayer))
+            {
+                distances[trafficDisabledLayer] = _trafficCullDistance;
+            }
+
+            cam.layerCullDistances = distances;
+            cam.layerCullSpherical = true;
         }
 
         private void InitializeFromOffset()
