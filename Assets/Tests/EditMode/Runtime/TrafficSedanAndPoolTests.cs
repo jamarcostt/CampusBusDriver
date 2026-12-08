@@ -9,6 +9,7 @@ using CampusBusDriver.Tests.EditMode.Traffic.Simulation;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
 {
@@ -81,10 +82,18 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test]
-        public void TrafficSedanVisual_ApplyColorIndex_UsesMaterialPropertyBlockWithoutDuplicatingSharedMaterial()
+        public void TrafficSedanVisual_ApplyColorIndex_SwapsSharedPaletteMaterialsWithoutPropertyBlockOrRuntimeAllocation()
         {
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(SedanPrefabPath);
             Assert.That(prefab, Is.Not.Null);
+
+            var expectedMaterials = new Material[8];
+            for (int i = 0; i < 8; i++)
+            {
+                string matPath = $"Assets/Materials/Traffic/Mat_Traffic_Sedan_Body_{i}.mat";
+                expectedMaterials[i] = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+                Assert.That(expectedMaterials[i], Is.Not.Null, $"Debe existir el material compartido '{matPath}'.");
+            }
 
             GameObject instance = UnityEngine.Object.Instantiate(prefab);
             try
@@ -97,35 +106,148 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 Assert.That(bodyRenderersProp.arraySize, Is.GreaterThan(0));
 
                 var bodyRenderers = new Renderer[bodyRenderersProp.arraySize];
-                var originalMaterials = new Material[bodyRenderersProp.arraySize];
                 for (int i = 0; i < bodyRenderersProp.arraySize; i++)
                 {
                     bodyRenderers[i] = bodyRenderersProp.GetArrayElementAtIndex(i).objectReferenceValue as Renderer;
-                    originalMaterials[i] = bodyRenderers[i].sharedMaterial;
+                    Assert.That(bodyRenderers[i], Is.Not.Null);
                 }
 
-                var appliedColors = new HashSet<Color>();
-                var block = new MaterialPropertyBlock();
-                int baseColorId = Shader.PropertyToID("_BaseColor");
+                var appliedMaterials = new HashSet<Material>();
 
                 for (int colorIndex = 0; colorIndex < 8; colorIndex++)
                 {
                     visual.ApplyColorIndex(colorIndex);
                     Assert.That(visual.AppliedColorIndex, Is.EqualTo(colorIndex));
 
+                    Material expectedMat = expectedMaterials[colorIndex];
                     for (int r = 0; r < bodyRenderers.Length; r++)
                     {
+                        Renderer rend = bodyRenderers[r];
                         Assert.That(
-                            ReferenceEquals(bodyRenderers[r].sharedMaterial, originalMaterials[r]),
+                            ReferenceEquals(rend.sharedMaterial, expectedMat),
                             Is.True,
-                            "ApplyColorIndex no debe duplicar ni reemplazar sharedMaterial.");
+                            $"Color {colorIndex}: el renderer '{rend.name}' debe usar la referencia compartida '{expectedMat.name}' sin instanciar materiales.");
+                        Assert.That(
+                            rend.HasPropertyBlock(),
+                            Is.False,
+                            $"Color {colorIndex}: el renderer '{rend.name}' no debe usar MaterialPropertyBlock.");
+                        Assert.That(
+                            rend.sharedMaterial.shader != null ? rend.sharedMaterial.shader.name : string.Empty,
+                            Is.EqualTo("CampusBusDriver/StylizedFlatLit"));
                     }
 
-                    bodyRenderers[0].GetPropertyBlock(block);
-                    appliedColors.Add(block.GetColor(baseColorId));
+                    appliedMaterials.Add(bodyRenderers[0].sharedMaterial);
                 }
 
-                Assert.That(appliedColors.Count, Is.EqualTo(8), "Los índices 0..7 deben aplicar 8 colores distintos mediante MaterialPropertyBlock.");
+                Assert.That(appliedMaterials.Count, Is.EqualTo(8), "Los índices 0..7 deben intercambiar 8 materiales compartidos distintos.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(instance);
+            }
+        }
+
+        [Test]
+        public void TrafficSedanPrefab_HasConsolidatedMeshes_AndTwoLevelLodGroup()
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(SedanPrefabPath);
+            Assert.That(prefab, Is.Not.Null, $"Debe existir el prefab '{SedanPrefabPath}'.");
+
+            LODGroup lodGroup = prefab.GetComponent<LODGroup>();
+            Assert.That(lodGroup, Is.Not.Null, "TrafficSedan.prefab debe tener un componente LODGroup.");
+
+            LOD[] lods = lodGroup.GetLODs();
+            Assert.That(lods.Length, Is.GreaterThanOrEqualTo(2), "LODGroup debe tener al menos 2 niveles (LOD0 y LOD1).");
+
+            int lod0Count = 0;
+            if (lods[0].renderers != null)
+            {
+                for (int i = 0; i < lods[0].renderers.Length; i++)
+                {
+                    if (lods[0].renderers[i] != null)
+                    {
+                        lod0Count++;
+                    }
+                }
+            }
+
+            Assert.That(lod0Count, Is.GreaterThan(0).And.LessThanOrEqualTo(16),
+                "LOD0 debe tener mallas consolidadas con <= 16 renderers.");
+
+            int lod1Count = 0;
+            int lod1ShadowOffCount = 0;
+            if (lods[1].renderers != null)
+            {
+                for (int i = 0; i < lods[1].renderers.Length; i++)
+                {
+                    Renderer rend = lods[1].renderers[i];
+                    if (rend == null) continue;
+                    lod1Count++;
+                    if (!rend.name.StartsWith("Wheel_", StringComparison.Ordinal))
+                    {
+                        Assert.That(
+                            rend.shadowCastingMode,
+                            Is.EqualTo(ShadowCastingMode.Off),
+                            $"Renderer '{rend.name}' en LOD1 debe tener ShadowCastingMode.Off.");
+                        lod1ShadowOffCount++;
+                    }
+                }
+            }
+
+            Assert.That(lod1Count, Is.GreaterThan(0).And.LessThan(lod0Count),
+                "LOD1 debe tener al menos 1 renderer y menos renderers que LOD0.");
+            Assert.That(lod1ShadowOffCount, Is.GreaterThanOrEqualTo(3),
+                "Los renderers de chasis en LOD1 deben tener ShadowCastingMode.Off.");
+
+            TrafficSedanVisual visual = prefab.GetComponent<TrafficSedanVisual>();
+            Assert.That(visual, Is.Not.Null);
+            SerializedObject so = new SerializedObject(visual);
+            Assert.That(so.FindProperty("_wheelFL").objectReferenceValue as Transform, Is.Not.Null, "Debe conservar _wheelFL enlazado.");
+            Assert.That(so.FindProperty("_wheelFR").objectReferenceValue as Transform, Is.Not.Null, "Debe conservar _wheelFR enlazado.");
+            Assert.That(so.FindProperty("_wheelRL").objectReferenceValue as Transform, Is.Not.Null, "Debe conservar _wheelRL enlazado.");
+            Assert.That(so.FindProperty("_wheelRR").objectReferenceValue as Transform, Is.Not.Null, "Debe conservar _wheelRR enlazado.");
+            Assert.That(so.FindProperty("_steerPivotFL").objectReferenceValue as Transform, Is.Not.Null, "Debe conservar _steerPivotFL enlazado.");
+            Assert.That(so.FindProperty("_steerPivotFR").objectReferenceValue as Transform, Is.Not.Null, "Debe conservar _steerPivotFR enlazado.");
+        }
+
+        [Test]
+        public void TrafficVehicleAgent_SwitchesLayersBetweenTrafficDrivingAndTrafficDisabled()
+        {
+            int drivingLayer = LayerMask.NameToLayer(TrafficLayerNames.TrafficDriving);
+            int disabledLayer = LayerMask.NameToLayer(TrafficLayerNames.TrafficDisabled);
+            if (drivingLayer < 0 || disabledLayer < 0)
+            {
+                Assert.Ignore("Las capas TrafficDriving o TrafficDisabled no están registradas en el proyecto.");
+                return;
+            }
+
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(SedanPrefabPath);
+            Assert.That(prefab, Is.Not.Null);
+
+            GameObject instance = UnityEngine.Object.Instantiate(prefab);
+            try
+            {
+                TrafficVehicleAgent agent = instance.GetComponent<TrafficVehicleAgent>();
+                Assert.That(agent, Is.Not.Null);
+
+                var candidate = new TrafficSpawnCandidate(
+                    laneId: "Ida_01_L0",
+                    distanceAlongLaneMeters: 10f,
+                    position: new TrafficPoint3(0f, 0f, 10f),
+                    forwardXZ: new TrafficPoint3(0f, 0f, 1f),
+                    speedLimitMps: 13.89f,
+                    originKind: TrafficSpawnOriginKind.MainRoad,
+                    colorIndex: 1,
+                    speedFactor: 1.0f,
+                    organicLateralOffsetMeters: 0f);
+
+                agent.ActivateFromPool(1, candidate);
+                Assert.That(agent.gameObject.layer, Is.EqualTo(drivingLayer),
+                    "ActivateFromPool debe asignar la capa TrafficDriving.");
+
+                agent.TriggerDisabledByCollision(4.0f);
+                Assert.That(agent.gameObject.layer, Is.EqualTo(disabledLayer),
+                    "TriggerDisabledByCollision debe cambiar a la capa TrafficDisabled.");
             }
             finally
             {
@@ -342,16 +464,14 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 SerializedObject so = new SerializedObject(visual);
                 SerializedProperty brakeProps = so.FindProperty("_brakeLightRenderers");
                 Assert.That(brakeProps, Is.Not.Null);
-                Assert.That(brakeProps.arraySize, Is.EqualTo(3), "Debe haber exactamente 3 renderers de freno (L, R, Center).");
+                Assert.That(brakeProps.arraySize, Is.GreaterThanOrEqualTo(1), "Debe haber al menos 1 renderer consolidado de freno.");
 
                 string[] targetNames =
                 {
-                    "BrakeLight_L",
-                    "BrakeLight_R",
-                    "BrakeLight_Center",
-                    "TurnSignal_RL",
-                    "TurnSignal_RR",
-                    "LowerBody"
+                    "BrakeLights_LOD0",
+                    "TurnSignals_L_LOD0",
+                    "TurnSignals_R_LOD0",
+                    "BodyPaint_LOD0"
                 };
 
                 var renderersByName = new Dictionary<string, Renderer>(StringComparer.Ordinal);
@@ -365,26 +485,18 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                     }
                 }
 
-                var boundsList = new List<(string Name, Bounds Bounds)>(targetNames.Length);
                 for (int i = 0; i < targetNames.Length; i++)
                 {
                     string partName = targetNames[i];
                     Assert.That(renderersByName.TryGetValue(partName, out Renderer partRend), Is.True, $"Debe existir el Renderer '{partName}'.");
                     Bounds b = partRend.bounds;
                     Assert.That(b.size.sqrMagnitude, Is.GreaterThan(1e-6f), $"Los bounds de '{partName}' no deben ser nulos.");
-                    boundsList.Add((partName, b));
                 }
 
-                for (int i = 0; i < boundsList.Count; i++)
-                {
-                    for (int j = i + 1; j < boundsList.Count; j++)
-                    {
-                        Assert.That(
-                            boundsList[i].Bounds.Intersects(boundsList[j].Bounds),
-                            Is.False,
-                            $"Los bounds de '{boundsList[i].Name}' ({boundsList[i].Bounds}) y '{boundsList[j].Name}' ({boundsList[j].Bounds}) no deben solaparse.");
-                    }
-                }
+                Assert.That(
+                    renderersByName["TurnSignals_L_LOD0"].bounds.Intersects(renderersByName["TurnSignals_R_LOD0"].bounds),
+                    Is.False,
+                    "Los bounds de 'TurnSignals_L_LOD0' y 'TurnSignals_R_LOD0' no deben solaparse.");
             }
             finally
             {
@@ -415,7 +527,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
                 SerializedObject so = new SerializedObject(visual);
                 SerializedProperty brakeProps = so.FindProperty("_brakeLightRenderers");
-                Assert.That(brakeProps.arraySize, Is.EqualTo(3));
+                Assert.That(brakeProps.arraySize, Is.GreaterThanOrEqualTo(1));
 
                 int baseColorId = Shader.PropertyToID("_BaseColor");
                 int emissionColorId = Shader.PropertyToID("_EmissionColor");
@@ -425,10 +537,21 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 {
                     Renderer rend = brakeProps.GetArrayElementAtIndex(i).objectReferenceValue as Renderer;
                     Assert.That(rend, Is.Not.Null);
-                    rend.GetPropertyBlock(block);
 
-                    Color baseCol = block.GetColor(baseColorId);
-                    Color emissionCol = block.GetColor(emissionColorId);
+                    Color baseCol;
+                    Color emissionCol;
+                    if (rend.HasPropertyBlock())
+                    {
+                        rend.GetPropertyBlock(block);
+                        baseCol = block.GetColor(baseColorId);
+                        emissionCol = block.GetColor(emissionColorId);
+                    }
+                    else
+                    {
+                        Assert.That(rend.sharedMaterial, Is.Not.Null);
+                        baseCol = rend.sharedMaterial.GetColor(baseColorId);
+                        emissionCol = rend.sharedMaterial.GetColor(emissionColorId);
+                    }
 
                     Assert.That(baseCol.r, Is.GreaterThanOrEqualTo(0.9f), $"_BaseColor.r de '{rend.name}' debe ser rojo puro.");
                     Assert.That(baseCol.g, Is.LessThanOrEqualTo(0.1f), $"_BaseColor.g de '{rend.name}' debe ser rojo puro.");

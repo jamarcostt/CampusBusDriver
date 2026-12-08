@@ -60,6 +60,7 @@ namespace CampusBusDriver.Runtime.Traffic
         private bool _isFirstDriveTickAfterSpawn;
         private int _rearSpikeRejectCount;
         private int _frontSpikeRejectCount;
+        private int _midRangeGroundSampleTickCounter;
         private int _farGroundSampleTickCounter;
         private float _lastRePushTime = float.NegativeInfinity;
 
@@ -123,8 +124,14 @@ namespace CampusBusDriver.Runtime.Traffic
             _isFirstDriveTickAfterSpawn = true;
             _rearSpikeRejectCount = 0;
             _frontSpikeRejectCount = 0;
+            _midRangeGroundSampleTickCounter = 0;
             _farGroundSampleTickCounter = 0;
             _lastRePushTime = float.NegativeInfinity;
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDriving, out int drivingLayer))
+            {
+                TrafficLayerNames.SetLayerRecursively(gameObject, drivingLayer);
+            }
 
             if (_rigidbody != null)
             {
@@ -183,8 +190,14 @@ namespace CampusBusDriver.Runtime.Traffic
             _smoothedFrontY = 0f;
             _rearSpikeRejectCount = 0;
             _frontSpikeRejectCount = 0;
+            _midRangeGroundSampleTickCounter = 0;
             _farGroundSampleTickCounter = 0;
             _lastRePushTime = float.NegativeInfinity;
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDriving, out int drivingLayer))
+            {
+                TrafficLayerNames.SetLayerRecursively(gameObject, drivingLayer);
+            }
 
             State.Deactivate();
             gameObject.SetActive(false);
@@ -261,9 +274,19 @@ namespace CampusBusDriver.Runtime.Traffic
 
             float rawRearY;
             float rawFrontY;
-            bool sampleGround = distanceToBusMeters <= 140f ||
-                                _isFirstDriveTickAfterSpawn ||
-                                (_farGroundSampleTickCounter++ % 6 == 0);
+            bool sampleGround;
+            if (_isFirstDriveTickAfterSpawn || distanceToBusMeters <= 45f)
+            {
+                sampleGround = true;
+            }
+            else if (distanceToBusMeters <= 140f)
+            {
+                sampleGround = (_midRangeGroundSampleTickCounter++ & 1) == 0;
+            }
+            else
+            {
+                sampleGround = (_farGroundSampleTickCounter++ % 6) == 0;
+            }
             if (sampleGround)
             {
                 rawRearY = SampleGroundHeightY(
@@ -553,6 +576,11 @@ namespace CampusBusDriver.Runtime.Traffic
             State.Mode = TrafficAgentMode.DisabledByCollision;
             State.CurrentSpeedMps = 0f;
 
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDisabled, out int disabledLayer))
+            {
+                TrafficLayerNames.SetLayerRecursively(gameObject, disabledLayer);
+            }
+
             if (_boxCollider != null)
             {
                 _boxCollider.center = DisabledColliderCenter;
@@ -803,13 +831,24 @@ namespace CampusBusDriver.Runtime.Traffic
         {
             float rayStartY = Mathf.Max(worldPos.y, referenceSurfaceY) + 3.5f;
             Vector3 origin = new Vector3(worldPos.x, rayStartY, worldPos.z);
+            int roadMask = TrafficLayerNames.GetRoadSurfaceMaskOrDefault();
             int hitCount = Physics.RaycastNonAlloc(
                 origin,
                 Vector3.down,
                 _groundHits,
                 9.0f,
-                Physics.DefaultRaycastLayers,
+                roadMask,
                 QueryTriggerInteraction.Ignore);
+            if (hitCount == 0 && roadMask != Physics.DefaultRaycastLayers)
+            {
+                hitCount = Physics.RaycastNonAlloc(
+                    origin,
+                    Vector3.down,
+                    _groundHits,
+                    9.0f,
+                    Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Ignore);
+            }
 
             bool smoothedDriftedFromSpline = hasPreviousAxleY &&
                                              Mathf.Abs(previousAxleY - referenceSurfaceY) > maxSplineDeviationMeters;

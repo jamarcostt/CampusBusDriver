@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Traffic;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -231,6 +232,46 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(cameraFollow.Pitch, Is.EqualTo(cameraFollow.DefaultPitch).Within(0.001f));
             Assert.That(cameraFollow.CurrentDistance, Is.EqualTo(cameraFollow.DefaultDistance).Within(0.001f));
             Assert.That(cameraFollow.TargetDistance, Is.EqualTo(cameraFollow.DefaultDistance).Within(0.001f));
+        }
+
+        [Test]
+        public void CameraFollow_ApplyLayerCullDistances_SetsSphericalCullingAndExpectedLayerDistances()
+        {
+            var camGo = new GameObject("TestCameraLayerCull", typeof(Camera));
+            _createdObjects.Add(camGo);
+
+            Camera cam = camGo.GetComponent<Camera>();
+            CameraFollow cameraFollow = camGo.AddComponent<CameraFollow>();
+
+            cameraFollow.ApplyLayerCullDistances();
+
+            Assert.That(cam.layerCullSpherical, Is.True, "ApplyLayerCullDistances debe activar layerCullSpherical.");
+            float[] distances = cam.layerCullDistances;
+            Assert.That(distances, Is.Not.Null.And.Length.EqualTo(32));
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.DecorSmall, out int decorSmallLayer))
+            {
+                Assert.That(distances[decorSmallLayer], Is.EqualTo(170f).Within(0.001f),
+                    "DecorSmall debe tener cull distance de 170f.");
+            }
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.Pedestrian, out int pedestrianLayer))
+            {
+                Assert.That(distances[pedestrianLayer], Is.EqualTo(150f).Within(0.001f),
+                    "Pedestrian debe tener cull distance de 150f.");
+            }
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDriving, out int trafficDrivingLayer))
+            {
+                Assert.That(distances[trafficDrivingLayer], Is.EqualTo(260f).Within(0.001f),
+                    "TrafficDriving debe tener cull distance de 260f.");
+            }
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDisabled, out int trafficDisabledLayer))
+            {
+                Assert.That(distances[trafficDisabledLayer], Is.EqualTo(260f).Within(0.001f),
+                    "TrafficDisabled debe tener cull distance de 260f.");
+            }
         }
     }
 }

@@ -51,6 +51,13 @@ namespace CampusBusDriver.Runtime.Traffic
         [SerializeField] private Renderer[] _leftTurnSignalRenderers = Array.Empty<Renderer>();
         [SerializeField] private Renderer[] _rightTurnSignalRenderers = Array.Empty<Renderer>();
 
+        [Header("Shared Materials (SRP Batcher)")]
+        [SerializeField] private Material[] _bodyPaletteMaterials = Array.Empty<Material>();
+        [SerializeField] private Material _brakeIdleMaterial;
+        [SerializeField] private Material _brakeActiveMaterial;
+        [SerializeField] private Material _signalIdleMaterial;
+        [SerializeField] private Material _signalActiveMaterial;
+
         [Header("Wheels & Steering Pivots")]
         [SerializeField] private Transform _wheelFL;
         [SerializeField] private Transform _wheelFR;
@@ -64,13 +71,21 @@ namespace CampusBusDriver.Runtime.Traffic
         private float _blinkTimer;
         private bool _blinkPhaseOn;
         private bool? _shadowsEnabled;
-        private bool? _lastBrakeOn;
-        private bool? _lastLeftSignalOn;
-        private bool? _lastRightSignalOn;
+        private bool _hasBrakeStateCache;
+        private bool _lastBrakeOn;
+        private bool _hasLeftSignalCache;
+        private bool _lastLeftSignalOn;
+        private bool _hasRightSignalCache;
+        private bool _lastRightSignalOn;
         private int _appliedColorIndex = -1;
 
         public int AppliedColorIndex => _appliedColorIndex;
         public bool ShadowsEnabled => _shadowsEnabled ?? true;
+        public Material[] BodyPaletteMaterials => _bodyPaletteMaterials;
+        public Material BrakeIdleMaterial => _brakeIdleMaterial;
+        public Material BrakeActiveMaterial => _brakeActiveMaterial;
+        public Material SignalIdleMaterial => _signalIdleMaterial;
+        public Material SignalActiveMaterial => _signalActiveMaterial;
 
         private MaterialPropertyBlock GetPropertyBlock()
         {
@@ -89,18 +104,58 @@ namespace CampusBusDriver.Runtime.Traffic
         {
             _blinkTimer = 0f;
             _blinkPhaseOn = false;
-            _lastBrakeOn = null;
-            _lastLeftSignalOn = null;
-            _lastRightSignalOn = null;
+            _hasBrakeStateCache = false;
+            _lastBrakeOn = false;
+            _hasLeftSignalCache = false;
+            _lastLeftSignalOn = false;
+            _hasRightSignalCache = false;
+            _lastRightSignalOn = false;
             _wheelRollDegrees = 0f;
             _shadowsEnabled = null;
         }
 
         /// <summary>
-        /// Aplica un color de <see cref="UrbanColorPalette"/> mediante <see cref="MaterialPropertyBlock"/>.
+        /// Aplica un color de paleta mediante materiales compartidos compatibles con SRP Batcher
+        /// o mediante <see cref="MaterialPropertyBlock"/> como fallback si no hay materiales asignados.
         /// </summary>
         public void ApplyColorIndex(int colorIndex)
         {
+            int validMaterialCount = 0;
+            if (_bodyPaletteMaterials != null)
+            {
+                for (int i = 0; i < _bodyPaletteMaterials.Length; i++)
+                {
+                    if (_bodyPaletteMaterials[i] != null)
+                    {
+                        validMaterialCount++;
+                    }
+                }
+            }
+
+            if (validMaterialCount > 0)
+            {
+                int normalizedPaletteIndex = ((colorIndex % validMaterialCount) + validMaterialCount) % validMaterialCount;
+                _appliedColorIndex = normalizedPaletteIndex;
+
+                Material sharedMat = null;
+                int seen = 0;
+                for (int i = 0; i < _bodyPaletteMaterials.Length; i++)
+                {
+                    Material candidate = _bodyPaletteMaterials[i];
+                    if (candidate == null) continue;
+                    if (seen == normalizedPaletteIndex)
+                    {
+                        sharedMat = candidate;
+                        break;
+                    }
+
+                    seen++;
+                }
+
+                ApplySharedMaterial(_bodyPaintRenderers, sharedMat);
+                return;
+            }
+
             int count = UrbanColorPalette.Length;
             int normalizedIndex = ((colorIndex % count) + count) % count;
             _appliedColorIndex = normalizedIndex;
@@ -156,7 +211,12 @@ namespace CampusBusDriver.Runtime.Traffic
             Transform wheelRL,
             Transform wheelRR,
             Transform steerPivotFL,
-            Transform steerPivotFR)
+            Transform steerPivotFR,
+            Material[] bodyPaletteMaterials = null,
+            Material brakeIdleMaterial = null,
+            Material brakeActiveMaterial = null,
+            Material signalIdleMaterial = null,
+            Material signalActiveMaterial = null)
         {
             _bodyPaintRenderers = bodyPaintRenderers ?? Array.Empty<Renderer>();
             _shadowCasterRenderers = shadowCasterRenderers ?? Array.Empty<Renderer>();
@@ -169,16 +229,57 @@ namespace CampusBusDriver.Runtime.Traffic
             _wheelRR = wheelRR;
             _steerPivotFL = steerPivotFL;
             _steerPivotFR = steerPivotFR;
+
+            if (bodyPaletteMaterials != null)
+            {
+                _bodyPaletteMaterials = bodyPaletteMaterials;
+            }
+
+            if (brakeIdleMaterial != null)
+            {
+                _brakeIdleMaterial = brakeIdleMaterial;
+            }
+
+            if (brakeActiveMaterial != null)
+            {
+                _brakeActiveMaterial = brakeActiveMaterial;
+            }
+
+            if (signalIdleMaterial != null)
+            {
+                _signalIdleMaterial = signalIdleMaterial;
+            }
+
+            if (signalActiveMaterial != null)
+            {
+                _signalActiveMaterial = signalActiveMaterial;
+            }
+
+            _hasBrakeStateCache = false;
+            _lastBrakeOn = false;
+            _hasLeftSignalCache = false;
+            _lastLeftSignalOn = false;
+            _hasRightSignalCache = false;
+            _lastRightSignalOn = false;
         }
 
         private void UpdateBrakeLights(bool brakeLightsOn)
         {
-            if (_lastBrakeOn.HasValue && _lastBrakeOn.Value == brakeLightsOn)
+            if (_hasBrakeStateCache && _lastBrakeOn == brakeLightsOn)
             {
                 return;
             }
 
+            _hasBrakeStateCache = true;
             _lastBrakeOn = brakeLightsOn;
+
+            if (_brakeIdleMaterial != null && _brakeActiveMaterial != null)
+            {
+                Material target = brakeLightsOn ? _brakeActiveMaterial : _brakeIdleMaterial;
+                ApplySharedMaterial(_brakeLightRenderers, target);
+                return;
+            }
+
             Color baseColor = brakeLightsOn ? BrakeActiveBaseColor : BrakeIdleBaseColor;
             Color emission = brakeLightsOn ? BrakeActiveEmission : BrakeIdleEmission;
             ApplyLightColors(_brakeLightRenderers, baseColor, emission);
@@ -202,7 +303,7 @@ namespace CampusBusDriver.Runtime.Traffic
                         _blinkPhaseOn = !_blinkPhaseOn;
                     }
                 }
-                else if (!_lastLeftSignalOn.GetValueOrDefault() && !_lastRightSignalOn.GetValueOrDefault())
+                else if (!(_hasLeftSignalCache && _lastLeftSignalOn) && !(_hasRightSignalCache && _lastRightSignalOn))
                 {
                     _blinkPhaseOn = true;
                 }
@@ -211,22 +312,47 @@ namespace CampusBusDriver.Runtime.Traffic
             bool leftOn = _blinkPhaseOn && (turnSignal == TrafficTurnSignal.Left || turnSignal == TrafficTurnSignal.Hazard);
             bool rightOn = _blinkPhaseOn && (turnSignal == TrafficTurnSignal.Right || turnSignal == TrafficTurnSignal.Hazard);
 
-            if (!_lastLeftSignalOn.HasValue || _lastLeftSignalOn.Value != leftOn)
+            ApplyTurnSignalSide(_leftTurnSignalRenderers, leftOn, ref _hasLeftSignalCache, ref _lastLeftSignalOn);
+            ApplyTurnSignalSide(_rightTurnSignalRenderers, rightOn, ref _hasRightSignalCache, ref _lastRightSignalOn);
+        }
+
+        private void ApplyTurnSignalSide(Renderer[] renderers, bool isOn, ref bool hasCache, ref bool lastState)
+        {
+            if (hasCache && lastState == isOn)
             {
-                _lastLeftSignalOn = leftOn;
-                ApplyLightColors(
-                    _leftTurnSignalRenderers,
-                    leftOn ? SignalActiveBaseColor : SignalIdleBaseColor,
-                    leftOn ? SignalActiveEmission : SignalIdleEmission);
+                return;
             }
 
-            if (!_lastRightSignalOn.HasValue || _lastRightSignalOn.Value != rightOn)
+            hasCache = true;
+            lastState = isOn;
+
+            if (_signalIdleMaterial != null && _signalActiveMaterial != null)
             {
-                _lastRightSignalOn = rightOn;
-                ApplyLightColors(
-                    _rightTurnSignalRenderers,
-                    rightOn ? SignalActiveBaseColor : SignalIdleBaseColor,
-                    rightOn ? SignalActiveEmission : SignalIdleEmission);
+                Material target = isOn ? _signalActiveMaterial : _signalIdleMaterial;
+                ApplySharedMaterial(renderers, target);
+                return;
+            }
+
+            ApplyLightColors(
+                renderers,
+                isOn ? SignalActiveBaseColor : SignalIdleBaseColor,
+                isOn ? SignalActiveEmission : SignalIdleEmission);
+        }
+
+        private static void ApplySharedMaterial(Renderer[] renderers, Material sharedMat)
+        {
+            if (renderers == null || renderers.Length == 0 || sharedMat == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer rend = renderers[i];
+                if (rend == null) continue;
+
+                rend.sharedMaterial = sharedMat;
+                rend.SetPropertyBlock(null);
             }
         }
 
