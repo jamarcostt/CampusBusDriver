@@ -52,11 +52,22 @@ namespace CampusBusDriver.Runtime.Camera
         [Tooltip("Velocidad de seguimiento de posición hacia el pivote.")]
         [SerializeField] private float _smoothSpeed = 15f;
 
+        [Tooltip("Velocidad de amortiguación vertical del pivote para absorber baches de suspensión sin introducir lag horizontal (0 = seguimiento vertical rígido).")]
+        [SerializeField] private float _verticalSmoothSpeed = 14f;
+
+        [Tooltip("Desviación vertical máxima en metros permitida al suavizado del pivote antes de acotar.")]
+        [SerializeField] private float _maxVerticalPivotLag = 0.20f;
+
+        [Tooltip("Salto vertical mínimo en metros que se interpreta como teletransporte para enganchar inmediatamente el pivote.")]
+        [SerializeField] private float _teleportSnapThreshold = 2.0f;
+
         private float _yaw = 0f;
         private float _pitch = 16.7f;
         private float _targetDistance = 9.39f;
         private float _currentDistance = 9.39f;
         private bool _initialized;
+        private float _smoothedPivotY;
+        private bool _hasSmoothedPivotY;
 
         private float _defaultYaw = 0f;
         private float _defaultPitch = 16.7f;
@@ -112,9 +123,14 @@ namespace CampusBusDriver.Runtime.Camera
             set
             {
                 _target = value;
-                if (_target != null && !_initialized)
+                _hasSmoothedPivotY = false;
+                if (_target != null)
                 {
-                    InitializeFromOffset();
+                    EffectivePivot = _target.position + _lookOffset;
+                    if (!_initialized)
+                    {
+                        InitializeFromOffset();
+                    }
                 }
             }
         }
@@ -194,6 +210,21 @@ namespace CampusBusDriver.Runtime.Camera
             set => _smoothSpeed = Mathf.Max(0f, value);
         }
 
+        public float VerticalSmoothSpeed
+        {
+            get => _verticalSmoothSpeed;
+            set => _verticalSmoothSpeed = Mathf.Max(0f, value);
+        }
+
+        public float MaxVerticalPivotLag
+        {
+            get => _maxVerticalPivotLag;
+            set => _maxVerticalPivotLag = Mathf.Max(0f, value);
+        }
+
+        /// <summary>Pivote efectivo utilizado actualmente para posicionar y orientar la cámara.</summary>
+        public Vector3 EffectivePivot { get; private set; }
+
         /// <summary>Ángulo horizontal actual de órbita (Yaw en grados).</summary>
         public float Yaw => _yaw;
 
@@ -228,7 +259,23 @@ namespace CampusBusDriver.Runtime.Camera
             _defaultPitch = _pitch;
             _defaultYaw = _yaw;
 
+            _hasSmoothedPivotY = false;
+            if (_target != null)
+            {
+                EffectivePivot = _target.position + _lookOffset;
+            }
+
             _initialized = true;
+        }
+
+        private static float ComputeExponentialFactor(float rate, float deltaTime)
+        {
+            if (deltaTime <= 0f || rate <= 0f)
+            {
+                return 0f;
+            }
+
+            return 1f - Mathf.Exp(-rate * deltaTime);
         }
 
         private void LateUpdate()
@@ -321,7 +368,9 @@ namespace CampusBusDriver.Runtime.Camera
 
             float targetYaw = _target != null ? _target.eulerAngles.y : _defaultYaw;
             float smoothRate = _recenterDuration > 0.001f ? (5.0f / _recenterDuration) : 5.0f;
-            float step = Mathf.Clamp01(smoothRate * unscaledDt);
+            float step = unscaledDt >= _recenterDuration
+                ? 1f
+                : ComputeExponentialFactor(smoothRate, Mathf.Max(0f, unscaledDt));
 
             _yaw = Mathf.LerpAngle(_yaw, targetYaw, step);
             _pitch = Mathf.Lerp(_pitch, _defaultPitch, step);
@@ -367,35 +416,51 @@ namespace CampusBusDriver.Runtime.Camera
                 InitializeFromOffset();
             }
 
-            // 1. Pivote central fijo en el autobús
+            // 1. Pivote objetivo en el autobús
             Vector3 targetPivot = _target.position + _lookOffset;
 
-            // 2. Interpolación suave de la distancia de zoom
+            // 2. Zoom exponencial independiente del framerate
             if (deltaTime > 0f && _smoothSpeed > 0f)
             {
-                _currentDistance = Mathf.Lerp(_currentDistance, _targetDistance, Mathf.Clamp01(_smoothSpeed * deltaTime));
+                float zoomAlpha = ComputeExponentialFactor(_smoothSpeed, deltaTime);
+                _currentDistance = Mathf.Lerp(_currentDistance, _targetDistance, zoomAlpha);
             }
             else
             {
                 _currentDistance = _targetDistance;
             }
 
-            // 3. Posición orbital sobre la esfera a la distancia deseada
-            Quaternion orbitRotation = Quaternion.Euler(_pitch, _yaw, 0f);
-            Vector3 targetPosition = targetPivot - (orbitRotation * Vector3.forward * _currentDistance);
-
-            // 4. Seguimiento de posición
-            if (deltaTime > 0f && _smoothSpeed > 0f)
+            // 3. Pivote efectivo con XZ exacto y suavizado vertical acotado
+            if (deltaTime <= 0f ||
+                _verticalSmoothSpeed <= 0f ||
+                !_hasSmoothedPivotY ||
+                Mathf.Abs(targetPivot.y - _smoothedPivotY) >= _teleportSnapThreshold)
             {
-                transform.position = Vector3.Lerp(transform.position, targetPosition, Mathf.Clamp01(_smoothSpeed * deltaTime));
+                _smoothedPivotY = targetPivot.y;
+                _hasSmoothedPivotY = true;
             }
             else
             {
-                transform.position = targetPosition;
+                float verticalAlpha = ComputeExponentialFactor(_verticalSmoothSpeed, deltaTime);
+                _smoothedPivotY = Mathf.Lerp(_smoothedPivotY, targetPivot.y, verticalAlpha);
+                if (_maxVerticalPivotLag > 0f)
+                {
+                    _smoothedPivotY = Mathf.Clamp(
+                        _smoothedPivotY,
+                        targetPivot.y - _maxVerticalPivotLag,
+                        targetPivot.y + _maxVerticalPivotLag);
+                }
             }
 
-            // 5. GARANTÍA DE CENTRADO PERMANENTE: La cámara mira siempre directamente al pivote sin desfases
-            transform.LookAt(targetPivot);
+            Vector3 effectivePivot = new Vector3(targetPivot.x, _smoothedPivotY, targetPivot.z);
+            EffectivePivot = effectivePivot;
+
+            // 4. Posicionamiento directo sobre la esfera orbital (sin lag horizontal en espacio mundo)
+            Quaternion orbitRotation = Quaternion.Euler(_pitch, _yaw, 0f);
+            transform.position = effectivePivot - (orbitRotation * Vector3.forward * _currentDistance);
+
+            // 5. GARANTÍA DE CENTRADO PERMANENTE: La cámara mira siempre directamente al pivote efectivo
+            transform.LookAt(effectivePivot);
         }
 
         /// <summary>
@@ -403,6 +468,7 @@ namespace CampusBusDriver.Runtime.Camera
         /// </summary>
         public void SnapToTarget()
         {
+            _hasSmoothedPivotY = false;
             UpdateTransform(0f);
         }
     }
