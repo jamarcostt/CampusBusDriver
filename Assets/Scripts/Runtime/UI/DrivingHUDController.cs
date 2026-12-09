@@ -29,6 +29,8 @@ namespace CampusBusDriver.Runtime.UI
 
         private static readonly string[] SpeedStrings = CreateSpeedStrings(160);
         private static readonly string[] GearStrings = { "R", "N", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+        private static readonly Color StopRequestedPilotOnColor = new Color(1f, 0.22f, 0.20f, 1f);
+        private static readonly Color StopRequestedPilotOffColor = new Color(0.38f, 0.36f, 0.34f, 0.35f);
         [Header("Theme")]
         [SerializeField] private CampusUiThemeAsset _theme;
 
@@ -124,6 +126,14 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private Image _hornIcon;
         [SerializeField] private GameObject _hornKeyBadge;
 
+        [Header("Speed Limiter & Stop Request UI")]
+        [SerializeField] private Image _speedLimiterBgImage;
+        [SerializeField] private Image _speedLimiterAlertRingImage;
+        [SerializeField] private TMP_Text _speedLimiterValueText;
+        [SerializeField] private Image _nextStopBorderImage;
+        [SerializeField] private TMP_Text _stopRequestedPilotText;
+        [SerializeField] private TMP_Text _clockScheduleRangeText;
+
         [Header("Reposition Prompt UI")]
         [Tooltip("Grupo de canvas para la notificación latente de recolocación cuando el autobús queda atascado.")]
         [SerializeField] private CanvasGroup _repositionPromptGroup;
@@ -168,6 +178,19 @@ namespace CampusBusDriver.Runtime.UI
         private bool _lastNextStopHasRoute;
         private int _lastCurrentStopIndex = int.MinValue;
         private int _lastNextStopCompletedIndex = int.MinValue;
+        private bool _lastIsNextStopReturnClosure;
+
+        private bool _hasLastSpeedLimiter;
+        private bool _lastSpeedLimiterEnabled;
+        private int _lastSpeedLimitKmh = int.MinValue;
+        private bool _lastIsSpeeding;
+
+        private bool _hasLastStopRequested;
+        private bool _lastStopRequested;
+
+        private bool _hasLastClockScheduleTag;
+        private int _lastScheduleStartMinutes = int.MinValue;
+        private int _lastScheduleEndMinutes = int.MinValue;
 
         private bool _hasLastStress;
         private float _lastStressNormalized = -1f;
@@ -294,9 +317,12 @@ namespace CampusBusDriver.Runtime.UI
 
             UpdateSpeedometer();
             UpdateClock();
+            UpdateClockScheduleTag();
             UpdateOccupancy();
             UpdateDoorsState();
             UpdateNextStop();
+            UpdateStopRequestedIndicator();
+            UpdateSpeedLimiter();
             UpdateStressFromSession();
             UpdateHornFromSession();
             UpdateRepositionPrompt();
@@ -333,6 +359,19 @@ namespace CampusBusDriver.Runtime.UI
             _lastNextStopHasRoute = false;
             _lastCurrentStopIndex = int.MinValue;
             _lastNextStopCompletedIndex = int.MinValue;
+            _lastIsNextStopReturnClosure = false;
+
+            _hasLastSpeedLimiter = false;
+            _lastSpeedLimiterEnabled = false;
+            _lastSpeedLimitKmh = int.MinValue;
+            _lastIsSpeeding = false;
+
+            _hasLastStopRequested = false;
+            _lastStopRequested = false;
+
+            _hasLastClockScheduleTag = false;
+            _lastScheduleStartMinutes = int.MinValue;
+            _lastScheduleEndMinutes = int.MinValue;
 
             _hasLastStress = false;
             _lastStressNormalized = -1f;
@@ -432,6 +471,33 @@ namespace CampusBusDriver.Runtime.UI
         }
 
         /// <summary>
+        /// Configura manualmente los elementos UI de limitador de velocidad, parada solicitada y franja horaria.
+        /// </summary>
+        public void SetSpeedLimiterAndStopRequestReferences(
+            Image speedLimiterBgImage,
+            Image speedLimiterAlertRingImage,
+            TMP_Text speedLimiterValueText,
+            Image nextStopBorderImage,
+            TMP_Text stopRequestedPilotText,
+            TMP_Text clockScheduleRangeText = null)
+        {
+            InvalidateUiCache();
+            _speedLimiterBgImage = speedLimiterBgImage;
+            _speedLimiterAlertRingImage = speedLimiterAlertRingImage;
+            _speedLimiterValueText = speedLimiterValueText;
+            _nextStopBorderImage = nextStopBorderImage;
+            _stopRequestedPilotText = stopRequestedPilotText;
+            if (clockScheduleRangeText != null)
+            {
+                _clockScheduleRangeText = clockScheduleRangeText;
+            }
+
+            UpdateSpeedLimiter();
+            UpdateStopRequestedIndicator();
+            UpdateClockScheduleTag();
+        }
+
+        /// <summary>
         /// Actualiza todos los textos del HUD con el estado actual de los controladores.
         /// </summary>
         public void RefreshAll()
@@ -439,9 +505,12 @@ namespace CampusBusDriver.Runtime.UI
             InvalidateUiCache();
             UpdateSpeedometer();
             UpdateClock();
+            UpdateClockScheduleTag();
             UpdateOccupancy();
             UpdateDoorsState();
             UpdateNextStop();
+            UpdateStopRequestedIndicator();
+            UpdateSpeedLimiter();
             UpdateStressFromSession();
             UpdateHornFromSession();
         }
@@ -522,7 +591,10 @@ namespace CampusBusDriver.Runtime.UI
             _alightedThisStop = 0;
             _analogShiftClock?.ResetFeedback();
             FormatClock(snapshot);
+            UpdateClockScheduleTag();
             UpdateNextStop();
+            UpdateStopRequestedIndicator();
+            UpdateSpeedLimiter();
             UpdateOccupancy();
             UpdateStressFromSession();
             UpdateHornFromSession();
@@ -901,11 +973,13 @@ namespace CampusBusDriver.Runtime.UI
 
             RouteDefinition route = _sessionController.Route;
             int currentStop = _sessionController.CurrentStopIndex;
+            bool isReturnClosure = _sessionController.IsNextStopReturnClosure;
 
             if (_hasLastNextStop &&
                 _lastNextStopHasRoute &&
                 _lastCurrentStopIndex == currentStop &&
-                _lastNextStopCompletedIndex == _lastCompletedStopIndex)
+                _lastNextStopCompletedIndex == _lastCompletedStopIndex &&
+                _lastIsNextStopReturnClosure == isReturnClosure)
             {
                 return;
             }
@@ -949,6 +1023,23 @@ namespace CampusBusDriver.Runtime.UI
                         _nextStopLedDisplay.SetDisplayText($"{nextStop.Id} {nextStop.DisplayName}");
                     }
                 }
+                else if (isReturnClosure)
+                {
+                    if (_nextStopText != null)
+                    {
+                        _nextStopText.text = "LC-01 · Plaza de América (Fin)";
+                    }
+
+                    if (_nextStopHeaderText != null)
+                    {
+                        _nextStopHeaderText.text = "PRÓXIMA PARADA";
+                    }
+
+                    if (_nextStopLedDisplay != null)
+                    {
+                        _nextStopLedDisplay.SetDisplayText("LC-01 · Plaza de América (Fin)");
+                    }
+                }
                 else
                 {
                     if (_nextStopText != null)
@@ -972,6 +1063,111 @@ namespace CampusBusDriver.Runtime.UI
             _lastNextStopHasRoute = true;
             _lastCurrentStopIndex = currentStop;
             _lastNextStopCompletedIndex = _lastCompletedStopIndex;
+            _lastIsNextStopReturnClosure = isReturnClosure;
+        }
+
+        private void UpdateSpeedLimiter()
+        {
+            if (_speedLimiterBgImage == null && _speedLimiterAlertRingImage == null && _speedLimiterValueText == null)
+            {
+                return;
+            }
+
+            bool limiterEnabled = _sessionController == null || _sessionController.IsSpeedLimiterEnabled;
+            int limitKmh = _sessionController != null
+                ? Mathf.RoundToInt(_sessionController.CurrentRoadSpeedLimitKmh)
+                : 50;
+            bool isSpeeding = _sessionController != null && _sessionController.IsCurrentlySpeeding;
+
+            CampusUiThemeAsset resolvedTheme = Theme;
+            if (isSpeeding || _lastIsSpeeding || !_hasLastSpeedLimiter)
+            {
+                ApplyAlertBlink(_speedLimiterAlertRingImage, isSpeeding, resolvedTheme);
+            }
+
+            bool enabledChanged = !_hasLastSpeedLimiter || limiterEnabled != _lastSpeedLimiterEnabled;
+            bool limitChanged = !_hasLastSpeedLimiter || limitKmh != _lastSpeedLimitKmh;
+            bool speedingChanged = !_hasLastSpeedLimiter || isSpeeding != _lastIsSpeeding;
+
+            if (!enabledChanged && !limitChanged && !speedingChanged)
+            {
+                return;
+            }
+
+            if (enabledChanged && _speedLimiterBgImage != null)
+            {
+                _speedLimiterBgImage.color = limiterEnabled ? resolvedTheme.BusGreenSoft : resolvedTheme.AlertRed;
+            }
+
+            if (limitChanged && _speedLimiterValueText != null)
+            {
+                _speedLimiterValueText.text = GetSpeedString(limitKmh);
+            }
+
+            _hasLastSpeedLimiter = true;
+            _lastSpeedLimiterEnabled = limiterEnabled;
+            _lastSpeedLimitKmh = limitKmh;
+            _lastIsSpeeding = isSpeeding;
+        }
+
+        private void UpdateStopRequestedIndicator()
+        {
+            if (_nextStopBorderImage == null && _stopRequestedPilotText == null)
+            {
+                return;
+            }
+
+            bool stopRequested = _sessionController != null && _sessionController.IsStopRequestedActive;
+            if (_hasLastStopRequested && stopRequested == _lastStopRequested)
+            {
+                return;
+            }
+
+            CampusUiThemeAsset resolvedTheme = Theme;
+            if (_nextStopBorderImage != null)
+            {
+                _nextStopBorderImage.color = stopRequested
+                    ? resolvedTheme.AlertRed
+                    : resolvedTheme.BorderGranite;
+            }
+
+            if (_stopRequestedPilotText != null)
+            {
+                _stopRequestedPilotText.text = "PARADA SOLICITADA";
+                _stopRequestedPilotText.color = stopRequested
+                    ? StopRequestedPilotOnColor
+                    : StopRequestedPilotOffColor;
+            }
+
+            _hasLastStopRequested = true;
+            _lastStopRequested = stopRequested;
+        }
+
+        private void UpdateClockScheduleTag()
+        {
+            if (_clockScheduleRangeText == null)
+            {
+                return;
+            }
+
+            ShiftSchedule schedule = _sessionController != null
+                ? _sessionController.ActiveSchedule
+                : ShiftSchedule.FromTuning(ShiftTuning.Default);
+
+            int startMinutes = schedule.Start.TotalMinutes;
+            int endMinutes = schedule.End.TotalMinutes;
+
+            if (_hasLastClockScheduleTag &&
+                _lastScheduleStartMinutes == startMinutes &&
+                _lastScheduleEndMinutes == endMinutes)
+            {
+                return;
+            }
+
+            _clockScheduleRangeText.text = schedule.FormatRange24h();
+            _hasLastClockScheduleTag = true;
+            _lastScheduleStartMinutes = startMinutes;
+            _lastScheduleEndMinutes = endMinutes;
         }
 
         private void UpdateStressFromSession()

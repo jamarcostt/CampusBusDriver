@@ -10,7 +10,9 @@ using UnityEngine.UI;
 using CampusBusDriver.Core.Passengers;
 using CampusBusDriver.Core.Stress;
 using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Session;
+using CampusBusDriver.Runtime.Stops;
 using CampusBusDriver.Runtime.UI;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
@@ -451,6 +453,212 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(hudSo.FindProperty("_hornKeyBadge").objectReferenceValue, Is.EqualTo(hornKeyBadge.gameObject), "_hornKeyBadge debe estar enlazado.");
             Assert.That(hudSo.FindProperty("_panelStatusIndicators").objectReferenceValue, Is.EqualTo(panelStatusIndicators.gameObject));
             Assert.That(hudSo.FindProperty("_passengersCircleText").objectReferenceValue, Is.EqualTo(occupancyTmp));
+        }
+
+        [Test]
+        public void DrivingHudScaffoldBuilder_PlacesArcIndicatorsWithoutOverlap_AndCreatesSpeedLimiterAndClockTag()
+        {
+            var (session, bus, door) = CreateSimulationRig();
+
+            Type builderType = Type.GetType("CampusBusDriver.Editor.Scaffolding.DrivingHudScaffoldBuilder, Game.Editor");
+            Assert.That(builderType, Is.Not.Null);
+            MethodInfo buildMethod = builderType.GetMethod("BuildHudAndEventSystem", BindingFlags.Public | BindingFlags.Static);
+            Assert.That(buildMethod, Is.Not.Null);
+
+            Canvas canvas = (Canvas)buildMethod.Invoke(null, new object[] { session, bus, door, null, "LÍNEA CAMPUS" });
+            Assert.That(canvas, Is.Not.Null);
+            _createdObjects.Add(canvas.gameObject);
+
+            RectTransform panelRt = canvas.transform.Find("Panel_StatusIndicators").GetComponent<RectTransform>();
+            RectTransform doorsRt = panelRt.Find("Indicator_Doors").GetComponent<RectTransform>();
+            RectTransform hornRt = panelRt.Find("Indicator_Horn").GetComponent<RectTransform>();
+            RectTransform limiterRt = panelRt.Find("Indicator_SpeedLimiter").GetComponent<RectTransform>();
+
+            Vector2 panelOrigin = panelRt.anchoredPosition;
+            Vector2 doorsCenter = panelOrigin + doorsRt.anchoredPosition + doorsRt.sizeDelta * 0.5f;
+            Vector2 hornCenter = panelOrigin + hornRt.anchoredPosition + hornRt.sizeDelta * 0.5f;
+            Vector2 limiterCenter = panelOrigin + limiterRt.anchoredPosition + limiterRt.sizeDelta * 0.5f;
+
+            Assert.That(doorsCenter.x, Is.EqualTo(238f).Within(0.1f));
+            Assert.That(doorsCenter.y, Is.EqualTo(338f).Within(0.1f));
+            Assert.That(hornCenter.x, Is.EqualTo(322f).Within(0.1f));
+            Assert.That(hornCenter.y, Is.EqualTo(322f).Within(0.1f));
+            Assert.That(limiterCenter.x, Is.EqualTo(338f).Within(0.1f));
+            Assert.That(limiterCenter.y, Is.EqualTo(238f).Within(0.1f));
+
+            float radius = doorsRt.sizeDelta.x * 0.5f;
+            Vector2 minimapCorner = new Vector2(284f, 284f);
+
+            // Distancia ~16 px desde el borde del círculo al borde/esquina (284, 284) de Panel_Minimap
+            Assert.That(Vector2.Distance(hornCenter, minimapCorner) - radius, Is.EqualTo(15.74f).Within(1.0f));
+            Assert.That((limiterCenter.x - radius) - minimapCorner.x, Is.EqualTo(16f).Within(0.5f));
+            Assert.That((doorsCenter.y - radius) - minimapCorner.y, Is.EqualTo(16f).Within(0.5f));
+
+            // Sin solape entre círculos adyacentes
+            float minCenterDistance = doorsRt.sizeDelta.x;
+            Assert.That(Vector2.Distance(doorsCenter, hornCenter), Is.GreaterThanOrEqualTo(minCenterDistance));
+            Assert.That(Vector2.Distance(hornCenter, limiterCenter), Is.GreaterThanOrEqualTo(minCenterDistance));
+
+            // Badge "X" en Indicator_SpeedLimiter
+            Transform keyBadge = limiterRt.Find("Badge_Key_X");
+            Assert.That(keyBadge, Is.Not.Null, "Falta Badge_Key_X dentro de Indicator_SpeedLimiter.");
+            TMP_Text keyText = keyBadge.GetComponentInChildren<TMP_Text>();
+            Assert.That(keyText, Is.Not.Null);
+            Assert.That(keyText.text, Is.EqualTo("X"));
+
+            DrivingHUDController hud = canvas.GetComponentInChildren<DrivingHUDController>(true);
+            Assert.That(hud, Is.Not.Null);
+            hud.RefreshAll();
+
+            // Etiqueta discreta Text_ClockScheduleRange bajo Panel_ShiftClock (hermana en Canvas_HUD)
+            Transform shiftClock = canvas.transform.Find("Panel_ShiftClock");
+            Assert.That(shiftClock, Is.Not.Null, "Falta Panel_ShiftClock en Canvas_HUD.");
+            Transform scheduleTag = canvas.transform.Find("Panel_ClockScheduleTag");
+            Assert.That(scheduleTag, Is.Not.Null, "Falta Panel_ClockScheduleTag en Canvas_HUD.");
+            TMP_Text rangeText = scheduleTag.Find("Text_ClockScheduleRange")?.GetComponent<TMP_Text>();
+            Assert.That(rangeText, Is.Not.Null, "Falta Text_ClockScheduleRange en Panel_ClockScheduleTag.");
+            Assert.That(rangeText.text, Is.EqualTo(session.ActiveSchedule.FormatRange24h()));
+            Assert.That(rangeText.text, Does.Match(@"^\d{2}:\d{2} - \d{2}:\d{2}$"));
+        }
+
+        [Test]
+        public void SpeedLimiterIndicator_DefaultsGreenWithLimitValue_AndTogglesRedWithKeyXBadge()
+        {
+            var (session, bus, door) = CreateSimulationRig();
+            BusInputReader inputReader = bus.gameObject.AddComponent<BusInputReader>();
+            inputReader.ReadHardwareInput = false;
+            session.SetInputReader(inputReader);
+            session.Initialize();
+
+            Type builderType = Type.GetType("CampusBusDriver.Editor.Scaffolding.DrivingHudScaffoldBuilder, Game.Editor");
+            Assert.That(builderType, Is.Not.Null);
+            MethodInfo buildMethod = builderType.GetMethod("BuildHudAndEventSystem", BindingFlags.Public | BindingFlags.Static);
+            Assert.That(buildMethod, Is.Not.Null);
+
+            Canvas canvas = (Canvas)buildMethod.Invoke(null, new object[] { session, bus, door, null, "LÍNEA CAMPUS" });
+            _createdObjects.Add(canvas.gameObject);
+
+            DrivingHUDController hud = canvas.GetComponent<DrivingHUDController>();
+            hud.RefreshAll();
+            CampusUiThemeAsset theme = hud.Theme;
+
+            Transform limiterTf = canvas.transform.Find("Panel_StatusIndicators/Indicator_SpeedLimiter");
+            Assert.That(limiterTf, Is.Not.Null);
+            Image bgImage = limiterTf.Find("Img_SpeedLimiterBg")?.GetComponent<Image>();
+            TMP_Text valueText = limiterTf.Find("Text_SpeedLimiterValue")?.GetComponent<TMP_Text>();
+            TMP_Text badgeText = limiterTf.Find("Badge_Key_X/Text_SpeedLimiterKey")?.GetComponent<TMP_Text>();
+
+            Assert.That(bgImage, Is.Not.Null);
+            Assert.That(valueText, Is.Not.Null);
+            Assert.That(badgeText, Is.Not.Null);
+
+            // ON por defecto -> fondo verde y valor numérico del límite
+            Assert.That(session.IsSpeedLimiterEnabled, Is.True);
+            Assert.That(bgImage.color, Is.EqualTo(theme.BusGreenSoft));
+            Assert.That(valueText.text, Is.EqualTo(Mathf.RoundToInt(session.CurrentRoadSpeedLimitKmh).ToString()));
+            Assert.That(badgeText.text, Is.EqualTo("X"));
+
+            // Alternar a OFF mediante TriggerToggleSpeedLimiter() -> fondo rojo y badge "X"
+            inputReader.TriggerToggleSpeedLimiter();
+            hud.RefreshAll();
+            Assert.That(session.IsSpeedLimiterEnabled, Is.False);
+            Assert.That(bgImage.color, Is.EqualTo(theme.AlertRed));
+            Assert.That(badgeText.text, Is.EqualTo("X"));
+
+            // Alternar de vuelta a ON mediante ToggleSpeedLimiter() -> fondo verde
+            session.ToggleSpeedLimiter();
+            hud.RefreshAll();
+            Assert.That(session.IsSpeedLimiterEnabled, Is.True);
+            Assert.That(bgImage.color, Is.EqualTo(theme.BusGreenSoft));
+        }
+
+        [Test]
+        public void StopRequestedPilotAndBorder_ActivateTwoSecondsAfterLeavingStop_ClearInStop_AndReactivateOnNextLeg()
+        {
+            var (session, bus, door) = CreateSimulationRig();
+
+            // Preparamos pasajeros a bordo con bajadas en parada 1 y parada 2
+            var destinations = new List<PassengerDestination>
+            {
+                new PassengerDestination(0, 1),
+                new PassengerDestination(0, 2)
+            };
+            var plan = new PassengerSpawnPlan(1, 20, destinations, 3);
+            var ledger = new PassengerLedger(plan, session.GameplayTuning.Passengers);
+
+            FieldInfo ledgerField = typeof(ShiftSessionController).GetField("_passengerLedger", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo secondsLeftField = typeof(ShiftSessionController).GetField("<SecondsSinceLeftStop>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo activeTriggerField = typeof(ShiftSessionController).GetField("_activeStopTrigger", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo lastPassedField = typeof(ShiftSessionController).GetField("_lastPassedStopIndex", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            Assert.That(ledgerField, Is.Not.Null);
+            Assert.That(secondsLeftField, Is.Not.Null);
+            Assert.That(activeTriggerField, Is.Not.Null);
+            Assert.That(lastPassedField, Is.Not.Null);
+
+            ledgerField.SetValue(session, ledger);
+            Assert.That(session.Passengers.BoardOne(0, doorsOpen: true), Is.True);
+            Assert.That(session.Passengers.BoardOne(0, doorsOpen: true), Is.True);
+            lastPassedField.SetValue(session, 0);
+            Assert.That(session.NextExpectedStopIndex, Is.EqualTo(1));
+
+            GameObject hudGo = new GameObject("HUD_StopRequested");
+            _createdObjects.Add(hudGo);
+            DrivingHUDController hud = hudGo.AddComponent<DrivingHUDController>();
+
+            Image nextStopBorder = CreateImageObject("Img_NextStopBorder");
+            TMP_Text stopRequestedPilot = CreateTextObject("Text_StopRequestedPilot", 18f);
+            hud.SetReferences(session, bus, door, null, null, null, null, null);
+            hud.SetSpeedLimiterAndStopRequestReferences(null, null, null, nextStopBorder, stopRequestedPilot);
+
+            CampusUiThemeAsset theme = hud.Theme;
+
+            // 0..1.9 s tras salir de parada -> apagado
+            secondsLeftField.SetValue(session, 0f);
+            hud.RefreshAll();
+            Assert.That(session.IsStopRequestedActive, Is.False);
+            Assert.That(nextStopBorder.color, Is.EqualTo(theme.BorderGranite));
+            Assert.That(stopRequestedPilot.text, Is.EqualTo("PARADA SOLICITADA"));
+            Assert.That(stopRequestedPilot.color.a, Is.LessThan(0.5f));
+
+            secondsLeftField.SetValue(session, 1.9f);
+            hud.RefreshAll();
+            Assert.That(session.IsStopRequestedActive, Is.False);
+            Assert.That(nextStopBorder.color, Is.EqualTo(theme.BorderGranite));
+
+            // >= 2.0 s tras salir de parada -> encendido en rojo fijo
+            secondsLeftField.SetValue(session, 2.0f);
+            hud.RefreshAll();
+            Assert.That(session.IsStopRequestedActive, Is.True);
+            Assert.That(nextStopBorder.color, Is.EqualTo(theme.AlertRed));
+            Assert.That(stopRequestedPilot.color.r, Is.GreaterThan(0.9f));
+            Assert.That(stopRequestedPilot.color.a, Is.EqualTo(1f).Within(0.01f));
+
+            // Al entrar en la parada -> se apaga
+            GameObject stopZoneGo = new GameObject("DummyStopTrigger");
+            _createdObjects.Add(stopZoneGo);
+            StopZoneTrigger dummyTrigger = stopZoneGo.AddComponent<StopZoneTrigger>();
+            activeTriggerField.SetValue(session, dummyTrigger);
+            hud.RefreshAll();
+            Assert.That(session.IsBusInAnyStopZone, Is.True);
+            Assert.That(session.IsStopRequestedActive, Is.False);
+            Assert.That(nextStopBorder.color, Is.EqualTo(theme.BorderGranite));
+            Assert.That(stopRequestedPilot.color.a, Is.LessThan(0.5f));
+
+            // Baja el pasajero de parada 1, avanza a parada 2, sale de la zona y tras 2.0 s se reactiva para parada 2
+            Assert.That(session.Passengers.AlightOne(1), Is.True);
+            lastPassedField.SetValue(session, 1);
+            Assert.That(session.NextExpectedStopIndex, Is.EqualTo(2));
+            activeTriggerField.SetValue(session, null);
+            secondsLeftField.SetValue(session, 1.5f);
+            hud.RefreshAll();
+            Assert.That(session.IsStopRequestedActive, Is.False);
+
+            secondsLeftField.SetValue(session, 2.0f);
+            hud.RefreshAll();
+            Assert.That(session.IsStopRequestedActive, Is.True);
+            Assert.That(nextStopBorder.color, Is.EqualTo(theme.AlertRed));
+            Assert.That(stopRequestedPilot.color.a, Is.EqualTo(1f).Within(0.01f));
         }
     }
 }

@@ -1,6 +1,9 @@
+using System.Reflection;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Input;
+using CampusBusDriver.Runtime.Session;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
@@ -168,6 +171,80 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             dynamics.SetPassengerCount(-5);
             Assert.That(dynamics.CurrentPassengerCount, Is.EqualTo(0));
             Assert.That(dynamics.CurrentMass, Is.EqualTo(9000f));
+        }
+
+        [Test]
+        public void BusController_SpeedLimiter_AttenuatesThrottleNearTargetAndAllowsExceedingWhenToggledOff()
+        {
+            var rb = _busGo.AddComponent<Rigidbody>();
+            var inputReader = _busGo.AddComponent<BusInputReader>();
+            inputReader.ReadHardwareInput = false;
+
+            var rearLeftGo = new GameObject("RearLeftWheel");
+            rearLeftGo.transform.SetParent(_busGo.transform, false);
+            var rearLeftWheel = rearLeftGo.AddComponent<WheelCollider>();
+
+            var rearRightGo = new GameObject("RearRightWheel");
+            rearRightGo.transform.SetParent(_busGo.transform, false);
+            var rearRightWheel = rearRightGo.AddComponent<WheelCollider>();
+
+            var controller = _busGo.AddComponent<BusController>();
+            var controllerSo = new SerializedObject(controller);
+            controllerSo.FindProperty("_inputReader").objectReferenceValue = inputReader;
+            controllerSo.FindProperty("_rearLeftWheel").objectReferenceValue = rearLeftWheel;
+            controllerSo.FindProperty("_rearRightWheel").objectReferenceValue = rearRightWheel;
+            controllerSo.ApplyModifiedPropertiesWithoutUndo();
+
+            var sessionGo = new GameObject("TestSession_SpeedLimiter");
+            try
+            {
+                var session = sessionGo.AddComponent<ShiftSessionController>();
+                session.SetBusController(controller);
+                session.SetInputReader(inputReader);
+                session.Initialize();
+
+                controller.SpeedLimiterTargetKmh = 30f;
+                Assert.That(controller.SpeedLimiterEnabled, Is.True);
+                Assert.That(session.IsSpeedLimiterEnabled, Is.True);
+
+                MethodInfo applyDriveMethod = typeof(BusController).GetMethod(
+                    "ApplyDriveAndBraking",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(applyDriveMethod, Is.Not.Null, "No se encontró ApplyDriveAndBraking en BusController.");
+
+                inputReader.SetDirectInputs(1.0f, 0.0f, 0.0f, false);
+
+                // A 29 km/h (cerca del objetivo de 30 km/h) con limitador ON: atenúa el par motor (~40%)
+                rb.linearVelocity = Vector3.forward * (29f / 3.6f);
+                applyDriveMethod.Invoke(controller, null);
+                float limitedTorqueAt29 = controller.LastAppliedMotorTorque;
+                Assert.That(limitedTorqueAt29, Is.GreaterThan(0f));
+
+                // A 30.5 km/h con limitador ON: corta el par motor a 0 para no superar el límite
+                rb.linearVelocity = Vector3.forward * (30.5f / 3.6f);
+                applyDriveMethod.Invoke(controller, null);
+                Assert.That(controller.LastAppliedMotorTorque, Is.EqualTo(0f));
+
+                // Al alternar mediante TriggerToggleSpeedLimiter() -> limitador OFF
+                inputReader.TriggerToggleSpeedLimiter();
+                Assert.That(session.IsSpeedLimiterEnabled, Is.False);
+                Assert.That(controller.SpeedLimiterEnabled, Is.False);
+
+                // A 29 km/h con limitador OFF: par motor completo (> que atenuado)
+                rb.linearVelocity = Vector3.forward * (29f / 3.6f);
+                applyDriveMethod.Invoke(controller, null);
+                float unlimitedTorqueAt29 = controller.LastAppliedMotorTorque;
+                Assert.That(unlimitedTorqueAt29, Is.GreaterThan(limitedTorqueAt29));
+
+                // A 30.5 km/h con limitador OFF: mantiene par motor positivo para superar los 30 km/h
+                rb.linearVelocity = Vector3.forward * (30.5f / 3.6f);
+                applyDriveMethod.Invoke(controller, null);
+                Assert.That(controller.LastAppliedMotorTorque, Is.GreaterThan(0f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(sessionGo);
+            }
         }
     }
 }
