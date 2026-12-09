@@ -1,0 +1,962 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using CampusBusDriver.Core.Events;
+using CampusBusDriver.Core.Traffic;
+using CampusBusDriver.Editor.Scaffolding;
+using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Session;
+using CampusBusDriver.Runtime.Traffic;
+using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
+using TMPro;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+
+namespace CampusBusDriver.Editor.Tooling
+{
+    public static class UiFixesSyncTool
+    {
+        private const string MainMenuScenePath = "Assets/Scenes/MainMenuScene.unity";
+        private const string CaceresScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
+
+        public static string ApplyTask045UiFixesToScenes(string argsJson = null)
+        {
+            string dialResult = CampusUiAssetPipeline.RegenerateSpeedometerDialTextureOnly();
+
+            CampusUiThemeAsset theme = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(CampusUiAssetPipeline.ThemeAssetPath);
+            theme = CampusUiThemeAsset.Resolve(theme);
+
+            int mainMenuButtonsUpdated = 0;
+            bool mainMenuSaved = false;
+            Scene mainMenuScene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
+            if (mainMenuScene.IsValid())
+            {
+                mainMenuButtonsUpdated += ConfigureHoverOnlyOnSceneObject(mainMenuScene, "Btn_OpenAnnualCalendar", theme) ? 1 : 0;
+                mainMenuButtonsUpdated += ConfigureHoverOnlyOnSceneObject(mainMenuScene, "Btn_ExitToProfiles", theme) ? 1 : 0;
+                mainMenuSaved = EditorSceneManager.SaveScene(mainMenuScene);
+            }
+
+            bool speedLimiterUpdated = false;
+            int pauseButtonsUpdated = 0;
+            int pauseAudioCopied = 0;
+            bool caceresSaved = false;
+            Scene caceresScene = EditorSceneManager.OpenScene(CaceresScenePath, OpenSceneMode.Single);
+            if (caceresScene.IsValid())
+            {
+                speedLimiterUpdated = FixSpeedLimiterValueText(caceresScene);
+
+                Transform cardPauseTicket = FindTransformByPathOrName(caceresScene, "Panel_PauseMenu/Card_PauseTicket", "Card_PauseTicket");
+                if (cardPauseTicket != null)
+                {
+                    Transform resumeTf = cardPauseTicket.Find("Btn_Resume");
+                    ThemedButton resumeThemedBtn = resumeTf != null ? resumeTf.GetComponent<ThemedButton>() : null;
+
+                    string[] pauseButtonNames = { "Btn_Help", "Btn_Settings", "Btn_Restart" };
+                    foreach (string btnName in pauseButtonNames)
+                    {
+                        Transform btnTf = cardPauseTicket.Find(btnName);
+                        if (btnTf == null)
+                        {
+                            continue;
+                        }
+
+                        ThemedButton themedBtn = btnTf.GetComponent<ThemedButton>()
+                            ?? btnTf.gameObject.AddComponent<ThemedButton>();
+                        themedBtn.ConfigureHoverOnly(theme);
+
+                        if (resumeThemedBtn != null && CopyThemedButtonAudio(resumeThemedBtn, themedBtn))
+                        {
+                            pauseAudioCopied++;
+                        }
+
+                        EditorUtility.SetDirty(themedBtn);
+                        EditorUtility.SetDirty(btnTf.gameObject);
+                        pauseButtonsUpdated++;
+                    }
+                }
+
+                caceresSaved = EditorSceneManager.SaveScene(caceresScene);
+            }
+
+            AssetDatabase.SaveAssets();
+
+            return $"{{\"ok\":true,\"dial\":{dialResult},\"mainMenuSaved\":{(mainMenuSaved ? "true" : "false")},\"mainMenuButtonsUpdated\":{mainMenuButtonsUpdated},\"caceresSaved\":{(caceresSaved ? "true" : "false")},\"speedLimiterUpdated\":{(speedLimiterUpdated ? "true" : "false")},\"pauseButtonsUpdated\":{pauseButtonsUpdated},\"pauseAudioCopied\":{pauseAudioCopied}}}";
+        }
+
+        public static string ApplyTask046CorrectionsToScenes(string argsJson = null)
+        {
+            CampusUiThemeAsset theme = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(CampusUiAssetPipeline.ThemeAssetPath);
+            theme = CampusUiThemeAsset.Resolve(theme);
+
+            int mainMenuButtonsUpdated = 0;
+            bool mainMenuSaved = false;
+            Scene mainMenuScene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
+            if (mainMenuScene.IsValid())
+            {
+                Transform annualTf = FindTransformByName(mainMenuScene, "Btn_OpenAnnualCalendar");
+                if (annualTf != null)
+                {
+                    DestroyComponentIfExists<ThemedButton>(annualTf.gameObject);
+                    UiButtonHoverAnimator hoverAnim = annualTf.GetComponent<UiButtonHoverAnimator>()
+                        ?? annualTf.gameObject.AddComponent<UiButtonHoverAnimator>();
+                    hoverAnim.Configure(theme);
+
+                    Image img = annualTf.GetComponent<Image>();
+                    if (img != null)
+                    {
+                        img.color = new Color(0.15294118f, 0.14117648f, 0.1254902f, 1f);
+                        EditorUtility.SetDirty(img);
+                    }
+
+                    Outline outline = annualTf.GetComponent<Outline>();
+                    if (outline != null)
+                    {
+                        outline.enabled = true;
+                        EditorUtility.SetDirty(outline);
+                    }
+
+                    Button btn = annualTf.GetComponent<Button>();
+                    if (btn != null)
+                    {
+                        btn.transition = Selectable.Transition.ColorTint;
+                        ColorBlock colors = btn.colors;
+                        colors.normalColor = new Color(1f, 1f, 1f, 1f);
+                        colors.highlightedColor = new Color(0.9937255f, 0.9441569f, 0.86196077f, 1f);
+                        colors.pressedColor = new Color(0.8403922f, 0.8352157f, 0.8283137f, 1f);
+                        colors.selectedColor = new Color(1f, 1f, 1f, 1f);
+                        colors.disabledColor = new Color(0.16470589f, 0.14901961f, 0.13333334f, 0.72156864f);
+                        colors.colorMultiplier = 1f;
+                        colors.fadeDuration = theme.HoverTransitionSeconds;
+                        btn.colors = colors;
+                        EditorUtility.SetDirty(btn);
+                    }
+
+                    TMP_Text tmp = annualTf.GetComponentInChildren<TMP_Text>(true);
+                    if (tmp != null)
+                    {
+                        tmp.color = new Color(0.9607843f, 0.6509804f, 0.13725491f, 1f);
+                        tmp.fontSize = 24f;
+                        EditorUtility.SetDirty(tmp);
+                    }
+
+                    EditorUtility.SetDirty(hoverAnim);
+                    EditorUtility.SetDirty(annualTf.gameObject);
+                    mainMenuButtonsUpdated++;
+                }
+
+                Transform exitTf = FindTransformByName(mainMenuScene, "Btn_ExitToProfiles");
+                if (exitTf != null)
+                {
+                    DestroyComponentIfExists<ThemedButton>(exitTf.gameObject);
+                    UiButtonHoverAnimator hoverAnim = exitTf.GetComponent<UiButtonHoverAnimator>()
+                        ?? exitTf.gameObject.AddComponent<UiButtonHoverAnimator>();
+                    hoverAnim.Configure(theme);
+
+                    Button btn = exitTf.GetComponent<Button>();
+                    if (btn != null)
+                    {
+                        ColorBlock colors = btn.colors;
+                        colors.normalColor = Color.clear;
+                        colors.highlightedColor = Color.clear;
+                        colors.pressedColor = Color.clear;
+                        colors.selectedColor = Color.clear;
+                        colors.disabledColor = Color.clear;
+                        colors.colorMultiplier = 1f;
+                        btn.colors = colors;
+                        EditorUtility.SetDirty(btn);
+                    }
+
+                    TMP_Text tmp = exitTf.GetComponentInChildren<TMP_Text>(true);
+                    if (tmp != null)
+                    {
+                        tmp.fontSize = 18f;
+                        tmp.color = new Color(0.95686275f, 0.9372549f, 0.9019608f, 1f);
+                        EditorUtility.SetDirty(tmp);
+                    }
+
+                    EditorUtility.SetDirty(hoverAnim);
+                    EditorUtility.SetDirty(exitTf.gameObject);
+                    mainMenuButtonsUpdated++;
+                }
+
+                mainMenuSaved = EditorSceneManager.SaveScene(mainMenuScene);
+            }
+
+            int pauseButtonsUpdated = 0;
+            bool shiftInfoUpdated = false;
+            bool caceresSaved = false;
+            Scene caceresScene = EditorSceneManager.OpenScene(CaceresScenePath, OpenSceneMode.Single);
+            if (caceresScene.IsValid())
+            {
+                Transform cardPauseTicket = FindTransformByPathOrName(caceresScene, "Panel_PauseMenu/Card_PauseTicket", "Card_PauseTicket");
+                if (cardPauseTicket != null)
+                {
+                    Transform resumeTf = cardPauseTicket.Find("Btn_Resume");
+                    ExtractButtonAudio(resumeTf, out AudioSource audioSource, out AudioClip hoverClip, out AudioClip clickClip);
+
+                    (string name, LabelTone tone)[] pauseButtons =
+                    {
+                        ("Btn_Help", LabelTone.Amber),
+                        ("Btn_Settings", LabelTone.OnPaper),
+                        ("Btn_Restart", LabelTone.Alert)
+                    };
+
+                    Color disabledColor = new Color(0.43137255f, 0.40392157f, 0.37254903f, 1f);
+                    foreach ((string btnName, LabelTone tone) in pauseButtons)
+                    {
+                        Transform btnTf = cardPauseTicket.Find(btnName);
+                        if (btnTf == null)
+                        {
+                            continue;
+                        }
+
+                        DestroyComponentIfExists<ThemedButton>(btnTf.gameObject);
+                        UiButtonHoverAnimator hoverAnim = btnTf.GetComponent<UiButtonHoverAnimator>()
+                            ?? btnTf.gameObject.AddComponent<UiButtonHoverAnimator>();
+                        hoverAnim.Configure(theme, audioSource, hoverClip, clickClip);
+
+                        Color accent = theme.GetLabelColor(tone);
+
+                        Image img = btnTf.GetComponent<Image>();
+                        if (img != null)
+                        {
+                            img.color = Color.white;
+                            EditorUtility.SetDirty(img);
+                        }
+
+                        Outline outline = btnTf.GetComponent<Outline>();
+                        if (outline != null)
+                        {
+                            outline.enabled = true;
+                            outline.effectColor = accent;
+                            EditorUtility.SetDirty(outline);
+                        }
+
+                        Button btn = btnTf.GetComponent<Button>();
+                        if (btn != null)
+                        {
+                            btn.transition = Selectable.Transition.ColorTint;
+                            ColorBlock colors = btn.colors;
+                            colors.normalColor = accent;
+                            colors.highlightedColor = Color.Lerp(accent, Color.white, 0.22f);
+                            colors.pressedColor = Color.Lerp(accent, Color.black, 0.20f);
+                            colors.selectedColor = accent;
+                            colors.disabledColor = disabledColor;
+                            colors.colorMultiplier = 1f;
+                            colors.fadeDuration = theme.HoverTransitionSeconds;
+                            btn.colors = colors;
+                            EditorUtility.SetDirty(btn);
+                        }
+
+                        TMP_Text tmp = btnTf.GetComponentInChildren<TMP_Text>(true);
+                        if (tmp != null)
+                        {
+                            tmp.color = accent;
+                            EditorUtility.SetDirty(tmp);
+                        }
+
+                        EditorUtility.SetDirty(hoverAnim);
+                        EditorUtility.SetDirty(btnTf.gameObject);
+                        pauseButtonsUpdated++;
+                    }
+                }
+
+                Transform canvasHud = FindTransformByName(caceresScene, "Canvas_HUD");
+                if (canvasHud != null)
+                {
+                    GameObject shiftInfoGo = DrivingHudScaffoldBuilder.EnsureShiftInfoPanelInHud(canvasHud, theme);
+                    shiftInfoUpdated = shiftInfoGo != null;
+                }
+
+                caceresSaved = EditorSceneManager.SaveScene(caceresScene);
+            }
+
+            AssetDatabase.SaveAssets();
+
+            return $"{{\"ok\":true,\"mainMenuSaved\":{(mainMenuSaved ? "true" : "false")},\"mainMenuButtonsUpdated\":{mainMenuButtonsUpdated},\"caceresSaved\":{(caceresSaved ? "true" : "false")},\"pauseButtonsUpdated\":{pauseButtonsUpdated},\"shiftInfoUpdated\":{(shiftInfoUpdated ? "true" : "false")}}}";
+        }
+
+        private static void DestroyComponentIfExists<T>(GameObject target) where T : Component
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            T existing = target.GetComponent<T>();
+            if (existing != null)
+            {
+                UnityEngine.Object.DestroyImmediate(existing);
+            }
+        }
+
+        private static void ExtractButtonAudio(
+            Transform sourceTf,
+            out AudioSource audioSource,
+            out AudioClip hoverClip,
+            out AudioClip clickClip)
+        {
+            audioSource = null;
+            hoverClip = null;
+            clickClip = null;
+            if (sourceTf == null)
+            {
+                return;
+            }
+
+            Component sourceComp = (Component)sourceTf.GetComponent<UiButtonHoverAnimator>()
+                ?? sourceTf.GetComponent<ThemedButton>();
+            if (sourceComp == null)
+            {
+                return;
+            }
+
+            var so = new SerializedObject(sourceComp);
+            audioSource = so.FindProperty("_audioSource")?.objectReferenceValue as AudioSource;
+            hoverClip = so.FindProperty("_hoverClip")?.objectReferenceValue as AudioClip;
+            clickClip = so.FindProperty("_clickClip")?.objectReferenceValue as AudioClip;
+        }
+
+        private static bool ConfigureHoverOnlyOnSceneObject(Scene scene, string objectName, CampusUiThemeAsset theme)
+        {
+            Transform target = FindTransformByName(scene, objectName);
+            if (target == null)
+            {
+                return false;
+            }
+
+            ThemedButton themedBtn = target.GetComponent<ThemedButton>()
+                ?? target.gameObject.AddComponent<ThemedButton>();
+            themedBtn.ConfigureHoverOnly(theme);
+            EditorUtility.SetDirty(themedBtn);
+            EditorUtility.SetDirty(target.gameObject);
+            return true;
+        }
+
+        private static bool FixSpeedLimiterValueText(Scene scene)
+        {
+            Transform valueTf = FindTransformByPathOrName(
+                scene,
+                "Canvas_HUD/Panel_StatusIndicators/Indicator_SpeedLimiter/Text_SpeedLimiterValue",
+                null);
+
+            if (valueTf == null)
+            {
+                Transform indicatorTf = FindTransformByName(scene, "Indicator_SpeedLimiter");
+                if (indicatorTf != null)
+                {
+                    valueTf = indicatorTf.Find("Text_SpeedLimiterValue");
+                }
+            }
+
+            if (valueTf == null)
+            {
+                return false;
+            }
+
+            RectTransform rt = valueTf.GetComponent<RectTransform>();
+            if (rt != null)
+            {
+                rt.sizeDelta = new Vector2(48f, 28f);
+                EditorUtility.SetDirty(rt);
+            }
+
+            TMP_Text tmpText = valueTf.GetComponent<TMP_Text>();
+            if (tmpText != null)
+            {
+                tmpText.enableAutoSizing = true;
+                tmpText.fontSizeMin = 15f;
+                tmpText.fontSizeMax = 24f;
+                tmpText.textWrappingMode = TextWrappingModes.NoWrap;
+                EditorUtility.SetDirty(tmpText);
+            }
+
+            EditorUtility.SetDirty(valueTf.gameObject);
+            return rt != null && tmpText != null;
+        }
+
+        private static bool CopyThemedButtonAudio(ThemedButton source, ThemedButton destination)
+        {
+            if (source == null || destination == null)
+            {
+                return false;
+            }
+
+            var srcSo = new SerializedObject(source);
+            var dstSo = new SerializedObject(destination);
+
+            bool copiedAny = false;
+            string[] audioProps = { "_audioSource", "_hoverClip", "_clickClip" };
+            foreach (string propName in audioProps)
+            {
+                SerializedProperty srcProp = srcSo.FindProperty(propName);
+                SerializedProperty dstProp = dstSo.FindProperty(propName);
+                if (srcProp != null && dstProp != null && srcProp.objectReferenceValue != null)
+                {
+                    dstProp.objectReferenceValue = srcProp.objectReferenceValue;
+                    copiedAny = true;
+                }
+            }
+
+            if (copiedAny)
+            {
+                dstSo.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            return copiedAny;
+        }
+
+        private static Transform FindTransformByPathOrName(Scene scene, string relativePath, string fallbackName)
+        {
+            if (!string.IsNullOrEmpty(relativePath))
+            {
+                string[] segments = relativePath.Split('/');
+                if (segments.Length > 0)
+                {
+                    Transform current = FindTransformByName(scene, segments[0]);
+                    for (int i = 1; i < segments.Length && current != null; i++)
+                    {
+                        current = current.Find(segments[i]);
+                    }
+
+                    if (current != null)
+                    {
+                        return current;
+                    }
+                }
+            }
+
+            return string.IsNullOrEmpty(fallbackName) ? null : FindTransformByName(scene, fallbackName);
+        }
+
+        private static Transform FindTransformByName(Scene scene, string targetName)
+        {
+            var queue = new Queue<Transform>();
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                queue.Enqueue(root.transform);
+            }
+
+            while (queue.Count > 0)
+            {
+                Transform current = queue.Dequeue();
+                if (string.Equals(current.name, targetName, StringComparison.Ordinal))
+                {
+                    return current;
+                }
+
+                for (int i = 0; i < current.childCount; i++)
+                {
+                    queue.Enqueue(current.GetChild(i));
+                }
+            }
+
+            return null;
+        }
+
+        public static string EnsureAbandonButtonHoverInIntegratedScene(string argsJson = null)
+        {
+            CampusUiThemeAsset theme = CampusUiThemeAsset.Resolve(
+                AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(CampusUiAssetPipeline.ThemeAssetPath));
+            Scene caceresScene = EditorSceneManager.OpenScene(CaceresScenePath, OpenSceneMode.Single);
+
+            Transform resumeTf = FindTransformByPathOrName(
+                caceresScene,
+                "Canvas_HUD/Panel_PauseMenu/Card_PauseTicket/Btn_Resume",
+                "Btn_Resume");
+            ExtractButtonAudio(resumeTf, out AudioSource resumeAudio, out AudioClip resumeHover, out AudioClip resumeClick);
+
+            Transform abandonTf = FindTransformByPathOrName(
+                caceresScene,
+                "Canvas_HUD/Panel_PauseMenu/Card_PauseTicket/Btn_Abandon",
+                "Btn_Abandon");
+            if (abandonTf == null)
+            {
+                return "{\"ok\":false,\"error\":\"Btn_Abandon not found\"}";
+            }
+
+            ThemedButton existingThemed = abandonTf.GetComponent<ThemedButton>();
+            if (existingThemed != null)
+            {
+                UnityEngine.Object.DestroyImmediate(existingThemed);
+            }
+
+            UiButtonHoverAnimator hoverAnimator = abandonTf.GetComponent<UiButtonHoverAnimator>()
+                ?? abandonTf.gameObject.AddComponent<UiButtonHoverAnimator>();
+            hoverAnimator.Configure(theme, resumeAudio, resumeHover, resumeClick);
+            EditorUtility.SetDirty(hoverAnimator);
+            EditorUtility.SetDirty(abandonTf.gameObject);
+
+            bool saved = EditorSceneManager.SaveScene(caceresScene);
+            return $"{{\"ok\":true,\"saved\":{(saved ? "true" : "false")}}}";
+        }
+
+        public static string ApplyTask047StartScreenFixesToScene(string argsJson = null)
+        {
+            Scene mainMenuScene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
+            if (!mainMenuScene.IsValid())
+            {
+                return "{\"ok\":false,\"error\":\"Failed to open MainMenuScene.unity\"}";
+            }
+
+            Transform startPanel = FindTransformByName(mainMenuScene, "Panel_StartScreen");
+            if (startPanel == null)
+            {
+                return "{\"ok\":false,\"error\":\"Panel_StartScreen not found\"}";
+            }
+
+            bool subtitleDestroyed = false;
+            Transform subtitleTf = startPanel.Find("Text_StartSubtitle");
+            if (subtitleTf != null)
+            {
+                UnityEngine.Object.DestroyImmediate(subtitleTf.gameObject);
+                subtitleDestroyed = true;
+            }
+
+            bool controllerCleared = false;
+            foreach (GameObject root in mainMenuScene.GetRootGameObjects())
+            {
+                MainMenuUIController controller = root.GetComponentInChildren<MainMenuUIController>(true);
+                if (controller != null)
+                {
+                    SerializedObject controllerSo = new SerializedObject(controller);
+                    SerializedProperty subtitleProp = controllerSo.FindProperty("_startSubtitleText");
+                    if (subtitleProp != null && subtitleProp.objectReferenceValue != null)
+                    {
+                        subtitleProp.objectReferenceValue = null;
+                        controllerSo.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(controller);
+                        controllerCleared = true;
+                    }
+                    break;
+                }
+            }
+
+            bool ledMoved = false;
+            Transform ledTf = startPanel.Find("Panel_StartLed");
+            if (ledTf != null && ledTf.TryGetComponent<RectTransform>(out RectTransform ledRt))
+            {
+                ledRt.anchoredPosition = new Vector2(120f, -525f);
+                EditorUtility.SetDirty(ledRt);
+                EditorUtility.SetDirty(ledTf.gameObject);
+                ledMoved = true;
+            }
+
+            bool ctaMoved = false;
+            Transform ctaTf = startPanel.Find("Card_StartCta");
+            if (ctaTf != null && ctaTf.TryGetComponent<RectTransform>(out RectTransform ctaRt))
+            {
+                ctaRt.anchoredPosition = new Vector2(120f, -705f);
+                EditorUtility.SetDirty(ctaRt);
+                EditorUtility.SetDirty(ctaTf.gameObject);
+                ctaMoved = true;
+            }
+
+            bool saved = EditorSceneManager.SaveScene(mainMenuScene);
+            AssetDatabase.SaveAssets();
+
+            return $"{{\"ok\":true,\"saved\":{(saved ? "true" : "false")},\"subtitleDestroyed\":{(subtitleDestroyed ? "true" : "false")},\"controllerCleared\":{(controllerCleared ? "true" : "false")},\"ledMoved\":{(ledMoved ? "true" : "false")},\"ctaMoved\":{(ctaMoved ? "true" : "false")}}}";
+        }
+
+        [Serializable]
+        private sealed class SpeedLimiterAuditArgs
+        {
+            public bool dryRun = true;
+        }
+
+        public static string AuditAndFixSpeedLimiterInIntegratedScene(string argsJson = null)
+        {
+            const string trafficAssetPath = "Assets/Data/Traffic/CaceresTrafficNetwork.asset";
+
+            bool dryRun = true;
+            if (!string.IsNullOrWhiteSpace(argsJson))
+            {
+                try
+                {
+                    SpeedLimiterAuditArgs parsed = JsonUtility.FromJson<SpeedLimiterAuditArgs>(argsJson);
+                    if (parsed != null)
+                    {
+                        dryRun = parsed.dryRun;
+                    }
+                }
+                catch
+                {
+                    dryRun = true;
+                }
+            }
+
+            Scene caceresScene = EditorSceneManager.OpenScene(CaceresScenePath, OpenSceneMode.Single);
+            if (!caceresScene.IsValid())
+            {
+                return "{\"ok\":false,\"error\":\"Failed to open CaceresCampusIntegrated.unity\"}";
+            }
+
+            DrivingHUDController hudController = FindComponentInScene<DrivingHUDController>(caceresScene);
+            ShiftSessionController sessionController = FindComponentInScene<ShiftSessionController>(caceresScene);
+            BusController sceneBusController = FindComponentInScene<BusController>(caceresScene);
+            TrafficNetworkSceneAnchor networkAnchor = FindComponentInScene<TrafficNetworkSceneAnchor>(caceresScene);
+            TrafficNetworkAsset defaultTrafficAsset = AssetDatabase.LoadAssetAtPath<TrafficNetworkAsset>(trafficAssetPath);
+
+            Transform indicatorTf = FindTransformByPathOrName(
+                caceresScene,
+                "Canvas_HUD/Panel_StatusIndicators/Indicator_SpeedLimiter",
+                "Indicator_SpeedLimiter");
+
+            var indicatorTmpTexts = new List<string>();
+            if (indicatorTf != null)
+            {
+                TMP_Text[] tmps = indicatorTf.GetComponentsInChildren<TMP_Text>(true);
+                for (int i = 0; i < tmps.Length; i++)
+                {
+                    indicatorTmpTexts.Add(GetHierarchyPath(tmps[i].transform));
+                }
+            }
+
+            bool hudFound = hudController != null;
+            bool valueTextBound = false;
+            string valueTextPath = "";
+            bool bgImageBound = false;
+            string bgImagePath = "";
+            bool alertRingBound = false;
+            string alertRingPath = "";
+            bool hudSessionBound = false;
+
+            var fixedFields = new List<string>();
+
+            if (hudController != null)
+            {
+                var hudSo = new SerializedObject(hudController);
+                SerializedProperty valueTextProp = hudSo.FindProperty("_speedLimiterValueText");
+                SerializedProperty bgImageProp = hudSo.FindProperty("_speedLimiterBgImage");
+                SerializedProperty alertRingProp = hudSo.FindProperty("_speedLimiterAlertRingImage");
+                SerializedProperty hudSessionProp = hudSo.FindProperty("_sessionController");
+
+                if (!dryRun)
+                {
+                    bool hudModified = false;
+
+                    Transform expectedValueTf = indicatorTf != null ? indicatorTf.Find("Text_SpeedLimiterValue") : null;
+                    TMP_Text expectedValueTmp = expectedValueTf != null ? expectedValueTf.GetComponent<TMP_Text>() : null;
+                    if (expectedValueTmp != null && valueTextProp != null && valueTextProp.objectReferenceValue != expectedValueTmp)
+                    {
+                        valueTextProp.objectReferenceValue = expectedValueTmp;
+                        fixedFields.Add("DrivingHUDController._speedLimiterValueText");
+                        hudModified = true;
+                    }
+
+                    Transform expectedBgTf = indicatorTf != null ? indicatorTf.Find("Img_SpeedLimiterBg") : null;
+                    Image expectedBgImg = expectedBgTf != null ? expectedBgTf.GetComponent<Image>() : null;
+                    if (expectedBgImg != null && bgImageProp != null && bgImageProp.objectReferenceValue == null)
+                    {
+                        bgImageProp.objectReferenceValue = expectedBgImg;
+                        fixedFields.Add("DrivingHUDController._speedLimiterBgImage");
+                        hudModified = true;
+                    }
+
+                    Transform expectedRingTf = indicatorTf != null ? indicatorTf.Find("Img_SpeedLimiterAlertRing") : null;
+                    Image expectedRingImg = expectedRingTf != null ? expectedRingTf.GetComponent<Image>() : null;
+                    if (expectedRingImg != null && alertRingProp != null && alertRingProp.objectReferenceValue == null)
+                    {
+                        alertRingProp.objectReferenceValue = expectedRingImg;
+                        fixedFields.Add("DrivingHUDController._speedLimiterAlertRingImage");
+                        hudModified = true;
+                    }
+
+                    if (sessionController != null && hudSessionProp != null && hudSessionProp.objectReferenceValue == null)
+                    {
+                        hudSessionProp.objectReferenceValue = sessionController;
+                        fixedFields.Add("DrivingHUDController._sessionController");
+                        hudModified = true;
+                    }
+
+                    if (hudModified)
+                    {
+                        hudSo.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(hudController);
+                    }
+                }
+
+                TMP_Text boundValueText = valueTextProp != null ? valueTextProp.objectReferenceValue as TMP_Text : null;
+                Image boundBgImage = bgImageProp != null ? bgImageProp.objectReferenceValue as Image : null;
+                Image boundAlertRing = alertRingProp != null ? alertRingProp.objectReferenceValue as Image : null;
+                ShiftSessionController boundHudSession = hudSessionProp != null ? hudSessionProp.objectReferenceValue as ShiftSessionController : null;
+
+                valueTextBound = boundValueText != null;
+                valueTextPath = boundValueText != null ? GetHierarchyPath(boundValueText.transform) : "";
+                bgImageBound = boundBgImage != null;
+                bgImagePath = boundBgImage != null ? GetHierarchyPath(boundBgImage.transform) : "";
+                alertRingBound = boundAlertRing != null;
+                alertRingPath = boundAlertRing != null ? GetHierarchyPath(boundAlertRing.transform) : "";
+                hudSessionBound = boundHudSession != null;
+            }
+
+            bool sessionFound = sessionController != null;
+            bool trafficAssetAssigned = false;
+            string trafficAssetPathInSession = "";
+            bool anchorFound = networkAnchor != null;
+            bool anchorHasAsset = networkAnchor != null && networkAnchor.NetworkAsset != null;
+            string anchorAssetPath = anchorHasAsset ? AssetDatabase.GetAssetPath(networkAnchor.NetworkAsset) : "";
+            string overrideDailyEventId = "";
+            int daySeed = 0;
+            bool sessionBusBound = false;
+            string sessionBusPath = "";
+            TrafficNetworkAsset effectiveTrafficAsset = null;
+
+            if (sessionController != null)
+            {
+                var sessionSo = new SerializedObject(sessionController);
+                SerializedProperty trafficProp = sessionSo.FindProperty("_trafficNetworkAsset");
+                SerializedProperty overrideEventProp = sessionSo.FindProperty("_overrideDailyEventId");
+                SerializedProperty daySeedProp = sessionSo.FindProperty("_daySeed");
+                SerializedProperty busProp = sessionSo.FindProperty("_busController");
+
+                if (!dryRun)
+                {
+                    bool sessionModified = false;
+                    TrafficNetworkAsset fallbackAsset = networkAnchor != null && networkAnchor.NetworkAsset != null
+                        ? networkAnchor.NetworkAsset
+                        : defaultTrafficAsset;
+
+                    if (fallbackAsset != null && trafficProp != null && trafficProp.objectReferenceValue == null)
+                    {
+                        trafficProp.objectReferenceValue = fallbackAsset;
+                        fixedFields.Add("ShiftSessionController._trafficNetworkAsset");
+                        sessionModified = true;
+                    }
+
+                    if (sceneBusController != null && busProp != null && busProp.objectReferenceValue == null)
+                    {
+                        busProp.objectReferenceValue = sceneBusController;
+                        fixedFields.Add("ShiftSessionController._busController");
+                        sessionModified = true;
+                    }
+
+                    if (sessionModified)
+                    {
+                        sessionSo.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(sessionController);
+                    }
+                }
+
+                TrafficNetworkAsset boundTraffic = trafficProp != null ? trafficProp.objectReferenceValue as TrafficNetworkAsset : null;
+                BusController boundBus = busProp != null ? busProp.objectReferenceValue as BusController : null;
+
+                trafficAssetAssigned = boundTraffic != null;
+                trafficAssetPathInSession = boundTraffic != null ? AssetDatabase.GetAssetPath(boundTraffic) : "";
+                overrideDailyEventId = overrideEventProp != null ? (overrideEventProp.stringValue ?? "") : "";
+                daySeed = daySeedProp != null ? daySeedProp.intValue : 0;
+                sessionBusBound = boundBus != null;
+                sessionBusPath = boundBus != null ? GetHierarchyPath(boundBus.transform) : "";
+                effectiveTrafficAsset = boundTraffic != null
+                    ? boundTraffic
+                    : (networkAnchor != null && networkAnchor.NetworkAsset != null ? networkAnchor.NetworkAsset : defaultTrafficAsset);
+            }
+
+            BusController busForSpawn = sceneBusController;
+            if (sessionController != null)
+            {
+                var sessionSoRead = new SerializedObject(sessionController);
+                BusController boundBus = sessionSoRead.FindProperty("_busController")?.objectReferenceValue as BusController;
+                if (boundBus != null)
+                {
+                    busForSpawn = boundBus;
+                }
+            }
+
+            float dailyEventSpeedOffsetKmh = 0f;
+            string resolvedDailyEventId = "";
+            DailyEventCatalog catalog = DailyEventCatalog.CreateDefault();
+            if (!string.IsNullOrWhiteSpace(overrideDailyEventId) &&
+                catalog.TryGetById(overrideDailyEventId, out DailyEventDefinition overriddenEvent))
+            {
+                dailyEventSpeedOffsetKmh = (float)overriddenEvent.SpeedLimitOffsetKmh;
+                resolvedDailyEventId = overriddenEvent.Id;
+            }
+            else
+            {
+                DailyEventDefinition selectedEvent = catalog.SelectForDay(daySeed);
+                dailyEventSpeedOffsetKmh = (float)selectedEvent.SpeedLimitOffsetKmh;
+                resolvedDailyEventId = selectedEvent.Id;
+            }
+
+            bool hasBusSpawn = busForSpawn != null;
+            Vector3 spawnPos = hasBusSpawn ? busForSpawn.transform.position : Vector3.zero;
+            Vector3 spawnFwd = hasBusSpawn ? busForSpawn.transform.forward : Vector3.forward;
+            RoadSpeedLimitSample spawnSample = new RoadSpeedLimitSample(50f, 55f, false);
+
+            if (effectiveTrafficAsset != null && hasBusSpawn)
+            {
+                IReadOnlyList<TrafficLaneDefinition> lanes = effectiveTrafficAsset.ToCoreGraph().Lanes;
+                var resolver = new BusRoadSpeedLimitResolver(lanes, 50f);
+                spawnSample = resolver.Resolve(
+                    spawnPos.x,
+                    spawnPos.z,
+                    spawnFwd.x,
+                    spawnFwd.z,
+                    dailyEventSpeedOffsetKmh,
+                    50f);
+            }
+
+            TrafficNetworkAsset assetToInspect = defaultTrafficAsset != null ? defaultTrafficAsset : effectiveTrafficAsset;
+            var speedCounts = new SortedDictionary<int, int>();
+            int totalLanes = 0;
+            if (assetToInspect != null)
+            {
+                IReadOnlyList<TrafficLaneDefinition> lanes = assetToInspect.ToCoreGraph().Lanes;
+                totalLanes = lanes.Count;
+                for (int i = 0; i < lanes.Count; i++)
+                {
+                    int roundedSpeed = Mathf.RoundToInt(lanes[i].Spec.SpeedLimitKmh);
+                    if (speedCounts.TryGetValue(roundedSpeed, out int count))
+                    {
+                        speedCounts[roundedSpeed] = count + 1;
+                    }
+                    else
+                    {
+                        speedCounts[roundedSpeed] = 1;
+                    }
+                }
+            }
+
+            bool sceneSaved = false;
+            if (!dryRun && fixedFields.Count > 0)
+            {
+                sceneSaved = EditorSceneManager.SaveScene(caceresScene);
+                AssetDatabase.SaveAssets();
+            }
+
+            var sb = new StringBuilder();
+            sb.Append('{');
+            sb.Append("\"ok\":true");
+            sb.Append(",\"dryRun\":").Append(dryRun ? "true" : "false");
+            sb.Append(",\"sceneSaved\":").Append(sceneSaved ? "true" : "false");
+            sb.Append(",\"fixedFields\":").Append(ToJsonStringArray(fixedFields));
+
+            sb.Append(",\"drivingHud\":{");
+            sb.Append("\"found\":").Append(hudFound ? "true" : "false");
+            sb.Append(",\"speedLimiterValueTextBound\":").Append(valueTextBound ? "true" : "false");
+            sb.Append(",\"speedLimiterValueTextPath\":\"").Append(EscapeJson(valueTextPath)).Append('"');
+            sb.Append(",\"speedLimiterBgImageBound\":").Append(bgImageBound ? "true" : "false");
+            sb.Append(",\"speedLimiterBgImagePath\":\"").Append(EscapeJson(bgImagePath)).Append('"');
+            sb.Append(",\"speedLimiterAlertRingImageBound\":").Append(alertRingBound ? "true" : "false");
+            sb.Append(",\"speedLimiterAlertRingImagePath\":\"").Append(EscapeJson(alertRingPath)).Append('"');
+            sb.Append(",\"sessionControllerBound\":").Append(hudSessionBound ? "true" : "false");
+            sb.Append(",\"indicatorSpeedLimiterFound\":").Append(indicatorTf != null ? "true" : "false");
+            sb.Append(",\"indicatorTmpTextCount\":").Append(indicatorTmpTexts.Count);
+            sb.Append(",\"indicatorTmpTextPaths\":").Append(ToJsonStringArray(indicatorTmpTexts));
+            sb.Append('}');
+
+            sb.Append(",\"shiftSession\":{");
+            sb.Append("\"found\":").Append(sessionFound ? "true" : "false");
+            sb.Append(",\"trafficNetworkAssetAssigned\":").Append(trafficAssetAssigned ? "true" : "false");
+            sb.Append(",\"trafficNetworkAssetPath\":\"").Append(EscapeJson(trafficAssetPathInSession)).Append('"');
+            sb.Append(",\"trafficNetworkSceneAnchorFound\":").Append(anchorFound ? "true" : "false");
+            sb.Append(",\"anchorHasNetworkAsset\":").Append(anchorHasAsset ? "true" : "false");
+            sb.Append(",\"anchorNetworkAssetPath\":\"").Append(EscapeJson(anchorAssetPath)).Append('"');
+            sb.Append(",\"overrideDailyEventId\":\"").Append(EscapeJson(overrideDailyEventId)).Append('"');
+            sb.Append(",\"daySeed\":").Append(daySeed);
+            sb.Append(",\"resolvedDailyEventId\":\"").Append(EscapeJson(resolvedDailyEventId)).Append('"');
+            sb.Append(",\"dailyEventSpeedOffsetKmh\":").Append(dailyEventSpeedOffsetKmh.ToString("0.##", CultureInfo.InvariantCulture));
+            sb.Append(",\"busControllerBound\":").Append(sessionBusBound ? "true" : "false");
+            sb.Append(",\"busControllerPath\":\"").Append(EscapeJson(sessionBusPath)).Append('"');
+            sb.Append('}');
+
+            sb.Append(",\"spawnSpeedResolution\":{");
+            sb.Append("\"hasBusSpawn\":").Append(hasBusSpawn ? "true" : "false");
+            sb.Append(",\"busObjectPath\":\"").Append(EscapeJson(busForSpawn != null ? GetHierarchyPath(busForSpawn.transform) : "")).Append('"');
+            sb.Append(",\"spawnPosition\":{\"x\":").Append(spawnPos.x.ToString("0.###", CultureInfo.InvariantCulture))
+              .Append(",\"y\":").Append(spawnPos.y.ToString("0.###", CultureInfo.InvariantCulture))
+              .Append(",\"z\":").Append(spawnPos.z.ToString("0.###", CultureInfo.InvariantCulture)).Append('}');
+            sb.Append(",\"spawnForward\":{\"x\":").Append(spawnFwd.x.ToString("0.###", CultureInfo.InvariantCulture))
+              .Append(",\"y\":").Append(spawnFwd.y.ToString("0.###", CultureInfo.InvariantCulture))
+              .Append(",\"z\":").Append(spawnFwd.z.ToString("0.###", CultureInfo.InvariantCulture)).Append('}');
+            sb.Append(",\"matchedRoadLane\":").Append(spawnSample.MatchedRoadLane ? "true" : "false");
+            sb.Append(",\"baseLimitKmh\":").Append(spawnSample.BaseLimitKmh.ToString("0.##", CultureInfo.InvariantCulture));
+            sb.Append(",\"effectiveLimitKmh\":").Append(spawnSample.EffectiveLimitKmh.ToString("0.##", CultureInfo.InvariantCulture));
+            sb.Append('}');
+
+            sb.Append(",\"trafficNetworkDistribution\":{");
+            sb.Append("\"assetPath\":\"").Append(EscapeJson(assetToInspect != null ? AssetDatabase.GetAssetPath(assetToInspect) : "")).Append('"');
+            sb.Append(",\"totalLanes\":").Append(totalLanes);
+            sb.Append(",\"speedLimitCounts\":{");
+            bool firstSpeed = true;
+            foreach (KeyValuePair<int, int> kv in speedCounts)
+            {
+                if (!firstSpeed)
+                {
+                    sb.Append(',');
+                }
+                firstSpeed = false;
+                sb.Append('"').Append(kv.Key).Append("\":").Append(kv.Value);
+            }
+            sb.Append('}');
+            sb.Append('}');
+
+            sb.Append('}');
+            return sb.ToString();
+        }
+
+        private static T FindComponentInScene<T>(Scene scene) where T : Component
+        {
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                T found = root.GetComponentInChildren<T>(true);
+                if (found != null)
+                {
+                    return found;
+                }
+            }
+
+            return null;
+        }
+
+        private static string GetHierarchyPath(Transform target)
+        {
+            if (target == null)
+            {
+                return "";
+            }
+
+            var parts = new Stack<string>();
+            Transform current = target;
+            while (current != null)
+            {
+                parts.Push(current.name);
+                current = current.parent;
+            }
+
+            return string.Join("/", parts);
+        }
+
+        private static string ToJsonStringArray(IReadOnlyList<string> items)
+        {
+            var sb = new StringBuilder();
+            sb.Append('[');
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(',');
+                }
+                sb.Append('"').Append(EscapeJson(items[i])).Append('"');
+            }
+            sb.Append(']');
+            return sb.ToString();
+        }
+
+        private static string EscapeJson(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return "";
+            }
+
+            return value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        }
+    }
+}

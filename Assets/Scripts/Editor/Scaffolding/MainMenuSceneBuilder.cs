@@ -1498,6 +1498,9 @@ namespace CampusBusDriver.Editor.Scaffolding
                 buttonSkin, theme,
                 new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
                 new Vector2(-28f, 0f), new Vector2(134f, 46f), ButtonRole.Danger, 18f);
+            UiButtonHoverAnimator exitHoverAnim = exitToProfilesBtn.GetComponent<UiButtonHoverAnimator>()
+                ?? exitToProfilesBtn.gameObject.AddComponent<UiButtonHoverAnimator>();
+            exitHoverAnim.Configure(theme);
 
             // =========================================================
             // PANTALLA PARTIDAS: gestión de conductores a pantalla completa
@@ -1887,27 +1890,13 @@ namespace CampusBusDriver.Editor.Scaffolding
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
 
-            CreateText(
-                startPanel.transform,
-                "Text_StartSubtitle",
-                "Línea Campus · Cánovas — Campus Universitario",
-                28f,
-                TextRole.Body,
-                TextAlignmentOptions.MidlineLeft,
-                theme.TextMutedOnDark,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(120f, -525f), new Vector2(1100f, 48f),
-                theme,
-                FontStyles.Normal,
-                TextWrappingModes.NoWrap);
-
             // Cartel LED de línea (carcasa + rejilla + fuente Doto ámbar)
             GameObject startLed = CreatePanel(
                 startPanel.transform,
                 "Panel_StartLed",
                 theme.LedHousingDark,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(120f, -610f), new Vector2(760f, 120f));
+                new Vector2(120f, -525f), new Vector2(760f, 120f));
             startLed.GetComponent<Image>().raycastTarget = false;
 
             GameObject startLedGrid = CreatePanel(
@@ -1949,7 +1938,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme.PaperSurface,
                 theme.PaperBorder,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(120f, -790f), new Vector2(600f, 120f),
+                new Vector2(120f, -705f), new Vector2(600f, 120f),
                 2f);
 
             Button startCtaButton = startCta.AddComponent<Button>();
@@ -2745,6 +2734,9 @@ namespace CampusBusDriver.Editor.Scaffolding
             annualColors.colorMultiplier = 1f;
             annualColors.fadeDuration = theme.HoverTransitionSeconds;
             openAnnualCalendarBtn.colors = annualColors;
+            UiButtonHoverAnimator annualHoverAnim = annualButtonGo.GetComponent<UiButtonHoverAnimator>()
+                ?? annualButtonGo.AddComponent<UiButtonHoverAnimator>();
+            annualHoverAnim.Configure(theme);
 
             CreateIconImage(
                 annualButtonGo.transform,

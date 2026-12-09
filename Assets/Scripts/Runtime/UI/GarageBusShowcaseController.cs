@@ -29,6 +29,9 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Rapidez con la que la inercia tras soltar el arrastre converge a la velocidad automática por defecto.")]
         [SerializeField] private float _autoRotateBlendSpeed = 4.5f;
 
+        private static readonly CosmeticItemDefinition DefaultFallbackPaint =
+            CosmeticCatalog.CreateDefault().GetDefaultEquipped(CosmeticCategory.BusPaint);
+
         private CareerState _boundCareer;
         private IPlayerCosmeticLoadout _boundLoadout;
         private bool _isManualDragActive;
@@ -64,6 +67,11 @@ namespace CampusBusDriver.Runtime.UI
         {
             _currentAutoRotateSpeed = _rotateSpeedDegreesPerSecond;
             ResolveReferences();
+        }
+
+        private void Start()
+        {
+            RefreshVisuals();
         }
 
         private void Update()
@@ -202,6 +210,12 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             IPlayerCosmeticLoadout loadout = _boundLoadout ?? _boundCareer?.Economy?.Cosmetics;
+            if (loadout == null)
+            {
+                _cosmeticsVisualizer.ApplyCosmetics(DefaultFallbackPaint, null);
+                return;
+            }
+
             _cosmeticsVisualizer.ApplyLoadout(loadout);
         }
 
