@@ -181,5 +181,60 @@ namespace CampusBusDriver.Tests.EditMode.Traffic.Simulation
             Assert.That(sawRoundaboutOrVuelta, Is.True, "Al menos un vehículo debería haber entrado en Rotonda o Vuelta.");
             Assert.That(totalDespawns, Is.GreaterThanOrEqualTo(0));
         }
+
+        [Test]
+        public void NotifyBusHorn_NotifiesYieldingVehicleAndSameLaneVehicleInGentleCurve()
+        {
+            // Curva suave de radio R = 50 m (arco de 0 a ~45 grados)
+            const float radius = 50f;
+            const int sampleCount = 16;
+            var samples = new List<TrafficLaneSample>(sampleCount);
+            float cumulativeDist = 0f;
+            TrafficPoint3 prevPos = TrafficPoint3.Zero;
+
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float angle = (i / (float)(sampleCount - 1)) * (MathF.PI * 0.28f); // ~50 grados
+                var pos = new TrafficPoint3(radius * (1f - MathF.Cos(angle)), 0f, radius * MathF.Sin(angle));
+                var fwd = new TrafficPoint3(MathF.Sin(angle), 0f, MathF.Cos(angle)).NormalizedXZ();
+                if (i > 0)
+                {
+                    cumulativeDist += TrafficPoint3.DistanceXZ(prevPos, pos);
+                }
+                samples.Add(new TrafficLaneSample(i, pos, fwd, 3.5f, 50f, cumulativeDist));
+                prevPos = pos;
+            }
+
+            var curveSpec = new TrafficTrajectorySpec("Ida_Curve_0", TrafficDirectionKind.Ida, 0, "Curve", 1, TrafficRoadLayoutKind.Sep, 50f, true);
+            var curveLane = new TrafficLaneDefinition("Ida_Curve_0", "T_Curve", curveSpec, 0, 1, false, samples);
+            var graph = new TrafficNetworkGraph(new[] { curveLane }, Array.Empty<TrafficLaneTransition>(), Array.Empty<TrafficValidationDiagnostic>());
+            var evaluator = new TrafficPathEvaluator(graph);
+            var coordinator = new TrafficSimulationStepCoordinator(graph, TrafficSimulationTuning.Default);
+
+            // Autobús al inicio de la curva
+            TrafficLaneSample busSample = evaluator.SampleLaneAtDistance(curveLane, 2f);
+            var bus = new TrafficBusSnapshot(true, busSample.Position, busSample.ForwardXZ, 3f);
+
+            // Coche 1 en el mismo carril dentro de la curva suave donde |lateralDist| > 2.2 m
+            TrafficLaneSample curveCarSample = evaluator.SampleLaneAtDistance(curveLane, 34f);
+            TrafficVehicleState curveCar = TrafficSimulationTestHelpers.SpawnStateOnLane(1, evaluator, curveLane, 34f, initialSpeedMps: 8f);
+            TrafficPoint3 busFwd = bus.ForwardXZ.NormalizedXZ();
+            TrafficPoint3 delta = curveCar.Position - bus.Position;
+            float lateralDist = delta.X * (-busFwd.Z) + delta.Z * busFwd.X;
+            Assert.That(Math.Abs(lateralDist), Is.GreaterThan(2.2f),
+                "El coche en curva debe estar a |lateralDist| > 2.2 m respecto a la tangente recta del bus.");
+
+            // Coche 2 en modo Yielding dentro del alcance del claxon
+            TrafficVehicleState yieldingCar = TrafficSimulationTestHelpers.SpawnStateOnLane(2, evaluator, curveLane, 15f, initialSpeedMps: 0f);
+            yieldingCar.Mode = TrafficAgentMode.Yielding;
+
+            int notified = coordinator.NotifyBusHorn(new[] { curveCar, yieldingCar }, bus, rangeMeters: 45f, urgeDurationSeconds: 4.5f);
+
+            Assert.That(notified, Is.EqualTo(2));
+            Assert.That(curveCar.HornUrgeRemainingSeconds, Is.EqualTo(4.5f).Within(0.01f),
+                "Debe notificar al coche en el mismo carril dentro de una curva suave aunque |lateralDist| > 2.2 m.");
+            Assert.That(yieldingCar.HornUrgeRemainingSeconds, Is.EqualTo(4.5f).Within(0.01f),
+                "Debe notificar también a coches en TrafficAgentMode.Yielding.");
+        }
     }
 }
