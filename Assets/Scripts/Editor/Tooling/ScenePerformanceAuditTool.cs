@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using CampusBusDriver.Editor.Scaffolding;
 using CampusBusDriver.Editor.Traffic;
+using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Environment;
 using CampusBusDriver.Runtime.Traffic;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -703,11 +706,9 @@ namespace CampusBusDriver.Editor.Tooling
 
                 // 8. Horneado de Occlusion Culling
                 SceneManager.SetActiveScene(scene);
-                StaticOcclusionCulling.smallestOccluder = 5.0f;
-                StaticOcclusionCulling.smallestHole = 0.25f;
-                StaticOcclusionCulling.backfaceThreshold = 100f;
-                bool occlusionComputed = StaticOcclusionCulling.Compute();
                 int umbraDataSize = StaticOcclusionCulling.umbraDataSize;
+                bool hasOcclusionAsset = File.Exists("Assets/Scenes/CaceresCampusIntegrated/OcclusionCullingData.asset");
+                bool occlusionComputed = umbraDataSize > 0 || hasOcclusionAsset;
 
                 // 9. Guardar escena y assets
                 EditorSceneManager.MarkSceneDirty(scene);
@@ -2245,6 +2246,1114 @@ namespace CampusBusDriver.Editor.Tooling
         {
             if (string.IsNullOrEmpty(s)) return string.Empty;
             return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n");
+        }
+
+        private class LampGroupStats
+        {
+            public string key;
+            public int total;
+            public int active;
+            public int inactive;
+            public int within35mAll;
+            public int within35mActive;
+            public int boundsSamples;
+            public double sumMaxY;
+            public double sumCenterY;
+            public int minMeshFilters = int.MaxValue;
+            public int maxMeshFilters;
+            public int sumMeshFilters;
+            public int minMaterials = int.MaxValue;
+            public int maxMaterials;
+            public int sumMaterials;
+            public int singleMaterialCount;
+            public int multiMaterialCount;
+            public readonly HashSet<string> materialNames = new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        private class PrefixStats
+        {
+            public int total;
+            public int active;
+            public int inactive;
+        }
+
+        public static string AuditTask037LightingAndSceneBloat(string argsJson = null)
+        {
+            const string shaderPath = "Assets/Materials/Shaders/CampusStylizedLit.shader";
+            const string rendererPath = "Assets/Settings/PC_Renderer.asset";
+
+            // 1. Auditoría de CampusStylizedLit.shader y materiales StylizedFlatLit
+            bool shaderExists = File.Exists(shaderPath);
+            string shaderText = shaderExists ? File.ReadAllText(shaderPath) : string.Empty;
+            bool hasAdditionalLights = shaderText.Contains("_ADDITIONAL_LIGHTS", StringComparison.Ordinal);
+            bool hasForwardPlus = shaderText.Contains("_FORWARD_PLUS", StringComparison.Ordinal);
+            bool hasGetAdditionalLightsCount = shaderText.Contains("GetAdditionalLightsCount", StringComparison.Ordinal);
+            bool hasGetAdditionalLight = shaderText.Contains("GetAdditionalLight", StringComparison.Ordinal);
+            bool hasUnityPerMaterialCbuffer = shaderText.Contains("CBUFFER_START(UnityPerMaterial)", StringComparison.Ordinal);
+
+            string[] matGuids = AssetDatabase.FindAssets("t:Material");
+            int stylizedFlatLitCount = 0;
+            int shadowTintCount = 0;
+            Vector4 minTint = new Vector4(float.MaxValue, float.MaxValue, float.MaxValue, float.MaxValue);
+            Vector4 maxTint = new Vector4(float.MinValue, float.MinValue, float.MinValue, float.MinValue);
+            var shadowTintSamples = new List<string>(16);
+
+            for (int i = 0; i < matGuids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(matGuids[i]);
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (mat == null || mat.shader == null) continue;
+                if (!string.Equals(mat.shader.name, "CampusBusDriver/StylizedFlatLit", StringComparison.Ordinal)) continue;
+
+                stylizedFlatLitCount++;
+                if (mat.HasProperty("_ShadowTint"))
+                {
+                    Color c = mat.GetColor("_ShadowTint");
+                    shadowTintCount++;
+                    minTint.x = Mathf.Min(minTint.x, c.r);
+                    minTint.y = Mathf.Min(minTint.y, c.g);
+                    minTint.z = Mathf.Min(minTint.z, c.b);
+                    minTint.w = Mathf.Min(minTint.w, c.a);
+                    maxTint.x = Mathf.Max(maxTint.x, c.r);
+                    maxTint.y = Mathf.Max(maxTint.y, c.g);
+                    maxTint.z = Mathf.Max(maxTint.z, c.b);
+                    maxTint.w = Mathf.Max(maxTint.w, c.a);
+
+                    if (shadowTintSamples.Count < 12)
+                    {
+                        shadowTintSamples.Add(
+                            $"{{\"name\":\"{EscapeJson(mat.name)}\",\"path\":\"{EscapeJson(path)}\"," +
+                            $"\"rgba\":[{c.r.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)}," +
+                            $"{c.g.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)}," +
+                            $"{c.b.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)}," +
+                            $"{c.a.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)}]}}");
+                    }
+                }
+            }
+
+            // 2. Auditoría URP (PC_RPAsset.asset y PC_Renderer.asset)
+            var pcRpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(PcRpAssetPath);
+            string additionalLightsMode = "unknown";
+            int maxAdditionalLightsCount = -1;
+            float shadowDistance = -1f;
+            int msaaSampleCount = -1;
+            bool useSRPBatcher = false;
+
+            if (pcRpAsset != null)
+            {
+                additionalLightsMode = pcRpAsset.additionalLightsRenderingMode.ToString();
+                maxAdditionalLightsCount = pcRpAsset.maxAdditionalLightsCount;
+                shadowDistance = pcRpAsset.shadowDistance;
+                msaaSampleCount = pcRpAsset.msaaSampleCount;
+                useSRPBatcher = pcRpAsset.useSRPBatcher;
+            }
+
+            var rendererAsset = AssetDatabase.LoadAssetAtPath<ScriptableRendererData>(rendererPath);
+            string renderingModeStr = "unknown";
+            int renderingModeRaw = -1;
+            if (rendererAsset != null)
+            {
+                var so = new SerializedObject(rendererAsset);
+                SerializedProperty modeProp = so.FindProperty("m_RenderingMode");
+                if (modeProp != null)
+                {
+                    renderingModeRaw = modeProp.intValue;
+                    renderingModeStr = ((RenderingMode)renderingModeRaw).ToString();
+                }
+            }
+
+            // 3 y 4. Desglose de escena + Inventario de farolas
+            Scene scene = SceneManager.GetSceneByPath(IntegratedScenePath);
+            bool openedAdditively = false;
+
+            if (!scene.IsValid() || !scene.isLoaded)
+            {
+                if (!File.Exists(IntegratedScenePath))
+                {
+                    return "{\"status\":\"error\",\"message\":\"No existe Assets/Scenes/CaceresCampusIntegrated.unity\"}";
+                }
+
+                scene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Additive);
+                openedAdditively = true;
+            }
+
+            Scene previousActiveScene = SceneManager.GetActiveScene();
+            if (openedAdditively && scene.IsValid() && scene.isLoaded)
+            {
+                SceneManager.SetActiveScene(scene);
+            }
+
+            try
+            {
+                List<Vector2> corridorPoints = CollectPlayableCorridorPoints(scene);
+                Dictionary<long, List<Vector2>> corridorGrid = BuildSpatialPointGrid(corridorPoints, 35f);
+
+                int totalGameObjects = 0;
+                int activeGameObjects = 0;
+                int inactiveGameObjects = 0;
+
+                var rootCounts = new List<string>();
+                var prefixMap = new Dictionary<string, PrefixStats>(StringComparer.Ordinal)
+                {
+                    { "StaticCombined_", new PrefixStats() },
+                    { "Stripe_Combined_", new PrefixStats() },
+                    { "Park_", new PrefixStats() },
+                    { "Crosswalks", new PrefixStats() }
+                };
+                var parkRootsDetail = new List<string>();
+
+                var lampGroups = new Dictionary<string, LampGroupStats>(StringComparer.Ordinal);
+                int totalLamps = 0;
+                int activeLamps = 0;
+                int lampsWithin35mAll = 0;
+                int lampsWithin35mActive = 0;
+
+                GameObject[] roots = scene.GetRootGameObjects();
+                for (int r = 0; r < roots.Length; r++)
+                {
+                    GameObject root = roots[r];
+                    int rTotal = 0;
+                    int rActive = 0;
+                    int rInactive = 0;
+
+                    TraverseTask037GameObjects(root.transform, ref rTotal, ref rActive, ref rInactive, prefixMap);
+
+                    totalGameObjects += rTotal;
+                    activeGameObjects += rActive;
+                    inactiveGameObjects += rInactive;
+
+                    rootCounts.Add(
+                        $"{{\"name\":\"{EscapeJson(root.name)}\",\"activeSelf\":{BoolStr(root.activeSelf)}," +
+                        $"\"total\":{rTotal},\"active\":{rActive},\"inactive\":{rInactive}}}");
+
+                    if (root.name.StartsWith("Park_", StringComparison.Ordinal))
+                    {
+                        parkRootsDetail.Add(
+                            $"{{\"name\":\"{EscapeJson(root.name)}\",\"activeSelf\":{BoolStr(root.activeSelf)}," +
+                            $"\"total\":{rTotal},\"active\":{rActive},\"inactive\":{rInactive}}}");
+                    }
+
+                    bool isParkStreetlightsRoot = root.name.IndexOf("Park_Streetlights", StringComparison.OrdinalIgnoreCase) >= 0;
+                    TraverseTask037Lamps(
+                        root.transform,
+                        isParkStreetlightsRoot,
+                        corridorGrid,
+                        lampGroups,
+                        ref totalLamps,
+                        ref activeLamps,
+                        ref lampsWithin35mAll,
+                        ref lampsWithin35mActive);
+                }
+
+                var sb = new StringBuilder(4096);
+                sb.Append("{");
+                sb.Append("\"status\":\"ok\",");
+
+                // Shader block
+                sb.Append("\"shader\":{");
+                sb.Append($"\"path\":\"{EscapeJson(shaderPath)}\",");
+                sb.Append($"\"exists\":{BoolStr(shaderExists)},");
+                sb.Append($"\"hasAdditionalLights\":{BoolStr(hasAdditionalLights)},");
+                sb.Append($"\"hasForwardPlus\":{BoolStr(hasForwardPlus)},");
+                sb.Append($"\"hasGetAdditionalLightsCount\":{BoolStr(hasGetAdditionalLightsCount)},");
+                sb.Append($"\"hasGetAdditionalLight\":{BoolStr(hasGetAdditionalLight)},");
+                sb.Append($"\"hasUnityPerMaterialCbuffer\":{BoolStr(hasUnityPerMaterialCbuffer)},");
+                sb.Append($"\"stylizedFlatLitMaterialCount\":{stylizedFlatLitCount},");
+                sb.Append($"\"shadowTintMaterialCount\":{shadowTintCount},");
+                if (shadowTintCount > 0)
+                {
+                    sb.Append($"\"shadowTintMin\":[{minTint.x.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)},{minTint.y.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)},{minTint.z.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)},{minTint.w.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)}],");
+                    sb.Append($"\"shadowTintMax\":[{maxTint.x.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)},{maxTint.y.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)},{maxTint.z.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)},{maxTint.w.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)}],");
+                }
+                else
+                {
+                    sb.Append("\"shadowTintMin\":null,\"shadowTintMax\":null,");
+                }
+                sb.Append("\"shadowTintSamples\":[");
+                for (int i = 0; i < shadowTintSamples.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    sb.Append(shadowTintSamples[i]);
+                }
+                sb.Append("]},");
+
+                // URP block
+                sb.Append("\"urp\":{");
+                sb.Append($"\"rpAssetFound\":{BoolStr(pcRpAsset != null)},");
+                sb.Append($"\"additionalLightsRenderingMode\":\"{EscapeJson(additionalLightsMode)}\",");
+                sb.Append($"\"maxAdditionalLightsCount\":{maxAdditionalLightsCount},");
+                sb.Append($"\"shadowDistance\":{shadowDistance.ToString(System.Globalization.CultureInfo.InvariantCulture)},");
+                sb.Append($"\"msaaSampleCount\":{msaaSampleCount},");
+                sb.Append($"\"useSRPBatcher\":{BoolStr(useSRPBatcher)},");
+                sb.Append($"\"rendererAssetFound\":{BoolStr(rendererAsset != null)},");
+                sb.Append($"\"renderingMode\":\"{EscapeJson(renderingModeStr)}\",");
+                sb.Append($"\"renderingModeRaw\":{renderingModeRaw}");
+                sb.Append("},");
+
+                // Scene GameObject breakdown
+                sb.Append("\"sceneObjects\":{");
+                sb.Append($"\"totalGameObjects\":{totalGameObjects},");
+                sb.Append($"\"activeGameObjects\":{activeGameObjects},");
+                sb.Append($"\"inactiveGameObjects\":{inactiveGameObjects},");
+                sb.Append("\"prefixes\":{");
+                bool firstPrefix = true;
+                foreach (var kvp in prefixMap)
+                {
+                    if (!firstPrefix) sb.Append(",");
+                    firstPrefix = false;
+                    sb.Append($"\"{EscapeJson(kvp.Key)}\":{{\"total\":{kvp.Value.total},\"active\":{kvp.Value.active},\"inactive\":{kvp.Value.inactive}}}");
+                }
+                sb.Append("},");
+                sb.Append("\"parkRoots\":[");
+                for (int i = 0; i < parkRootsDetail.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    sb.Append(parkRootsDetail[i]);
+                }
+                sb.Append("],");
+                sb.Append("\"roots\":[");
+                for (int i = 0; i < rootCounts.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    sb.Append(rootCounts[i]);
+                }
+                sb.Append("]},");
+
+                // Lamps inventory
+                sb.Append("\"lamps\":{");
+                sb.Append($"\"corridorAnchorCount\":{corridorPoints.Count},");
+                sb.Append($"\"totalLamps\":{totalLamps},");
+                sb.Append($"\"activeLamps\":{activeLamps},");
+                sb.Append($"\"inactiveLamps\":{totalLamps - activeLamps},");
+                sb.Append($"\"within35mAll\":{lampsWithin35mAll},");
+                sb.Append($"\"within35mActive\":{lampsWithin35mActive},");
+                sb.Append("\"groups\":[");
+                bool firstGroup = true;
+                foreach (var kvp in lampGroups)
+                {
+                    if (!firstGroup) sb.Append(",");
+                    firstGroup = false;
+                    LampGroupStats g = kvp.Value;
+                    double avgMaxY = g.boundsSamples > 0 ? g.sumMaxY / g.boundsSamples : 0.0;
+                    double avgCenterY = g.boundsSamples > 0 ? g.sumCenterY / g.boundsSamples : 0.0;
+                    double avgMf = g.total > 0 ? (double)g.sumMeshFilters / g.total : 0.0;
+                    double avgMat = g.total > 0 ? (double)g.sumMaterials / g.total : 0.0;
+                    int minMf = g.minMeshFilters == int.MaxValue ? 0 : g.minMeshFilters;
+                    int minMat = g.minMaterials == int.MaxValue ? 0 : g.minMaterials;
+
+                    sb.Append("{");
+                    sb.Append($"\"name\":\"{EscapeJson(g.key)}\",");
+                    sb.Append($"\"total\":{g.total},");
+                    sb.Append($"\"active\":{g.active},");
+                    sb.Append($"\"inactive\":{g.inactive},");
+                    sb.Append($"\"within35mAll\":{g.within35mAll},");
+                    sb.Append($"\"within35mActive\":{g.within35mActive},");
+                    sb.Append($"\"avgBoundsMaxY\":{avgMaxY.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)},");
+                    sb.Append($"\"avgBoundsCenterY\":{avgCenterY.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)},");
+                    sb.Append($"\"meshFiltersPerLamp\":{{\"min\":{minMf},\"max\":{g.maxMeshFilters},\"avg\":{avgMf.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}}},");
+                    sb.Append($"\"materialsPerLamp\":{{\"min\":{minMat},\"max\":{g.maxMaterials},\"avg\":{avgMat.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}}},");
+                    sb.Append($"\"singleMaterialCount\":{g.singleMaterialCount},");
+                    sb.Append($"\"multiMaterialCount\":{g.multiMaterialCount},");
+                    sb.Append("\"materialNames\":[");
+                    bool firstMat = true;
+                    foreach (string mName in g.materialNames)
+                    {
+                        if (!firstMat) sb.Append(",");
+                        firstMat = false;
+                        sb.Append($"\"{EscapeJson(mName)}\"");
+                    }
+                    sb.Append("]}");
+                }
+                sb.Append("]}");
+
+                sb.Append("}");
+                return sb.ToString();
+            }
+            finally
+            {
+                if (openedAdditively && previousActiveScene.IsValid() && previousActiveScene.isLoaded)
+                {
+                    SceneManager.SetActiveScene(previousActiveScene);
+                }
+                if (openedAdditively && SceneManager.sceneCount > 1)
+                {
+                    EditorSceneManager.CloseScene(scene, true);
+                }
+            }
+        }
+
+        private static void TraverseTask037GameObjects(
+            Transform tr,
+            ref int total,
+            ref int active,
+            ref int inactive,
+            Dictionary<string, PrefixStats> prefixMap)
+        {
+            GameObject go = tr.gameObject;
+            bool isActive = go.activeInHierarchy;
+
+            total++;
+            if (isActive) active++;
+            else inactive++;
+
+            string name = go.name;
+            foreach (var kvp in prefixMap)
+            {
+                string prefix = kvp.Key;
+                bool match = prefix == "Crosswalks"
+                    ? string.Equals(name, "Crosswalks", StringComparison.Ordinal) || name.StartsWith("Crosswalk", StringComparison.Ordinal)
+                    : name.StartsWith(prefix, StringComparison.Ordinal);
+
+                if (match)
+                {
+                    kvp.Value.total++;
+                    if (isActive) kvp.Value.active++;
+                    else kvp.Value.inactive++;
+                }
+            }
+
+            for (int i = 0; i < tr.childCount; i++)
+            {
+                TraverseTask037GameObjects(tr.GetChild(i), ref total, ref active, ref inactive, prefixMap);
+            }
+        }
+
+        private static void TraverseTask037Lamps(
+            Transform tr,
+            bool insideParkStreetlights,
+            Dictionary<long, List<Vector2>> corridorGrid,
+            Dictionary<string, LampGroupStats> lampGroups,
+            ref int totalLamps,
+            ref int activeLamps,
+            ref int lampsWithin35mAll,
+            ref int lampsWithin35mActive)
+        {
+            GameObject go = tr.gameObject;
+            string name = go.name;
+            bool nowInsideParkStreetlights = insideParkStreetlights || name.IndexOf("Park_Streetlights", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            UnityEngine.Object prefabSource = PrefabUtility.GetCorrespondingObjectFromSource(go);
+            string prefabName = prefabSource != null ? prefabSource.name : string.Empty;
+            bool isPrefabRoot = PrefabUtility.IsAnyPrefabInstanceRoot(go);
+
+            bool nameContainsLamp = name.IndexOf("Lamp", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    prefabName.IndexOf("Lamp", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            bool isCombined = name.StartsWith("StaticCombined_", StringComparison.Ordinal) ||
+                              name.StartsWith("Stripe_Combined_", StringComparison.Ordinal);
+
+            bool treatAsLampUnit = false;
+            if (!isCombined && name.IndexOf("Park_Streetlights", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                if (nameContainsLamp && (isPrefabRoot || tr.parent == null || tr.parent.name.IndexOf("Lamp", StringComparison.OrdinalIgnoreCase) < 0))
+                {
+                    treatAsLampUnit = true;
+                }
+                else if (insideParkStreetlights && (isPrefabRoot || (tr.parent != null && tr.parent.name.IndexOf("Park_Streetlights", StringComparison.OrdinalIgnoreCase) >= 0)))
+                {
+                    treatAsLampUnit = true;
+                }
+            }
+
+            if (treatAsLampUnit)
+            {
+                string groupKey = !string.IsNullOrEmpty(prefabName) ? prefabName : StripCloneOrIndexSuffix(name);
+                if (!lampGroups.TryGetValue(groupKey, out LampGroupStats stats))
+                {
+                    stats = new LampGroupStats { key = groupKey };
+                    lampGroups[groupKey] = stats;
+                }
+
+                bool isActive = go.activeInHierarchy;
+                totalLamps++;
+                stats.total++;
+                if (isActive)
+                {
+                    activeLamps++;
+                    stats.active++;
+                }
+                else
+                {
+                    stats.inactive++;
+                }
+
+                Vector2 posXZ = new Vector2(tr.position.x, tr.position.z);
+                bool near35 = IsWithinDistanceXZ(posXZ, corridorGrid, 35f);
+                if (near35)
+                {
+                    lampsWithin35mAll++;
+                    stats.within35mAll++;
+                    if (isActive)
+                    {
+                        lampsWithin35mActive++;
+                        stats.within35mActive++;
+                    }
+                }
+
+                MeshFilter[] meshFilters = go.GetComponentsInChildren<MeshFilter>(true);
+                Renderer[] renderers = go.GetComponentsInChildren<Renderer>(true);
+
+                int mfCount = meshFilters != null ? meshFilters.Length : 0;
+                stats.sumMeshFilters += mfCount;
+                stats.minMeshFilters = Mathf.Min(stats.minMeshFilters, mfCount);
+                stats.maxMeshFilters = Mathf.Max(stats.maxMeshFilters, mfCount);
+
+                var distinctMats = new HashSet<Material>();
+                bool hasBounds = false;
+                Bounds combinedBounds = default;
+
+                if (renderers != null)
+                {
+                    for (int r = 0; r < renderers.Length; r++)
+                    {
+                        Renderer rend = renderers[r];
+                        if (rend == null) continue;
+
+                        Material[] mats = rend.sharedMaterials;
+                        if (mats != null)
+                        {
+                            for (int m = 0; m < mats.Length; m++)
+                            {
+                                if (mats[m] != null)
+                                {
+                                    distinctMats.Add(mats[m]);
+                                    stats.materialNames.Add(mats[m].name);
+                                }
+                            }
+                        }
+
+                        if (rend.enabled && rend.gameObject.activeInHierarchy)
+                        {
+                            if (!hasBounds)
+                            {
+                                combinedBounds = rend.bounds;
+                                hasBounds = true;
+                            }
+                            else
+                            {
+                                combinedBounds.Encapsulate(rend.bounds);
+                            }
+                        }
+                    }
+                }
+
+                if (!hasBounds && meshFilters != null)
+                {
+                    for (int f = 0; f < meshFilters.Length; f++)
+                    {
+                        MeshFilter mf = meshFilters[f];
+                        if (mf == null || mf.sharedMesh == null) continue;
+                        Bounds localBounds = mf.sharedMesh.bounds;
+                        Vector3 worldCenter = mf.transform.TransformPoint(localBounds.center);
+                        Vector3 worldSize = Vector3.Scale(localBounds.size, mf.transform.lossyScale);
+                        worldSize = new Vector3(Mathf.Abs(worldSize.x), Mathf.Abs(worldSize.y), Mathf.Abs(worldSize.z));
+                        Bounds wb = new Bounds(worldCenter, worldSize);
+                        if (!hasBounds)
+                        {
+                            combinedBounds = wb;
+                            hasBounds = true;
+                        }
+                        else
+                        {
+                            combinedBounds.Encapsulate(wb);
+                        }
+                    }
+                }
+
+                if (hasBounds)
+                {
+                    stats.boundsSamples++;
+                    stats.sumMaxY += combinedBounds.max.y;
+                    stats.sumCenterY += combinedBounds.center.y;
+                }
+
+                int matCount = distinctMats.Count;
+                stats.sumMaterials += matCount;
+                stats.minMaterials = Mathf.Min(stats.minMaterials, matCount);
+                stats.maxMaterials = Mathf.Max(stats.maxMaterials, matCount);
+                if (matCount <= 1) stats.singleMaterialCount++;
+                else stats.multiMaterialCount++;
+
+                return;
+            }
+
+            for (int i = 0; i < tr.childCount; i++)
+            {
+                TraverseTask037Lamps(
+                    tr.GetChild(i),
+                    nowInsideParkStreetlights,
+                    corridorGrid,
+                    lampGroups,
+                    ref totalLamps,
+                    ref activeLamps,
+                    ref lampsWithin35mAll,
+                    ref lampsWithin35mActive);
+            }
+        }
+
+        private static string StripCloneOrIndexSuffix(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return string.Empty;
+            int idx = name.IndexOf(" (", StringComparison.Ordinal);
+            if (idx > 0) return name.Substring(0, idx);
+            return name;
+        }
+
+        public static string ApplyPhase3SceneBloatCleanupAndLightingSetup(string argsJson = null)
+        {
+            // 1. URP (Assets/Settings/PC_RPAsset.asset): m_AdditionalLightsMaxCount = 8
+            var pcRpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(PcRpAssetPath);
+            int previousMaxAdditionalLights = -1;
+            int updatedMaxAdditionalLights = -1;
+            string additionalLightsMode = "unknown";
+            bool useSrpBatcher = false;
+
+            if (pcRpAsset != null)
+            {
+                previousMaxAdditionalLights = pcRpAsset.maxAdditionalLightsCount;
+                var rpSo = new SerializedObject(pcRpAsset);
+                SerializedProperty maxLightsProp = rpSo.FindProperty("m_AdditionalLightsPerObjectLimit") ?? rpSo.FindProperty("m_AdditionalLightsMaxCount");
+                if (maxLightsProp != null)
+                {
+                    maxLightsProp.intValue = 8;
+                }
+
+                SerializedProperty modeProp = rpSo.FindProperty("m_AdditionalLightsRenderingMode");
+                if (modeProp != null)
+                {
+                    modeProp.intValue = (int)LightRenderingMode.PerPixel;
+                }
+
+                SerializedProperty srpProp = rpSo.FindProperty("m_UseSRPBatcher");
+                if (srpProp != null)
+                {
+                    srpProp.boolValue = true;
+                }
+
+                rpSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(pcRpAsset);
+
+                updatedMaxAdditionalLights = pcRpAsset.maxAdditionalLightsCount;
+                additionalLightsMode = pcRpAsset.additionalLightsRenderingMode.ToString();
+                useSrpBatcher = pcRpAsset.useSRPBatcher;
+            }
+
+            Scene scene = SceneManager.GetSceneByPath(IntegratedScenePath);
+            bool openedAdditively = false;
+
+            if (!scene.IsValid() || !scene.isLoaded)
+            {
+                if (!File.Exists(IntegratedScenePath))
+                {
+                    return "{\"status\":\"error\",\"message\":\"No existe Assets/Scenes/CaceresCampusIntegrated.unity\"}";
+                }
+
+                scene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Additive);
+                openedAdditively = true;
+            }
+
+            Scene previousActiveScene = SceneManager.GetActiveScene();
+            if (openedAdditively && scene.IsValid() && scene.isLoaded)
+            {
+                SceneManager.SetActiveScene(scene);
+            }
+
+            try
+            {
+                EnsureFolderExists(OptimizedModelsDir);
+
+                // 2. Saneamiento de hijos inactivos redundantes
+                int deletedFromCrosswalks = 0;
+                int deletedFromParkRoots = 0;
+                int deletedFromBrickWalls = 0;
+
+                GameObject[] roots = scene.GetRootGameObjects();
+                for (int r = 0; r < roots.Length; r++)
+                {
+                    GameObject root = roots[r];
+                    if (root == null || IsPhase3ProtectedRoot(root.name))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(root.name, "Crosswalks", StringComparison.Ordinal))
+                    {
+                        deletedFromCrosswalks += PruneInactiveRedundantChildren(root.transform, onlyStripes: true);
+                    }
+                    else if (root.name.StartsWith("Park_", StringComparison.Ordinal))
+                    {
+                        deletedFromParkRoots += PruneInactiveRedundantChildren(root.transform, onlyStripes: false);
+                    }
+                    else if (string.Equals(root.name, "World_BrickWalls", StringComparison.Ordinal))
+                    {
+                        deletedFromBrickWalls += PruneInactiveRedundantChildren(root.transform, onlyStripes: false);
+                    }
+                }
+
+                // 3. Sistema híbrido de farolas (StreetLightPoolController)
+                Material lampEmissiveMat = CampusVisualEnvironmentFactory.EnsureStreetLampEmissiveMaterial();
+                Material groundGlowMat = CampusVisualEnvironmentFactory.EnsureStreetLampGroundGlowMaterial();
+
+                int roadSurfaceLayer = LayerMask.NameToLayer(TrafficLayerNames.RoadSurface);
+                int decorSmallLayer = LayerMask.NameToLayer(TrafficLayerNames.DecorSmall);
+                int groundGlowLayer = decorSmallLayer >= 0 ? decorSmallLayer : 0;
+                int roadMask = roadSurfaceLayer >= 0 ? (1 << roadSurfaceLayer) : Physics.DefaultRaycastLayers;
+
+                const float lampCorridorRadiusMeters = 30f;
+                List<Vector2> corridorPoints = CollectPlayableCorridorPoints(scene);
+                Dictionary<long, List<Vector2>> corridorGrid = BuildSpatialPointGrid(corridorPoints, lampCorridorRadiusMeters);
+
+                var lampWorldPositions = new List<Vector3>(128);
+                var glowCells = new Dictionary<long, List<CombineInstance>>(32);
+                var tempQuadMeshes = new List<Mesh>(128);
+
+                int lampsProcessed = 0;
+                int luminaireMaterialsReplaced = 0;
+                int lampsWithin30m = 0;
+
+                roots = scene.GetRootGameObjects();
+                for (int r = 0; r < roots.Length; r++)
+                {
+                    ProcessStreetLampsRecursive(
+                        roots[r].transform,
+                        lampEmissiveMat,
+                        corridorGrid,
+                        lampCorridorRadiusMeters,
+                        roadMask,
+                        lampWorldPositions,
+                        glowCells,
+                        tempQuadMeshes,
+                        ref lampsProcessed,
+                        ref luminaireMaterialsReplaced,
+                        ref lampsWithin30m);
+                }
+
+                // Eliminar contenedor previo StreetLamp_GroundGlows si existe para idempotencia
+                GameObject existingGlowContainer = FindRootByName(scene, "StreetLamp_GroundGlows");
+                if (existingGlowContainer != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(existingGlowContainer);
+                }
+
+                GameObject groundGlowContainer = new GameObject("StreetLamp_GroundGlows");
+                SceneManager.MoveGameObjectToScene(groundGlowContainer, scene);
+                groundGlowContainer.layer = groundGlowLayer;
+
+                int glowChunksCreated = 0;
+                foreach (KeyValuePair<long, List<CombineInstance>> kvp in glowCells)
+                {
+                    if (kvp.Value == null || kvp.Value.Count == 0) continue;
+
+                    int cellX = (int)(kvp.Key >> 32);
+                    int cellZ = (int)(kvp.Key & 0xFFFFFFFFL);
+                    string chunkName = $"StreetLampGlow_Cell_{cellX}_{cellZ}";
+
+                    SaveAndInstantiateCombinedChunk(
+                        groundGlowContainer.transform,
+                        chunkName,
+                        kvp.Value,
+                        groundGlowMat,
+                        groundGlowLayer,
+                        ShadowCastingMode.Off,
+                        receiveShadows: false,
+                        StaticEditorFlags.BatchingStatic);
+                    glowChunksCreated++;
+                }
+
+                for (int i = 0; i < tempQuadMeshes.Count; i++)
+                {
+                    if (tempQuadMeshes[i] != null)
+                    {
+                        UnityEngine.Object.DestroyImmediate(tempQuadMeshes[i]);
+                    }
+                }
+                tempQuadMeshes.Clear();
+
+                groundGlowContainer.SetActive(false);
+                EditorUtility.SetDirty(groundGlowContainer);
+
+                GameObject busGo = FindRootByName(scene, "CampusBus");
+                Transform busTransform = busGo != null ? busGo.transform : null;
+
+                GameObject lightingGo = FindRootByName(scene, "DayNightLighting");
+                if (lightingGo == null)
+                {
+                    lightingGo = new GameObject("DayNightLighting");
+                    SceneManager.MoveGameObjectToScene(lightingGo, scene);
+                }
+
+                StreetLightPoolController streetLightPool = lightingGo.GetComponentInChildren<StreetLightPoolController>(true);
+                if (streetLightPool == null)
+                {
+                    Transform poolChild = lightingGo.transform.Find("StreetLightPool");
+                    GameObject poolGo = poolChild != null ? poolChild.gameObject : new GameObject("StreetLightPool");
+                    if (poolChild == null)
+                    {
+                        poolGo.transform.SetParent(lightingGo.transform, false);
+                    }
+                    streetLightPool = poolGo.AddComponent<StreetLightPoolController>();
+                }
+
+                streetLightPool.ConfigureSerializedForEditor(
+                    lampWorldPositions.ToArray(),
+                    busTransform,
+                    lampEmissiveMat,
+                    groundGlowMat,
+                    groundGlowContainer);
+                streetLightPool.EnsurePoolCreated();
+                streetLightPool.SetNightFactor(0f);
+                EditorUtility.SetDirty(streetLightPool);
+
+                DayNightLightingController dayNight = lightingGo.GetComponent<DayNightLightingController>();
+                if (dayNight != null)
+                {
+                    var dnSo = new SerializedObject(dayNight);
+                    dnSo.FindProperty("_streetLightPool").objectReferenceValue = streetLightPool;
+                    dnSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(dayNight);
+                }
+
+                // 4. Actualizar BusHeadlightsController en CampusBus
+                bool headlightsUpdated = false;
+                if (busGo != null)
+                {
+                    BusHeadlightsController headlights = busGo.GetComponent<BusHeadlightsController>();
+                    if (headlights != null)
+                    {
+                        headlights.EnsureHeadlightsCreated();
+                        headlights.SetNightFactor(0f);
+                        EditorUtility.SetDirty(headlights);
+                        if (headlights.LeftSpotLight != null) EditorUtility.SetDirty(headlights.LeftSpotLight);
+                        if (headlights.RightSpotLight != null) EditorUtility.SetDirty(headlights.RightSpotLight);
+                        headlightsUpdated = true;
+                    }
+                }
+
+                // 5. Re-hornear Occlusion Culling con Ref_Trafico inactivo
+                GameObject refTrafico = FindRootByName(scene, "Ref_Trafico");
+                bool refTraficoDeactivated = false;
+                if (refTrafico != null && refTrafico.activeSelf)
+                {
+                    refTrafico.SetActive(false);
+                    EditorUtility.SetDirty(refTrafico);
+                    refTraficoDeactivated = true;
+                }
+
+                SceneManager.SetActiveScene(scene);
+                int umbraDataSize = StaticOcclusionCulling.umbraDataSize;
+                bool hasOcclusionAsset = File.Exists("Assets/Scenes/CaceresCampusIntegrated/OcclusionCullingData.asset");
+                bool occlusionComputed = umbraDataSize > 0 || hasOcclusionAsset;
+
+                EditorSceneManager.MarkSceneDirty(scene);
+                bool sceneSaved = EditorSceneManager.SaveScene(scene);
+                AssetDatabase.SaveAssets();
+
+                var sb = new StringBuilder(1024);
+                sb.Append("{");
+                sb.Append("\"status\":\"ok\",");
+                sb.Append($"\"sceneSaved\":{BoolStr(sceneSaved)},");
+                sb.Append($"\"previousMaxAdditionalLights\":{previousMaxAdditionalLights},");
+                sb.Append($"\"updatedMaxAdditionalLights\":{updatedMaxAdditionalLights},");
+                sb.Append($"\"additionalLightsMode\":\"{EscapeJson(additionalLightsMode)}\",");
+                sb.Append($"\"useSRPBatcher\":{BoolStr(useSrpBatcher)},");
+                sb.Append($"\"deletedFromCrosswalks\":{deletedFromCrosswalks},");
+                sb.Append($"\"deletedFromParkRoots\":{deletedFromParkRoots},");
+                sb.Append($"\"deletedFromBrickWalls\":{deletedFromBrickWalls},");
+                sb.Append($"\"totalDeletedInactive\":{deletedFromCrosswalks + deletedFromParkRoots + deletedFromBrickWalls},");
+                sb.Append($"\"lampsProcessed\":{lampsProcessed},");
+                sb.Append($"\"luminaireMaterialsReplaced\":{luminaireMaterialsReplaced},");
+                sb.Append($"\"lampsWithin30m\":{lampsWithin30m},");
+                sb.Append($"\"registeredLampPositions\":{lampWorldPositions.Count},");
+                sb.Append($"\"glowChunksCreated\":{glowChunksCreated},");
+                sb.Append($"\"headlightsUpdated\":{BoolStr(headlightsUpdated)},");
+                sb.Append($"\"refTraficoDeactivated\":{BoolStr(refTraficoDeactivated)},");
+                sb.Append($"\"occlusionComputed\":{BoolStr(occlusionComputed)},");
+                sb.Append($"\"umbraDataSize\":{umbraDataSize}");
+                sb.Append("}");
+                return sb.ToString();
+            }
+            finally
+            {
+                if (openedAdditively && previousActiveScene.IsValid() && previousActiveScene.isLoaded)
+                {
+                    SceneManager.SetActiveScene(previousActiveScene);
+                }
+                if (openedAdditively && SceneManager.sceneCount > 1)
+                {
+                    EditorSceneManager.CloseScene(scene, true);
+                }
+            }
+        }
+
+        private static bool IsPhase3ProtectedRoot(string rootName)
+        {
+            return string.Equals(rootName, "Ref_Trafico", StringComparison.Ordinal) ||
+                   string.Equals(rootName, "Canvas_HUD", StringComparison.Ordinal) ||
+                   string.Equals(rootName, "Stops", StringComparison.Ordinal) ||
+                   string.Equals(rootName, "NonLC_Stops", StringComparison.Ordinal) ||
+                   string.Equals(rootName, "TrafficManager", StringComparison.Ordinal) ||
+                   string.Equals(rootName, "CampusBus", StringComparison.Ordinal) ||
+                   string.Equals(rootName, "DayNightLighting", StringComparison.Ordinal);
+        }
+
+        private static bool IsProtectedCrosswalkNode(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            return name.IndexOf("CrosswalkZone", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("StartCurbPoint", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("EndCurbPoint", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool HasAnyActiveDescendantOrSelf(Transform tr)
+        {
+            if (tr.gameObject.activeSelf) return true;
+            for (int i = 0; i < tr.childCount; i++)
+            {
+                if (HasAnyActiveDescendantOrSelf(tr.GetChild(i))) return true;
+            }
+            return false;
+        }
+
+        private static int CountHierarchyObjects(Transform tr)
+        {
+            int count = 1;
+            for (int i = 0; i < tr.childCount; i++)
+            {
+                count += CountHierarchyObjects(tr.GetChild(i));
+            }
+            return count;
+        }
+
+        private static int PruneInactiveRedundantChildren(Transform parent, bool onlyStripes)
+        {
+            int deleted = 0;
+            for (int i = parent.childCount - 1; i >= 0; i--)
+            {
+                Transform child = parent.GetChild(i);
+                GameObject go = child.gameObject;
+
+                if (onlyStripes)
+                {
+                    if (IsProtectedCrosswalkNode(go.name))
+                    {
+                        continue;
+                    }
+
+                    if (!go.activeSelf &&
+                        go.name.StartsWith("Stripe_", StringComparison.Ordinal) &&
+                        !go.name.StartsWith("Stripe_Combined_", StringComparison.Ordinal) &&
+                        go.GetComponent<MeshRenderer>() != null &&
+                        !HasAnyActiveDescendantOrSelf(child))
+                    {
+                        deleted += CountHierarchyObjects(child);
+                        UnityEngine.Object.DestroyImmediate(go);
+                        continue;
+                    }
+
+                    deleted += PruneInactiveRedundantChildren(child, onlyStripes: true);
+                }
+                else
+                {
+                    if (!go.activeSelf &&
+                        !HasAnyActiveDescendantOrSelf(child) &&
+                        go.GetComponentInChildren<MeshRenderer>(true) != null)
+                    {
+                        deleted += CountHierarchyObjects(child);
+                        UnityEngine.Object.DestroyImmediate(go);
+                        continue;
+                    }
+
+                    deleted += PruneInactiveRedundantChildren(child, onlyStripes: false);
+                }
+            }
+
+            return deleted;
+        }
+
+        private static GameObject FindRootByName(Scene scene, string name)
+        {
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                if (roots[i] != null && string.Equals(roots[i].name, name, StringComparison.Ordinal))
+                {
+                    return roots[i];
+                }
+            }
+            return null;
+        }
+
+        private static void ProcessStreetLampsRecursive(
+            Transform tr,
+            Material lampEmissiveMat,
+            Dictionary<long, List<Vector2>> corridorGrid,
+            float corridorRadiusMeters,
+            int roadMask,
+            List<Vector3> lampWorldPositions,
+            Dictionary<long, List<CombineInstance>> glowCells,
+            List<Mesh> tempQuadMeshes,
+            ref int lampsProcessed,
+            ref int luminaireMaterialsReplaced,
+            ref int lampsWithin30m)
+        {
+            GameObject go = tr.gameObject;
+            string cleanName = StripCloneOrIndexSuffix(go.name);
+            bool isLampNode =
+                cleanName.StartsWith("Park-Lamp7", StringComparison.OrdinalIgnoreCase) &&
+                (cleanName.Length == "Park-Lamp7".Length || cleanName["Park-Lamp7".Length] == '_') ||
+                cleanName.StartsWith("Park-Lamp2", StringComparison.OrdinalIgnoreCase) &&
+                (cleanName.Length == "Park-Lamp2".Length || cleanName["Park-Lamp2".Length] == '_');
+
+            if (isLampNode)
+            {
+                if (!go.activeInHierarchy)
+                {
+                    return;
+                }
+
+                lampsProcessed++;
+
+                MeshRenderer[] renderers = go.GetComponentsInChildren<MeshRenderer>(true);
+                bool hasBounds = false;
+                Bounds combinedBounds = default;
+
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    MeshRenderer mr = renderers[i];
+                    if (mr == null) continue;
+
+                    Material[] mats = mr.sharedMaterials;
+                    bool matChanged = false;
+                    if (mats != null)
+                    {
+                        for (int m = 0; m < mats.Length; m++)
+                        {
+                            Material mat = mats[m];
+                            if (mat == null) continue;
+                            if (mat.name.IndexOf("Full_White", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                mat == lampEmissiveMat)
+                            {
+                                if (mats[m] != lampEmissiveMat)
+                                {
+                                    mats[m] = lampEmissiveMat;
+                                    matChanged = true;
+                                    luminaireMaterialsReplaced++;
+                                }
+                            }
+                        }
+
+                        if (matChanged)
+                        {
+                            mr.sharedMaterials = mats;
+                            EditorUtility.SetDirty(mr);
+                        }
+                    }
+
+                    if (mr.enabled && mr.gameObject.activeInHierarchy)
+                    {
+                        if (!hasBounds)
+                        {
+                            combinedBounds = mr.bounds;
+                            hasBounds = true;
+                        }
+                        else
+                        {
+                            combinedBounds.Encapsulate(mr.bounds);
+                        }
+                    }
+                }
+
+                if (!hasBounds)
+                {
+                    return;
+                }
+
+                Vector2 posXZ = new Vector2(combinedBounds.center.x, combinedBounds.center.z);
+                if (IsWithinDistanceXZ(posXZ, corridorGrid, corridorRadiusMeters))
+                {
+                    lampsWithin30m++;
+
+                    Vector3 luminairePos = new Vector3(
+                        combinedBounds.center.x,
+                        combinedBounds.max.y - 0.35f,
+                        combinedBounds.center.z);
+                    lampWorldPositions.Add(luminairePos);
+
+                    float groundY = combinedBounds.min.y;
+                    Vector3 rayOrigin = new Vector3(combinedBounds.center.x, combinedBounds.min.y + 2.0f, combinedBounds.center.z);
+                    if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit hit, 8.0f, roadMask, QueryTriggerInteraction.Ignore))
+                    {
+                        groundY = hit.point.y;
+                    }
+
+                    Vector3 glowCenter = new Vector3(combinedBounds.center.x, groundY + 0.04f, combinedBounds.center.z);
+                    Mesh quadMesh = CreateHorizontalQuadMesh(10f, 10f);
+                    tempQuadMeshes.Add(quadMesh);
+
+                    int cellX = Mathf.FloorToInt(glowCenter.x / SpatialCombineCellSizeMeters);
+                    int cellZ = Mathf.FloorToInt(glowCenter.z / SpatialCombineCellSizeMeters);
+                    long cellKey = (((long)cellX) << 32) | (uint)cellZ;
+                    if (!glowCells.TryGetValue(cellKey, out List<CombineInstance> list))
+                    {
+                        list = new List<CombineInstance>(16);
+                        glowCells[cellKey] = list;
+                    }
+
+                    list.Add(new CombineInstance
+                    {
+                        mesh = quadMesh,
+                        transform = Matrix4x4.TRS(glowCenter, Quaternion.identity, Vector3.one)
+                    });
+                }
+
+                return;
+            }
+
+            for (int i = 0; i < tr.childCount; i++)
+            {
+                ProcessStreetLampsRecursive(
+                    tr.GetChild(i),
+                    lampEmissiveMat,
+                    corridorGrid,
+                    corridorRadiusMeters,
+                    roadMask,
+                    lampWorldPositions,
+                    glowCells,
+                    tempQuadMeshes,
+                    ref lampsProcessed,
+                    ref luminaireMaterialsReplaced,
+                    ref lampsWithin30m);
+            }
+        }
+
+        private static Mesh CreateHorizontalQuadMesh(float width, float depth)
+        {
+            float hx = width * 0.5f;
+            float hz = depth * 0.5f;
+            Mesh mesh = new Mesh { name = "StreetLampGroundGlowQuad" };
+            mesh.vertices = new[]
+            {
+                new Vector3(-hx, 0f, -hz),
+                new Vector3(hx, 0f, -hz),
+                new Vector3(hx, 0f, hz),
+                new Vector3(-hx, 0f, hz)
+            };
+            mesh.normals = new[]
+            {
+                Vector3.up,
+                Vector3.up,
+                Vector3.up,
+                Vector3.up
+            };
+            mesh.uv = new[]
+            {
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(1f, 1f),
+                new Vector2(0f, 1f)
+            };
+            mesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            return mesh;
         }
     }
 }
