@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using CampusBusDriver.Runtime.Progression;
 
 namespace CampusBusDriver.Runtime.Bus
 {
@@ -28,7 +29,24 @@ namespace CampusBusDriver.Runtime.Bus
         [Tooltip("Tiempo mínimo en segundos reales entre colisiones consecutivas registradas.")]
         [SerializeField] private float _collisionCooldownSeconds = 1.5f;
 
+        [Header("Audio")]
+        [Tooltip("Sonido de colisión a menos de 85 km/h.")]
+        [SerializeField] private AudioClip _crashSlowClip;
+
+        [Tooltip("Sonido de colisión a 85 km/h o más.")]
+        [SerializeField] private AudioClip _crashFastClip;
+
+        [Tooltip("Umbral de velocidad de impacto en km/h para reproducir el choque fuerte.")]
+        [SerializeField] private float _fastCrashSpeedKmh = 85f;
+
+        [Tooltip("Volumen base del sonido de colisión fuerte (>= 85 km/h).")]
+        [SerializeField] [Range(0f, 1f)] private float _crashVolume = 0.72f;
+
+        [Tooltip("Volumen base del sonido de colisión leve (< 85 km/h).")]
+        [SerializeField] [Range(0f, 1f)] private float _crashSlowVolume = 0.28f;
+
         private float _lastCollisionTime = float.NegativeInfinity;
+        private AudioSource _crashAudioSource;
 
         /// <summary>Velocidad relativa mínima de impacto en m/s.</summary>
         public float MinImpactSpeedMs
@@ -77,7 +95,34 @@ namespace CampusBusDriver.Runtime.Bus
             }
 
             _lastCollisionTime = currentTime;
+            PlayCrashAudio(collision.relativeVelocity.magnitude * 3.6f);
             OnObstacleCollision?.Invoke(FormatObstacleDescription(obstacleName));
+        }
+
+        private void PlayCrashAudio(float impactSpeedKmh)
+        {
+            if (!Application.isPlaying)
+            {
+                return;
+            }
+
+            bool isFast = impactSpeedKmh >= _fastCrashSpeedKmh;
+            AudioClip clip = isFast ? _crashFastClip : _crashSlowClip;
+            if (clip == null)
+            {
+                return;
+            }
+
+            if (_crashAudioSource == null)
+            {
+                _crashAudioSource = gameObject.AddComponent<AudioSource>();
+                _crashAudioSource.playOnAwake = false;
+                _crashAudioSource.loop = false;
+                _crashAudioSource.spatialBlend = 0.35f;
+            }
+
+            float baseVol = isFast ? _crashVolume : _crashSlowVolume;
+            _crashAudioSource.PlayOneShot(clip, baseVol * CareerManager.ActiveSfxVolume);
         }
 
         /// <summary>

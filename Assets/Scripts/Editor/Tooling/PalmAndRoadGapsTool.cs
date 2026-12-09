@@ -534,6 +534,291 @@ namespace CampusBusDriver.Editor.Tooling
         private const string DiocesanoLogoTexPath = "Assets/Models/Environment/CD-DIOCESANO.jpg";
         private const string DiocesanoLogoMatPath = "Assets/Materials/Environment/Mat_Logo_Diocesano.mat";
 
+        public static string CleanUnusedAudioPackAssets(string argsJson = null)
+        {
+            var roots = new List<string>();
+            foreach (string g in AssetDatabase.FindAssets("t:Scene", new[] { "Assets/Scenes" }))
+                roots.Add(AssetDatabase.GUIDToAssetPath(g));
+            foreach (string g in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets" }))
+                roots.Add(AssetDatabase.GUIDToAssetPath(g));
+            roots.Add("Assets/UI/Theme/CampusUiTheme.asset");
+
+            var depSet = new HashSet<string>(AssetDatabase.GetDependencies(roots.ToArray(), true), StringComparer.OrdinalIgnoreCase);
+
+            int deletedFiles = 0;
+            int deletedFolders = 0;
+            string[] targetFolders =
+            {
+                "Assets/Vehicle_Essentials",
+                "Assets/Free UI Click Sound Effects Pack"
+            };
+
+            foreach (string rootFolder in targetFolders)
+            {
+                if (!AssetDatabase.IsValidFolder(rootFolder)) continue;
+
+                string[] allGuids = AssetDatabase.FindAssets("", new[] { rootFolder });
+                var paths = new List<string>();
+                foreach (string g in allGuids)
+                {
+                    string p = AssetDatabase.GUIDToAssetPath(g);
+                    if (!AssetDatabase.IsValidFolder(p)) paths.Add(p);
+                }
+
+                foreach (string p in paths)
+                {
+                    if (!depSet.Contains(p) && AssetDatabase.DeleteAsset(p))
+                    {
+                        deletedFiles++;
+                    }
+                }
+
+                // Eliminar carpetas vacías de abajo hacia arriba
+                var folders = new List<string>();
+                CollectSubfoldersBottomUp(rootFolder, folders);
+                foreach (string f in folders)
+                {
+                    if (f == rootFolder) continue;
+                    string[] remaining = AssetDatabase.FindAssets("", new[] { f });
+                    if (remaining.Length == 0 && AssetDatabase.DeleteAsset(f))
+                    {
+                        deletedFolders++;
+                    }
+                }
+            }
+
+            AssetDatabase.Refresh();
+            return $"{{\"status\":\"success\",\"deletedFiles\":{deletedFiles},\"deletedFolders\":{deletedFolders}}}";
+        }
+
+        private static void CollectSubfoldersBottomUp(string folder, List<string> result)
+        {
+            foreach (string sub in AssetDatabase.GetSubFolders(folder))
+            {
+                CollectSubfoldersBottomUp(sub, result);
+            }
+            result.Add(folder);
+        }
+
+        public static string AssignUiClickAudio(string argsJson = null)
+        {
+            AudioClip clickClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Free UI Click Sound Effects Pack/AUDIO/Button/SFX_UI_Button_Organic_Plastic_Thin_Generic_4.wav");
+            AudioClip pauseOpenClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Free UI Click Sound Effects Pack/AUDIO/Pop/SFX_UI_Click_Organic_Pop_Thin_Generic_2.wav");
+            AudioClip clockAlarmClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/UI/reloj-alarma.mp3");
+            AudioClip clockTickTockClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/UI/reloj-tic-tac.mp3");
+            if (clickClip == null || pauseOpenClip == null || clockAlarmClip == null || clockTickTockClip == null)
+            {
+                return "{\"status\":\"error\",\"message\":\"No se encontro alguno de los clips de UI.\"}";
+            }
+
+            var theme = AssetDatabase.LoadAssetAtPath<CampusBusDriver.Runtime.UI.CampusUiThemeAsset>("Assets/UI/Theme/CampusUiTheme.asset");
+            if (theme == null)
+            {
+                return "{\"status\":\"error\",\"message\":\"No se encontro CampusUiTheme.asset.\"}";
+            }
+
+            SerializedObject themeSo = new SerializedObject(theme);
+            themeSo.FindProperty("buttonClickClip").objectReferenceValue = clickClip;
+            themeSo.FindProperty("buttonClickVolume").floatValue = 0.55f;
+            themeSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(theme);
+            AssetDatabase.SaveAssets();
+
+            int themedUpdated = 0;
+            foreach (string sPath in new[] { "Assets/Scenes/MainMenuScene.unity", IntegratedScenePath })
+            {
+                Scene s = EditorSceneManager.OpenScene(sPath, OpenSceneMode.Single);
+                bool dirty = false;
+
+                var themedButtons = UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.UI.Components.ThemedButton>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                foreach (var tb in themedButtons)
+                {
+                    SerializedObject tbSo = new SerializedObject(tb);
+                    tbSo.FindProperty("_clickClip").objectReferenceValue = clickClip;
+                    tbSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(tb);
+                    themedUpdated++;
+                    dirty = true;
+                }
+
+                var menus = UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.UI.MainMenuUIController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                foreach (var m in menus)
+                {
+                    SerializedObject mSo = new SerializedObject(m);
+                    var tp = mSo.FindProperty("_theme");
+                    if (tp != null && tp.objectReferenceValue == null)
+                    {
+                        tp.objectReferenceValue = theme;
+                        mSo.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(m);
+                        dirty = true;
+                    }
+                }
+
+                var pauses = UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.UI.PauseMenuController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                foreach (var p in pauses)
+                {
+                    SerializedObject pSo = new SerializedObject(p);
+                    var tp = pSo.FindProperty("_theme");
+                    if (tp != null && tp.objectReferenceValue == null)
+                    {
+                        tp.objectReferenceValue = theme;
+                    }
+                    pSo.FindProperty("_pauseOpenClip").objectReferenceValue = pauseOpenClip;
+                    pSo.FindProperty("_clockAlarmClip"); // no-op check
+                    pSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(p);
+                    dirty = true;
+                }
+
+                var huds = UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.UI.DrivingHUDController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                foreach (var hud in huds)
+                {
+                    SerializedObject hSo = new SerializedObject(hud);
+                    hSo.FindProperty("_clockAlarmClip").objectReferenceValue = clockAlarmClip;
+                    hSo.FindProperty("_clockTickTockClip").objectReferenceValue = clockTickTockClip;
+                    hSo.FindProperty("_clockAlarmVolume").floatValue = 0.45f;
+                    hSo.FindProperty("_clockTickTockVolume").floatValue = 0.30f;
+
+                    var paClipsProp = hSo.FindProperty("_nextStopAnnouncementClips");
+                    paClipsProp.arraySize = 22;
+                    for (int idx = 0; idx < 22; idx++)
+                    {
+                        string paPath = $"Assets/Audio/UI/PA/pa-LC-{idx + 1:D2}.mp3";
+                        AudioClip paClip = AssetDatabase.LoadAssetAtPath<AudioClip>(paPath);
+                        paClipsProp.GetArrayElementAtIndex(idx).objectReferenceValue = paClip;
+                    }
+                    hSo.FindProperty("_nextStopAnnouncementVolume").floatValue = 0.65f;
+
+                    hSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(hud);
+                    dirty = true;
+                }
+
+                if (dirty)
+                {
+                    EditorSceneManager.MarkSceneDirty(s);
+                    EditorSceneManager.SaveScene(s, s.path);
+                }
+            }
+
+            return $"{{\"status\":\"success\",\"themedButtonsUpdated\":{themedUpdated}}}";
+        }
+
+        public static string AssignBusAudioClips(string argsJson = null)
+        {
+            AudioClip horn = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Vehicle_Essentials/Vehicle_Car/Vehicle_Car_Horns/Vehicle_Car_Horn_Interior.wav");
+            AudioClip idle = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Vehicle_Essentials/Vehicle_Van/Vehicle_Van_Engine/Vehicle_Van_Idle_Exterior_Front_Loop_01.wav");
+            AudioClip drive = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Vehicle_Essentials/Vehicle_Van/Vehicle_Van_Drive/Vehicle_Van_Drive_Exterior_Loop_01.wav");
+            AudioClip crashSlow = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/bus-crash-slow.mp3");
+            AudioClip crashFast = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/bus-crash-fast.mp3");
+            AudioClip doorClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/open-close-doors.mp3");
+            AudioClip doorCloseLatch = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Vehicle_Essentials/Vehicle_Car/Vehicle_Car_Doors/Vehicle_Car_Door_Closing_Exterior_01.wav");
+            AudioClip boardClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/bus-audio-check.mp3");
+            AudioClip runOverClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/atropello.mp3");
+            AudioClip maleScream = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/male-scream.mp3");
+            AudioClip femaleScream = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/female-scream.mp3");
+            AudioClip skidClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/derrape.mp3");
+            AudioClip handbrakeClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/hand-brake.mp3");
+            if (horn == null || idle == null || drive == null || crashSlow == null || crashFast == null || doorClip == null || doorCloseLatch == null || boardClip == null || runOverClip == null || maleScream == null || femaleScream == null || skidClip == null || handbrakeClip == null)
+            {
+                return "{\"status\":\"error\",\"message\":\"Falta alguno de los AudioClip requeridos.\"}";
+            }
+
+            int sceneCount = 0;
+            Scene scene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Single);
+            if (scene.IsValid() && scene.isLoaded)
+            {
+                var buses = UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.Bus.BusController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                foreach (var bus in buses)
+                {
+                    SerializedObject so = new SerializedObject(bus);
+                    so.FindProperty("_hornClip").objectReferenceValue = horn;
+                    so.FindProperty("_engineIdleClip").objectReferenceValue = idle;
+                    so.FindProperty("_engineDriveClip").objectReferenceValue = drive;
+                    so.FindProperty("_engineVolume").floatValue = 0.85f;
+                    so.FindProperty("_brakeSkidClip").objectReferenceValue = skidClip;
+                    so.FindProperty("_handbrakeStopClip").objectReferenceValue = handbrakeClip;
+                    so.FindProperty("_brakeSkidVolume").floatValue = 1.0f;
+                    so.FindProperty("_handbrakeStopVolume").floatValue = 0.22f;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(bus);
+                    sceneCount++;
+
+                    Transform turnRL = bus.transform.Find("TurnSignal_RL");
+                    if (turnRL != null)
+                    {
+                        turnRL.localPosition = new Vector3(-0.84f, turnRL.localPosition.y, turnRL.localPosition.z);
+                        turnRL.localScale = new Vector3(0.34f, turnRL.localScale.y, turnRL.localScale.z);
+                        EditorUtility.SetDirty(turnRL);
+                    }
+
+                    Transform turnRR = bus.transform.Find("TurnSignal_RR");
+                    if (turnRR != null)
+                    {
+                        turnRR.localPosition = new Vector3(0.84f, turnRR.localPosition.y, turnRR.localPosition.z);
+                        turnRR.localScale = new Vector3(0.34f, turnRR.localScale.y, turnRR.localScale.z);
+                        EditorUtility.SetDirty(turnRR);
+                    }
+                }
+
+                var monitors = UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.Bus.BusCollisionMonitor>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                foreach (var mon in monitors)
+                {
+                    SerializedObject so = new SerializedObject(mon);
+                    so.FindProperty("_crashSlowClip").objectReferenceValue = crashSlow;
+                    so.FindProperty("_crashFastClip").objectReferenceValue = crashFast;
+                    so.FindProperty("_crashVolume").floatValue = 0.72f;
+                    so.FindProperty("_crashSlowVolume").floatValue = 0.28f;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(mon);
+                }
+
+                var doors = UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.Bus.BusDoorController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                foreach (var door in doors)
+                {
+                    SerializedObject so = new SerializedObject(door);
+                    so.FindProperty("_doorClip").objectReferenceValue = doorClip;
+                    so.FindProperty("_doorVolume").floatValue = 0.28f;
+                    so.FindProperty("_doorCloseLatchClip").objectReferenceValue = doorCloseLatch;
+                    so.FindProperty("_doorCloseLatchVolume").floatValue = 0.42f;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(door);
+                }
+
+                var visualizers = UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.Passengers.StopPassengerVisualizer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                foreach (var vis in visualizers)
+                {
+                    SerializedObject so = new SerializedObject(vis);
+                    so.FindProperty("_passengerBoardClip").objectReferenceValue = boardClip;
+                    so.FindProperty("_passengerBoardVolume").floatValue = 0.35f;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(vis);
+                }
+
+                var sessions = UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.Session.ShiftSessionController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                foreach (var session in sessions)
+                {
+                    SerializedObject so = new SerializedObject(session);
+                    so.FindProperty("_runOverClip").objectReferenceValue = runOverClip;
+                    so.FindProperty("_maleScreamClip").objectReferenceValue = maleScream;
+                    so.FindProperty("_femaleScreamClip").objectReferenceValue = femaleScream;
+                    so.FindProperty("_runOverVolume").floatValue = 0.45f;
+                    so.FindProperty("_screamVolume").floatValue = 0.38f;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(session);
+                }
+
+                if (sceneCount > 0 || monitors.Length > 0 || doors.Length > 0 || visualizers.Length > 0 || sessions.Length > 0)
+                {
+                    EditorSceneManager.MarkSceneDirty(scene);
+                    EditorSceneManager.SaveScene(scene, scene.path);
+                }
+            }
+
+            return $"{{\"status\":\"success\",\"sceneBusesUpdated\":{sceneCount}}}";
+        }
+
         public static string CleanupUnusedAssetsAndGroupRootObjects(string argsJson = null)
         {
             // 1. Eliminar assets no utilizados de FastMesh

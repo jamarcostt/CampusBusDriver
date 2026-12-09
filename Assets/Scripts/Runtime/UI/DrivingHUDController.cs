@@ -5,12 +5,14 @@ using UnityEngine;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Horn;
 using CampusBusDriver.Core.Passengers;
+using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Core.Route;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Stops;
 using CampusBusDriver.Core.Stress;
 using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.UI.Components;
 
@@ -131,12 +133,39 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Velocidad de pulsación sinusoidal de la notificación de recolocación.")]
         [SerializeField] private float _promptPulseSpeed = 2.2f;
 
+        [Header("Clock Audio")]
+        [Tooltip("Sonido de alarma al iniciar turno, pasar cada hora y finalizar turno.")]
+        [SerializeField] private AudioClip _clockAlarmClip;
+
+        [Tooltip("Sonido de tic-tac en bucle durante la última hora del turno.")]
+        [SerializeField] private AudioClip _clockTickTockClip;
+
+        [Tooltip("Volumen base de la alarma del reloj.")]
+        [SerializeField] [Range(0f, 1f)] private float _clockAlarmVolume = 0.45f;
+
+        [Tooltip("Volumen base del tic-tac de última hora.")]
+        [SerializeField] [Range(0f, 1f)] private float _clockTickTockVolume = 0.30f;
+
+        [Header("Next Stop PA Audio")]
+        [Tooltip("Locuciones de megafonía por cada parada en orden de ruta (0..21).")]
+        [SerializeField] private AudioClip[] _nextStopAnnouncementClips;
+
+        [Tooltip("Volumen base de las locuciones de megafonía de próxima parada.")]
+        [SerializeField] [Range(0f, 1f)] private float _nextStopAnnouncementVolume = 0.65f;
+
         private int _lastCompletedStopIndex = -1;
         private int _boardedThisStop;
         private int _alightedThisStop;
         private bool _isSubscribed;
         private float _doorsOpenDurationSeconds;
         private bool _isStressMaxed;
+        private AudioSource _clockAlarmSource;
+        private AudioSource _clockTickTockSource;
+        private AudioSource _paAudioSource;
+        private int _lastClockWholeHour = -1;
+        private float _lastAlarmTime = -1f;
+        private bool _isShiftActiveForAudio;
+        private int _lastAnnouncedNextStopIndex = -1;
 
         /// <summary>Tema visual resuelto para el HUD.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -234,6 +263,8 @@ namespace CampusBusDriver.Runtime.UI
         private void OnDisable()
         {
             UnsubscribeEvents();
+            StopClockTickTock();
+            StopNextStopAnnouncement();
         }
 
         private void OnDestroy()
@@ -257,6 +288,10 @@ namespace CampusBusDriver.Runtime.UI
             UpdateStressFromSession();
             UpdateHornFromSession();
             UpdateRepositionPrompt();
+            if (_clockTickTockSource != null && _clockTickTockSource.isPlaying && Time.timeScale <= 0.001f)
+            {
+                _clockTickTockSource.volume = 0f;
+            }
         }
 
         /// <summary>
@@ -382,6 +417,7 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _sessionController.OnShiftClockUpdated += HandleClockUpdated;
                 _sessionController.OnShiftStarted += HandleShiftStarted;
+                _sessionController.OnShiftFinished += HandleShiftFinished;
                 _sessionController.OnPassengersBoarded += HandlePassengersBoarded;
                 _sessionController.OnPassengersAlighted += HandlePassengersAlighted;
                 _sessionController.OnStopVisitCompleted += HandleStopVisitCompleted;
@@ -408,6 +444,7 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _sessionController.OnShiftClockUpdated -= HandleClockUpdated;
                 _sessionController.OnShiftStarted -= HandleShiftStarted;
+                _sessionController.OnShiftFinished -= HandleShiftFinished;
                 _sessionController.OnPassengersBoarded -= HandlePassengersBoarded;
                 _sessionController.OnPassengersAlighted -= HandlePassengersAlighted;
                 _sessionController.OnStopVisitCompleted -= HandleStopVisitCompleted;
@@ -428,11 +465,25 @@ namespace CampusBusDriver.Runtime.UI
             _boardedThisStop = 0;
             _alightedThisStop = 0;
             _analogShiftClock?.ResetFeedback();
+            _isShiftActiveForAudio = true;
+            _lastClockWholeHour = Mathf.FloorToInt((float)(snapshot.ElapsedGameMinutes / 60.0));
+            _lastAnnouncedNextStopIndex = -1;
+            StopClockTickTock();
+            StopNextStopAnnouncement();
+            PlayClockAlarm();
             FormatClock(snapshot);
             UpdateNextStop();
             UpdateOccupancy();
             UpdateStressFromSession();
             UpdateHornFromSession();
+        }
+
+        private void HandleShiftFinished(ReputationEvaluation evaluation)
+        {
+            _isShiftActiveForAudio = false;
+            StopClockTickTock();
+            StopNextStopAnnouncement();
+            PlayClockAlarm();
         }
 
         private void HandleStressChanged(StressSnapshot snapshot)
@@ -448,6 +499,131 @@ namespace CampusBusDriver.Runtime.UI
         private void HandleClockUpdated(ShiftClockSnapshot snapshot)
         {
             FormatClock(snapshot);
+
+            if (snapshot.State == ShiftClockState.Running)
+            {
+                int wholeHour = Mathf.FloorToInt((float)(snapshot.ElapsedGameMinutes / 60.0));
+                if (_lastClockWholeHour >= 0 && wholeHour > _lastClockWholeHour)
+                {
+                    PlayClockAlarm();
+                }
+                _lastClockWholeHour = wholeHour;
+
+                bool inLastHour = _isShiftActiveForAudio &&
+                                  snapshot.RemainingGameMinutes > 0.0 &&
+                                  snapshot.RemainingGameMinutes <= 60.0;
+                UpdateClockTickTock(inLastHour);
+            }
+            else
+            {
+                UpdateClockTickTock(false);
+            }
+        }
+
+        private void PlayClockAlarm()
+        {
+            if (!Application.isPlaying || _clockAlarmClip == null)
+            {
+                return;
+            }
+
+            if (_lastAlarmTime >= 0f && Time.unscaledTime >= _lastAlarmTime && Time.unscaledTime - _lastAlarmTime < 0.25f)
+            {
+                return;
+            }
+
+            if (_clockAlarmSource == null)
+            {
+                _clockAlarmSource = gameObject.AddComponent<AudioSource>();
+                _clockAlarmSource.playOnAwake = false;
+                _clockAlarmSource.loop = false;
+                _clockAlarmSource.spatialBlend = 0f;
+            }
+
+            _lastAlarmTime = Time.unscaledTime;
+            _clockAlarmSource.PlayOneShot(_clockAlarmClip, _clockAlarmVolume * CareerManager.ActiveSfxVolume);
+        }
+
+        private void UpdateClockTickTock(bool shouldPlay)
+        {
+            if (!Application.isPlaying || _clockTickTockClip == null)
+            {
+                return;
+            }
+
+            if (!shouldPlay)
+            {
+                StopClockTickTock();
+                return;
+            }
+
+            if (_clockTickTockSource == null)
+            {
+                _clockTickTockSource = gameObject.AddComponent<AudioSource>();
+                _clockTickTockSource.clip = _clockTickTockClip;
+                _clockTickTockSource.playOnAwake = false;
+                _clockTickTockSource.loop = true;
+                _clockTickTockSource.spatialBlend = 0f;
+            }
+
+            _clockTickTockSource.volume = Time.timeScale > 0.001f
+                ? _clockTickTockVolume * CareerManager.ActiveSfxVolume
+                : 0f;
+            if (!_clockTickTockSource.isPlaying)
+            {
+                _clockTickTockSource.Play();
+            }
+        }
+
+        private void StopClockTickTock()
+        {
+            if (_clockTickTockSource != null && _clockTickTockSource.isPlaying)
+            {
+                _clockTickTockSource.Stop();
+            }
+        }
+
+        private void PlayNextStopAnnouncement(int stopIndex, float delaySeconds)
+        {
+            if (!Application.isPlaying || _nextStopAnnouncementClips == null ||
+                stopIndex < 0 || stopIndex >= _nextStopAnnouncementClips.Length)
+            {
+                return;
+            }
+
+            AudioClip clip = _nextStopAnnouncementClips[stopIndex];
+            if (clip == null)
+            {
+                return;
+            }
+
+            if (_paAudioSource == null)
+            {
+                _paAudioSource = gameObject.AddComponent<AudioSource>();
+                _paAudioSource.playOnAwake = false;
+                _paAudioSource.loop = false;
+                _paAudioSource.spatialBlend = 0f;
+            }
+
+            _paAudioSource.Stop();
+            _paAudioSource.clip = clip;
+            _paAudioSource.volume = _nextStopAnnouncementVolume * CareerManager.ActiveSfxVolume;
+            if (delaySeconds > 0f)
+            {
+                _paAudioSource.PlayDelayed(delaySeconds);
+            }
+            else
+            {
+                _paAudioSource.Play();
+            }
+        }
+
+        private void StopNextStopAnnouncement()
+        {
+            if (_paAudioSource != null && _paAudioSource.isPlaying)
+            {
+                _paAudioSource.Stop();
+            }
         }
 
         private void HandlePassengersBoarded(int stopIndex, BoardingResult result)
@@ -759,6 +935,12 @@ namespace CampusBusDriver.Runtime.UI
                     if (_nextStopLedDisplay != null)
                     {
                         _nextStopLedDisplay.SetDisplayText($"{nextStop.Id} {nextStop.DisplayName}");
+                    }
+
+                    if (_isShiftActiveForAudio && nextIndex >= 0 && nextIndex != _lastAnnouncedNextStopIndex)
+                    {
+                        _lastAnnouncedNextStopIndex = nextIndex;
+                        PlayNextStopAnnouncement(nextIndex, nextIndex == 0 ? 1.25f : 0.15f);
                     }
                 }
                 else

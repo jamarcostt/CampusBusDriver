@@ -1,4 +1,5 @@
 using System;
+using CampusBusDriver.Runtime.Progression;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -250,7 +251,11 @@ namespace CampusBusDriver.Runtime.UI.Components
             OnClickSound?.Invoke();
             if (_audioSource != null && _clickClip != null)
             {
-                _audioSource.PlayOneShot(_clickClip);
+                _audioSource.PlayOneShot(_clickClip, CareerManager.ActiveSfxVolume);
+            }
+            else
+            {
+                CampusUiThemeAsset.PlayClickSound(_clickClip, Theme);
             }
         }
 

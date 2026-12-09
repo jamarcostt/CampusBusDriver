@@ -352,6 +352,7 @@ namespace CampusBusDriver.Runtime.UI
         {
             EnsureInitialized();
             RefreshAllUI();
+            CampusUiThemeAsset.RegisterSceneClickSounds(_theme);
 
             if (!string.IsNullOrWhiteSpace(_pendingGarageProfileId))
             {
@@ -994,6 +995,7 @@ namespace CampusBusDriver.Runtime.UI
             RefreshStatsUI();
             RefreshShopUI();
             RefreshSettingsSummaryText(savedConfirmation: false);
+            CampusUiThemeAsset.RegisterSceneClickSounds(_theme);
         }
 
         private void EnsureInitialized()
@@ -1425,6 +1427,7 @@ namespace CampusBusDriver.Runtime.UI
                         selectBtn.interactable = true;
                         selectBtn.onClick.RemoveAllListeners();
                         selectBtn.onClick.AddListener(() => SelectProfile(profileId));
+                        CampusUiThemeAsset.AttachClickSound(selectBtn, _theme);
                     }
 
                     WriteArrayText(_profileCardNameTexts, i, slot.DriverName);
@@ -1460,6 +1463,7 @@ namespace CampusBusDriver.Runtime.UI
                         deleteBtn.interactable = true;
                         deleteBtn.onClick.RemoveAllListeners();
                         deleteBtn.onClick.AddListener(() => RequestDeleteProfile(profileId));
+                        CampusUiThemeAsset.AttachClickSound(deleteBtn, _theme);
                     }
                 }
                 else

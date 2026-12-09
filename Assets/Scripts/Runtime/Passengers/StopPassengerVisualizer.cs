@@ -6,6 +6,7 @@ using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.NPCs;
+using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.Stops;
 
@@ -39,6 +40,7 @@ namespace CampusBusDriver.Runtime.Passengers
             public LowPolyNpcVisual Visual;
             public Vector3 TargetPosition;
             public float Speed;
+            public bool IsBoarding;
         }
 
         [Header("Scene References")]
@@ -57,6 +59,15 @@ namespace CampusBusDriver.Runtime.Passengers
 
         [Tooltip("Material fallback para la cabeza del NPC.")]
         [SerializeField] private Material _skinMaterial;
+
+        [Header("Audio")]
+        [Tooltip("Sonido de validación de tarjeta cuando un pasajero NPC termina de subir al autobús.")]
+        [SerializeField] private AudioClip _passengerBoardClip;
+
+        [Tooltip("Volumen base del sonido de validación de tarjeta al subir.")]
+        [SerializeField] [Range(0f, 1f)] private float _passengerBoardVolume = 0.35f;
+
+        private AudioSource _boardingAudioSource;
 
         private readonly Dictionary<int, List<LowPolyNpcVisual>> _waitingByStop = new Dictionary<int, List<LowPolyNpcVisual>>();
         private readonly Dictionary<int, StopZoneTrigger> _triggersByStop = new Dictionary<int, StopZoneTrigger>();
@@ -239,6 +250,11 @@ namespace CampusBusDriver.Runtime.Passengers
 
                 if (Vector3.Distance(nextPos, transit.TargetPosition) <= ArrivalDistanceThreshold)
                 {
+                    if (transit.IsBoarding)
+                    {
+                        PlayPassengerBoardAudio();
+                    }
+
                     transit.Visual.SetMoving(false);
                     transit.Visual.gameObject.SetActive(false);
                     _pooledTransits.Add(transit.Visual);
@@ -290,7 +306,8 @@ namespace CampusBusDriver.Runtime.Passengers
                 {
                     Visual = npc,
                     TargetPosition = targetPos,
-                    Speed = walkSpeed
+                    Speed = walkSpeed,
+                    IsBoarding = true
                 });
             }
         }
@@ -322,9 +339,28 @@ namespace CampusBusDriver.Runtime.Passengers
                 {
                     Visual = npc,
                     TargetPosition = targetPos,
-                    Speed = walkSpeed
+                    Speed = walkSpeed,
+                    IsBoarding = false
                 });
             }
+        }
+
+        private void PlayPassengerBoardAudio()
+        {
+            if (!Application.isPlaying || _passengerBoardClip == null)
+            {
+                return;
+            }
+
+            if (_boardingAudioSource == null)
+            {
+                _boardingAudioSource = gameObject.AddComponent<AudioSource>();
+                _boardingAudioSource.playOnAwake = false;
+                _boardingAudioSource.loop = false;
+                _boardingAudioSource.spatialBlend = 0.25f;
+            }
+
+            _boardingAudioSource.PlayOneShot(_passengerBoardClip, _passengerBoardVolume * CareerManager.ActiveSfxVolume);
         }
 
         private void ResolveMissingReferences()
