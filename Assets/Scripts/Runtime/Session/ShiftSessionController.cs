@@ -12,12 +12,14 @@ using CampusBusDriver.Core.Route;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Stops;
 using CampusBusDriver.Core.Stress;
+using CampusBusDriver.Core.Traffic;
 using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Stops;
+using CampusBusDriver.Runtime.Traffic;
 using CampusBusDriver.Runtime.Tuning;
 
 namespace CampusBusDriver.Runtime.Session
@@ -63,6 +65,12 @@ namespace CampusBusDriver.Runtime.Session
         [Tooltip("Si es verdadero, inicia automáticamente la jornada en Start().")]
         [SerializeField] private bool _autoStartShift = true;
 
+        [Tooltip("Si es verdadero, selecciona de forma determinista una franja horaria variable para la jornada.")]
+        [SerializeField] private bool _useVariableShiftSchedule = true;
+
+        [Tooltip("Minuto de inicio desde medianoche para forzar un horario manual (-1 desactivado).")]
+        [SerializeField] private int _overrideShiftStartMinutes = -1;
+
         [Header("Upgrades (EST-05, ECO-10)")]
         [Tooltip("Nivel de mejora de comodidad (0..5) que reduce las subidas de estrés.")]
         [Range(0, 5)]
@@ -106,6 +114,10 @@ namespace CampusBusDriver.Runtime.Session
         [Tooltip("Gestor opcional de carrera y persistencia. Se resuelve automáticamente si es nulo.")]
         [SerializeField] private CareerManager _careerManager;
 
+        [Header("Traffic & Speed Limit")]
+        [Tooltip("Asset de red vial compilada para resolver el límite de velocidad por tramo.")]
+        [SerializeField] private TrafficNetworkAsset _trafficNetworkAsset;
+
         private GameplayTuning _gameplayTuning;
         private CareerState _boundCareer;
         private RouteDefinition _route;
@@ -136,6 +148,13 @@ namespace CampusBusDriver.Runtime.Session
         private int _lastPassedStopIndex = -1;
         private Transform _lastPassedStopTransform;
         private StopZoneTrigger _lastPassedStopTrigger;
+        private bool _hasReachedReturnLeg;
+        private bool _completedRouteEarly;
+        private bool _returnClosureAwaitingFinish;
+        private float _returnClosureDwellSeconds;
+        private BusRoadSpeedLimitResolver _roadSpeedLimitResolver;
+        private SpeedLimitComplianceTracker _speedLimitTracker;
+        private float _currentBaseRoadSpeedLimitKmh;
 
         /// <summary>Reloj de la jornada (horas 09:00 - 12:00).</summary>
         public ShiftClock Clock => _shiftClock;
@@ -258,6 +277,77 @@ namespace CampusBusDriver.Runtime.Session
 
         /// <summary>Índice de la última parada superada por el autobús (-1 si aún no ha pasado ninguna).</summary>
         public int LastPassedStopIndex => _lastPassedStopIndex;
+
+        private int StopCount => _route != null && _route.Stops != null ? _route.Stops.Count : 22;
+
+        private int OutboundEndStopIndex => StopCount == 22 ? 12 : Math.Max(1, StopCount / 2);
+
+        /// <summary>Horario activo de la jornada actual.</summary>
+        public ShiftSchedule ActiveSchedule => _shiftClock != null
+            ? _shiftClock.Schedule
+            : (_gameplayTuning != null ? ShiftSchedule.FromTuning(_gameplayTuning.Shift) : ShiftSchedule.FromTuning(GameplayTuning.Default.Shift));
+
+        /// <summary>Indica si el autobús ha alcanzado el tramo de vuelta de la ruta.</summary>
+        public bool IsReturnLegActive => _hasReachedReturnLeg;
+
+        /// <summary>Índice de la siguiente parada esperada en la ruta.</summary>
+        public int NextExpectedStopIndex
+        {
+            get
+            {
+                int stopCount = StopCount;
+                if (_lastPassedStopIndex < 0)
+                {
+                    return 0;
+                }
+
+                if (_lastPassedStopIndex >= stopCount - 1 && _hasReachedReturnLeg)
+                {
+                    return 0;
+                }
+
+                return Math.Min(_lastPassedStopIndex + 1, stopCount - 1);
+            }
+        }
+
+        /// <summary>Indica si la siguiente parada esperada es el cierre de ruta en LC-01.</summary>
+        public bool IsNextStopReturnClosure => _hasReachedReturnLeg && NextExpectedStopIndex == 0;
+
+        /// <summary>Indica si el cierre de ruta en LC-01 está esperando finalización.</summary>
+        public bool IsReturnClosureAwaitingFinish => _returnClosureAwaitingFinish;
+
+        /// <summary>Indica si hay pasajeros a bordo que deban bajar en la siguiente parada esperada.</summary>
+        public bool HasPassengersAlightingAtNextStop() =>
+            _passengerLedger != null &&
+            _passengerLedger.CountAlightingAt(NextExpectedStopIndex, includeOverdue: true, isReturnClosure: IsNextStopReturnClosure) > 0;
+
+        /// <summary>Límite de velocidad efectivo de la vía actual en km/h.</summary>
+        public float CurrentRoadSpeedLimitKmh { get; private set; }
+
+        /// <summary>Indica si el limitador de velocidad electrónico está activo.</summary>
+        public bool IsSpeedLimiterEnabled { get; private set; } = true;
+
+        /// <summary>Indica si el autobús está excediendo actualmente el límite de velocidad de la vía.</summary>
+        public bool IsCurrentlySpeeding { get; private set; }
+
+        /// <summary>Segundos transcurridos desde que el autobús salió de la última zona de parada.</summary>
+        public float SecondsSinceLeftStop { get; private set; }
+
+        /// <summary>Indica si el autobús se encuentra actualmente dentro de alguna zona de parada.</summary>
+        public bool IsBusInAnyStopZone => _activeStopTrigger != null;
+
+        /// <summary>Indica si el piloto de parada solicitada debe mostrarse activo en el HUD.</summary>
+        public bool IsStopRequestedActive => !IsBusInAnyStopZone && SecondsSinceLeftStop >= 2.0f && HasPassengersAlightingAtNextStop();
+
+        /// <summary>Alterna el estado del limitador de velocidad y lo sincroniza con el autobús.</summary>
+        public void ToggleSpeedLimiter()
+        {
+            IsSpeedLimiterEnabled = !IsSpeedLimiterEnabled;
+            if (_busController != null)
+            {
+                _busController.SpeedLimiterEnabled = IsSpeedLimiterEnabled;
+            }
+        }
 
         /// <summary>Controlador de puertas enlazado.</summary>
         public BusDoorController DoorController => _doorController;
@@ -483,7 +573,31 @@ namespace CampusBusDriver.Runtime.Session
                 _daySeed,
                 ActiveDailyEvent.PassengerDemandMultiplier);
             _passengerLedger = new PassengerLedger(_spawnPlan, _gameplayTuning.Passengers);
-            _shiftClock = new ShiftClock(_gameplayTuning.Shift);
+
+            ShiftSchedule activeSchedule;
+            if (_overrideShiftStartMinutes >= 0)
+            {
+                GameTime startTime = GameTime.FromTotalMinutes(_overrideShiftStartMinutes);
+                GameTime endTime = startTime.PlusMinutes(_gameplayTuning.Shift.DurationGameMinutes);
+                activeSchedule = new ShiftSchedule(startTime, endTime);
+            }
+            else if (_useVariableShiftSchedule)
+            {
+                activeSchedule = ShiftSchedule.SelectVariableSchedule(_daySeed ^ 0x5A3C1, _gameplayTuning.Shift);
+            }
+            else
+            {
+                activeSchedule = ShiftSchedule.FromTuning(_gameplayTuning.Shift);
+            }
+
+            _shiftClock = new ShiftClock(activeSchedule, _gameplayTuning.Shift.GameMinutesPerRealSecond);
+            _hasReachedReturnLeg = false;
+            _completedRouteEarly = false;
+            _returnClosureAwaitingFinish = false;
+            _returnClosureDwellSeconds = 0f;
+            _lastPassedStopIndex = -1;
+            _lastPassedStopTransform = null;
+            _lastPassedStopTrigger = null;
             _stopEvaluationService = new StopEvaluationService(_gameplayTuning.Stops);
             _incidentLog = new IncidentLog();
             _reputationEngine = new ReputationEngine(_gameplayTuning);
@@ -553,6 +667,37 @@ namespace CampusBusDriver.Runtime.Session
                 _careerManager.ApplySettingsToScene(_inputReader, FindAnyObjectByType<CameraFollow>());
             }
 
+            if (_trafficNetworkAsset == null)
+            {
+                TrafficNetworkSceneAnchor networkAnchor = FindAnyObjectByType<TrafficNetworkSceneAnchor>();
+                if (networkAnchor != null)
+                {
+                    _trafficNetworkAsset = networkAnchor.NetworkAsset;
+                }
+            }
+
+            float fallbackSpeedLimit = _gameplayTuning != null ? (float)_gameplayTuning.Shift.SpeedingLimitKmh : 50f;
+            IReadOnlyList<TrafficLaneDefinition> lanes = _trafficNetworkAsset != null
+                ? _trafficNetworkAsset.ToCoreGraph().Lanes
+                : Array.Empty<TrafficLaneDefinition>();
+            _roadSpeedLimitResolver = new BusRoadSpeedLimitResolver(lanes, fallbackSpeedLimit);
+            _speedLimitTracker = new SpeedLimitComplianceTracker();
+
+            IsSpeedLimiterEnabled = true;
+            IsCurrentlySpeeding = false;
+            SecondsSinceLeftStop = 0f;
+            _speedingTimer = 0f;
+            _currentBaseRoadSpeedLimitKmh = fallbackSpeedLimit;
+            CurrentRoadSpeedLimitKmh = Mathf.Max(
+                BusRoadSpeedLimitResolver.MinEffectiveSpeedLimitKmh,
+                fallbackSpeedLimit + (float)ActiveDailyEvent.SpeedLimitOffsetKmh);
+
+            if (_busController != null)
+            {
+                _busController.SpeedLimiterEnabled = true;
+                _busController.SpeedLimiterTargetKmh = CurrentRoadSpeedLimitKmh;
+            }
+
             SubscribeSubsystemEvents();
 
             _isInitialized = true;
@@ -571,6 +716,17 @@ namespace CampusBusDriver.Runtime.Session
 
             if (_shiftClock != null && _shiftClock.State == ShiftClockState.NotStarted)
             {
+                IsSpeedLimiterEnabled = true;
+                IsCurrentlySpeeding = false;
+                SecondsSinceLeftStop = 0f;
+                _speedingTimer = 0f;
+                _speedLimitTracker?.Reset();
+                if (_busController != null)
+                {
+                    _busController.SpeedLimiterEnabled = true;
+                    _busController.SpeedLimiterTargetKmh = CurrentRoadSpeedLimitKmh;
+                }
+
                 _shiftClock.Start();
                 OnShiftStarted?.Invoke(_shiftClock.Snapshot);
             }
@@ -755,6 +911,7 @@ namespace CampusBusDriver.Runtime.Session
             _isNearCurb = nearCurb;
 
             int stopIndex = _activeStopTrigger.StopIndex;
+            bool isReturnClosure = _hasReachedReturnLeg && stopIndex == 0;
 
             // Actualizar evidencia de detención dentro de zona y bordillo
             double speedKmh = _busController != null ? _busController.CurrentSpeedKmh : 0.0;
@@ -767,14 +924,17 @@ namespace CampusBusDriver.Runtime.Session
                 return;
             }
 
-            if (_passengerLedger.OnBoardForStop(stopIndex) > 0)
+            if (_passengerLedger.CountAlightingAt(stopIndex, includeOverdue: true, isReturnClosure: isReturnClosure) > 0)
             {
-                AlightingResult alightResult = _passengerLedger.Alight(stopIndex);
+                AlightingResult alightResult = _passengerLedger.Alight(stopIndex, includeOverdue: true, isReturnClosure: isReturnClosure);
                 OnPassengersAlighted?.Invoke(stopIndex, alightResult);
             }
 
-            BoardingResult boardResult = _passengerLedger.Board(stopIndex, doorsOpen: true);
-            OnPassengersBoarded?.Invoke(stopIndex, boardResult);
+            if (!isReturnClosure)
+            {
+                BoardingResult boardResult = _passengerLedger.Board(stopIndex, doorsOpen: true);
+                OnPassengersBoarded?.Invoke(stopIndex, boardResult);
+            }
 
             if (_occupancyDynamics != null)
             {
@@ -791,10 +951,12 @@ namespace CampusBusDriver.Runtime.Session
             {
                 _alightingTimer = 0f;
                 _boardingTimer = 0f;
+                _returnClosureDwellSeconds = 0f;
                 return;
             }
 
             int stopIndex = _activeStopTrigger.StopIndex;
+            bool isReturnClosure = _hasReachedReturnLeg && stopIndex == 0;
             float doorFlowMultiplier = _isInitialized && _activeUpgradeModifiers.DoorFlowDurationMultiplier > 0.0
                 ? (float)_activeUpgradeModifiers.DoorFlowDurationMultiplier
                 : 1f;
@@ -808,13 +970,13 @@ namespace CampusBusDriver.Runtime.Session
                 : 1.0f) * doorFlowMultiplier;
 
             // 1. Cola de bajada de pasajeros (puerta trasera)
-            if (_passengerLedger.OnBoardForStop(stopIndex) > 0)
+            if (_passengerLedger.CountAlightingAt(stopIndex, includeOverdue: true, isReturnClosure: isReturnClosure) > 0)
             {
                 _alightingTimer += deltaTime;
                 if (_alightingTimer >= alightingInterval)
                 {
                     _alightingTimer = 0f;
-                    if (_passengerLedger.AlightOne(stopIndex))
+                    if (_passengerLedger.AlightOne(stopIndex, includeOverdue: true, isReturnClosure: isReturnClosure))
                     {
                         var alightResult = new AlightingResult(1, _passengerLedger.OnBoardCount);
                         OnPassengersAlighted?.Invoke(stopIndex, alightResult);
@@ -831,7 +993,7 @@ namespace CampusBusDriver.Runtime.Session
             }
 
             // 2. Cola de subida de pasajeros (puerta delantera, independiente y concurrente a la bajada)
-            if (_passengerLedger.WaitingCountAt(stopIndex) > 0 && _passengerLedger.OnBoardCount < _passengerLedger.Capacity)
+            if (!isReturnClosure && _passengerLedger.WaitingCountAt(stopIndex) > 0 && _passengerLedger.OnBoardCount < _passengerLedger.Capacity)
             {
                 _boardingTimer += deltaTime;
                 if (_boardingTimer >= boardingInterval)
@@ -853,6 +1015,24 @@ namespace CampusBusDriver.Runtime.Session
             else
             {
                 _boardingTimer = 0f;
+            }
+
+            if (isReturnClosure && !_completedRouteEarly)
+            {
+                if (_passengerLedger.OnBoardCount == 0)
+                {
+                    _returnClosureAwaitingFinish = true;
+                    _returnClosureDwellSeconds += deltaTime;
+                    if (_returnClosureDwellSeconds >= 1.0f)
+                    {
+                        CompleteReturnClosure();
+                    }
+                }
+                else
+                {
+                    _returnClosureAwaitingFinish = false;
+                    _returnClosureDwellSeconds = 0f;
+                }
             }
         }
 
@@ -878,13 +1058,42 @@ namespace CampusBusDriver.Runtime.Session
 
             UpdatePassengerExchange(Time.deltaTime);
 
-            bool isSpeeding = false;
+            if (IsBusInAnyStopZone)
+            {
+                SecondsSinceLeftStop = 0f;
+            }
+            else
+            {
+                SecondsSinceLeftStop += Time.deltaTime;
+            }
+
+            IsCurrentlySpeeding = false;
             if (_busController != null && _gameplayTuning != null)
             {
-                double speedKmh = _busController.CurrentSpeedKmh;
-                if (speedKmh > EffectiveSpeedingLimitKmh)
+                if (_roadSpeedLimitResolver != null)
                 {
-                    isSpeeding = true;
+                    Vector3 busPos = _busController.transform.position;
+                    Vector3 busFwd = _busController.transform.forward;
+                    RoadSpeedLimitSample limitSample = _roadSpeedLimitResolver.Resolve(
+                        busPos.x,
+                        busPos.z,
+                        busFwd.x,
+                        busFwd.z,
+                        (float)ActiveDailyEvent.SpeedLimitOffsetKmh,
+                        _currentBaseRoadSpeedLimitKmh);
+                    _currentBaseRoadSpeedLimitKmh = limitSample.BaseLimitKmh;
+                    CurrentRoadSpeedLimitKmh = limitSample.EffectiveLimitKmh;
+                    _busController.SpeedLimiterTargetKmh = CurrentRoadSpeedLimitKmh;
+                }
+
+                double speedKmh = _busController.CurrentSpeedKmh;
+                bool isSpeeding = _speedLimitTracker != null
+                    ? _speedLimitTracker.Evaluate(speedKmh, CurrentRoadSpeedLimitKmh, Time.deltaTime)
+                    : speedKmh > EffectiveSpeedingLimitKmh;
+
+                IsCurrentlySpeeding = isSpeeding;
+                if (isSpeeding)
+                {
                     _speedingTimer += Time.deltaTime;
                     if (_speedingTimer >= _gameplayTuning.Shift.SpeedingEpisodeSeconds)
                     {
@@ -898,7 +1107,7 @@ namespace CampusBusDriver.Runtime.Session
                 }
             }
 
-            _stressMeter?.Advance(Time.deltaTime, isSpeeding);
+            _stressMeter?.Advance(Time.deltaTime, IsCurrentlySpeeding);
         }
 
         private void HandleDoorStateChanged(bool areDoorsOpen)
@@ -924,7 +1133,44 @@ namespace CampusBusDriver.Runtime.Session
             {
                 _alightingTimer = 0f;
                 _boardingTimer = 0f;
+                _returnClosureDwellSeconds = 0f;
+
+                if (IsShiftActive &&
+                    !_completedRouteEarly &&
+                    _activeStopTrigger != null &&
+                    _hasReachedReturnLeg &&
+                    _activeStopTrigger.StopIndex == 0 &&
+                    _passengerLedger != null &&
+                    _passengerLedger.OnBoardCount == 0)
+                {
+                    CompleteReturnClosure();
+                }
             }
+        }
+
+        private void CompleteReturnClosure()
+        {
+            if (_completedRouteEarly || !IsShiftActive)
+            {
+                return;
+            }
+
+            _returnClosureAwaitingFinish = false;
+
+            if (_stopEvaluationService != null && _stopEvaluationService.IsTracking)
+            {
+                StopVisitResult visitResult = _stopEvaluationService.ExitStop();
+                _incidentLog?.RecordStopVisit(visitResult);
+                if (visitResult.IsGood)
+                {
+                    _stressMeter?.ApplyGoodStop();
+                }
+
+                OnStopVisitCompleted?.Invoke(visitResult);
+            }
+
+            _completedRouteEarly = true;
+            _shiftClock?.CompleteEarly();
         }
 
         private void HandleBusEntered(StopZoneTrigger trigger, BusController bus)
@@ -933,8 +1179,14 @@ namespace CampusBusDriver.Runtime.Session
             _isNearCurb = trigger.EvaluateNearCurb(bus != null ? bus.transform : null);
 
             int stopIndex = trigger.StopIndex;
-            bool waiting = _passengerLedger.WaitingCountAt(stopIndex) > 0;
-            bool forStop = _passengerLedger.OnBoardForStop(stopIndex) > 0;
+            if (stopIndex >= OutboundEndStopIndex)
+            {
+                _hasReachedReturnLeg = true;
+            }
+
+            bool isReturnClosure = _hasReachedReturnLeg && stopIndex == 0;
+            bool waiting = !isReturnClosure && _passengerLedger.WaitingCountAt(stopIndex) > 0;
+            bool forStop = _passengerLedger.CountAlightingAt(stopIndex, includeOverdue: true, isReturnClosure: isReturnClosure) > 0;
 
             if (!_stopEvaluationService.IsTracking)
             {
@@ -954,6 +1206,11 @@ namespace CampusBusDriver.Runtime.Session
 
         private void HandleBusStay(StopZoneTrigger trigger, BusController bus, bool nearCurb)
         {
+            if (trigger != null && trigger.StopIndex >= OutboundEndStopIndex)
+            {
+                _hasReachedReturnLeg = true;
+            }
+
             _isNearCurb = nearCurb;
             if (_stopEvaluationService != null && _stopEvaluationService.IsTracking)
             {
@@ -967,6 +1224,13 @@ namespace CampusBusDriver.Runtime.Session
         {
             _alightingTimer = 0f;
             _boardingTimer = 0f;
+            _returnClosureAwaitingFinish = false;
+            _returnClosureDwellSeconds = 0f;
+
+            if (trigger != null && trigger.StopIndex >= OutboundEndStopIndex)
+            {
+                _hasReachedReturnLeg = true;
+            }
 
             if (_stopEvaluationService != null && _stopEvaluationService.IsTracking)
             {
@@ -1011,7 +1275,10 @@ namespace CampusBusDriver.Runtime.Session
                 _passengerLedger.Objective,
                 _incidentLog.Tally,
                 RedZoneStressSeconds,
-                ActiveDailyEvent.ReputationDelta);
+                ActiveDailyEvent.ReputationDelta,
+                routeCompleted: _completedRouteEarly,
+                remainingGameMinutes: _shiftClock.RemainingGameMinutes,
+                totalShiftGameMinutes: _shiftClock.Schedule.DurationGameMinutes);
 
             FinalEvaluation = _reputationEngine.Evaluate(CurrentReputation, inputs);
             CurrentReputation = FinalEvaluation.NewReputation;
@@ -1156,6 +1423,7 @@ namespace CampusBusDriver.Runtime.Session
             {
                 _inputReader.OnHornTriggered -= HandleInputHornTriggered;
                 _inputReader.OnRepositionTriggered -= HandleInputRepositionTriggered;
+                _inputReader.OnToggleSpeedLimiterTriggered -= ToggleSpeedLimiter;
             }
 
             _inputReader = inputReader;
@@ -1164,6 +1432,7 @@ namespace CampusBusDriver.Runtime.Session
             {
                 _inputReader.OnHornTriggered += HandleInputHornTriggered;
                 _inputReader.OnRepositionTriggered += HandleInputRepositionTriggered;
+                _inputReader.OnToggleSpeedLimiterTriggered += ToggleSpeedLimiter;
             }
         }
 
@@ -1212,6 +1481,7 @@ namespace CampusBusDriver.Runtime.Session
             {
                 _inputReader.OnHornTriggered += HandleInputHornTriggered;
                 _inputReader.OnRepositionTriggered += HandleInputRepositionTriggered;
+                _inputReader.OnToggleSpeedLimiterTriggered += ToggleSpeedLimiter;
             }
 
             if (_collisionMonitor != null)
@@ -1252,6 +1522,7 @@ namespace CampusBusDriver.Runtime.Session
             {
                 _inputReader.OnHornTriggered -= HandleInputHornTriggered;
                 _inputReader.OnRepositionTriggered -= HandleInputRepositionTriggered;
+                _inputReader.OnToggleSpeedLimiterTriggered -= ToggleSpeedLimiter;
             }
 
             if (_collisionMonitor != null)
@@ -1475,6 +1746,15 @@ namespace CampusBusDriver.Runtime.Session
         public void SetDailyEventOverride(string dailyEventId)
         {
             _overrideDailyEventId = dailyEventId;
+        }
+
+        /// <summary>
+        /// Configura las opciones de horario variable/manual para pruebas.
+        /// </summary>
+        public void ConfigureScheduleForTest(bool useVariableSchedule, int overrideStartMinutes = -1)
+        {
+            _useVariableShiftSchedule = useVariableSchedule;
+            _overrideShiftStartMinutes = overrideStartMinutes;
         }
 
         /// <summary>

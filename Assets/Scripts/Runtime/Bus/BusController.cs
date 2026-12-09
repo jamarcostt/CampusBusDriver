@@ -147,6 +147,15 @@ namespace CampusBusDriver.Runtime.Bus
         /// <summary>Torque máximo efectivo del motor en Nm tras aplicar mejoras.</summary>
         public float EffectiveMotorTorque => _motorTorque * _accelerationMultiplier;
 
+        /// <summary>Indica si el limitador de velocidad electrónico está activo.</summary>
+        public bool SpeedLimiterEnabled { get; set; } = true;
+
+        /// <summary>Velocidad objetivo del limitador en km/h.</summary>
+        public float SpeedLimiterTargetKmh { get; set; } = 90f;
+
+        /// <summary>Último par motor calculado en ApplyDriveAndBraking (útil para telemetría y tests EditMode).</summary>
+        public float LastAppliedMotorTorque { get; private set; }
+
         private void Awake()
         {
             EnsureInitialized();
@@ -285,6 +294,14 @@ namespace CampusBusDriver.Runtime.Bus
             float forwardSpeedKmh = forwardSpeedMs * 3.6f;
             float reverseSpeedKmh = -forwardSpeedKmh;
 
+            // Limitador electrónico de velocidad en avance (sin afectar marcha atrás)
+            bool limiterActiveForForward = SpeedLimiterEnabled && SpeedLimiterTargetKmh > 0f && forwardSpeedKmh > 0f;
+            if (limiterActiveForForward && forwardSpeedKmh >= SpeedLimiterTargetKmh - 2.5f)
+            {
+                float throttleScale = Mathf.Clamp01((SpeedLimiterTargetKmh - forwardSpeedKmh) / 2.5f);
+                throttle *= throttleScale;
+            }
+
             // Desacoplamiento de RPM del patinaje de ruedas: velocidad sobre el suelo
             float groundWheelRpm = (Mathf.Abs(forwardSpeedMs) / (Mathf.PI * 1.0f)) * 60f;
             float simulationWheelRpm = groundWheelRpm;
@@ -407,7 +424,19 @@ namespace CampusBusDriver.Runtime.Bus
                 }
             }
 
+            // Retención suave proporcional del limitador cuando se supera el objetivo (p. ej. bajada con inercia)
+            if (limiterActiveForForward &&
+                forwardSpeedKmh > SpeedLimiterTargetKmh + 0.5f &&
+                (pedalAction == ContextualPedalAction.ForwardDrive || pedalAction == ContextualPedalAction.Coast))
+            {
+                float overspeed = forwardSpeedKmh - SpeedLimiterTargetKmh;
+                float limiterBrakeTorque = Mathf.Clamp(overspeed * 300f, 0f, _brakeTorque * 0.35f);
+                rearBrakeTorque = Mathf.Max(rearBrakeTorque, limiterBrakeTorque);
+                motorTorque = 0f;
+            }
+
             // Aplicación a ruedas delanteras
+            LastAppliedMotorTorque = motorTorque;
             if (_frontLeftWheel != null)
             {
                 _frontLeftWheel.motorTorque = 0f;

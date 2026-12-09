@@ -10,6 +10,7 @@ using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Passengers;
 using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Session;
+using CampusBusDriver.Runtime.Traffic;
 using CampusBusDriver.Runtime.UI;
 using CampusBusDriver.Runtime.UI.Components;
 
@@ -103,6 +104,76 @@ namespace CampusBusDriver.Editor.Tooling
         /// Panel_StartCountdown, PauseMenuController y StartShiftPromptUI en CaceresCampusIntegrated.unity
         /// sin alterar MinimapController ni el entorno decorado.
         /// </summary>
+        [MenuItem("CampusBusDriver/Rebuild HUD in Integrated Scene")]
+        public static string RebuildHudInIntegratedScene(string argsJson = null)
+        {
+            Scene scene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Single);
+
+            GameObject oldCanvas = FindRoot(scene, "Canvas_HUD");
+            GameObject preservedMinimap = null;
+            if (oldCanvas != null)
+            {
+                Transform minimapTf = oldCanvas.transform.Find("Panel_Minimap");
+                if (minimapTf != null)
+                {
+                    preservedMinimap = minimapTf.gameObject;
+                    preservedMinimap.transform.SetParent(null, false);
+                    SceneManager.MoveGameObjectToScene(preservedMinimap, scene);
+                }
+
+                Object.DestroyImmediate(oldCanvas);
+            }
+
+            ShiftSessionController sessionCtrl = Object.FindAnyObjectByType<ShiftSessionController>();
+            BusController busCtrl = Object.FindAnyObjectByType<BusController>();
+            BusDoorController doorCtrl = Object.FindAnyObjectByType<BusDoorController>();
+            CameraFollow camFollow = Object.FindAnyObjectByType<CameraFollow>();
+
+            bool linkedTrafficNetwork = false;
+            if (sessionCtrl != null)
+            {
+                SerializedObject sessionSo = new SerializedObject(sessionCtrl);
+                SerializedProperty trafficProp = sessionSo.FindProperty("_trafficNetworkAsset");
+                if (trafficProp != null && trafficProp.objectReferenceValue == null)
+                {
+                    string[] guids = AssetDatabase.FindAssets("t:TrafficNetworkAsset");
+                    if (guids.Length > 0)
+                    {
+                        TrafficNetworkAsset asset = AssetDatabase.LoadAssetAtPath<TrafficNetworkAsset>(AssetDatabase.GUIDToAssetPath(guids[0]));
+                        if (asset != null)
+                        {
+                            trafficProp.objectReferenceValue = asset;
+                            sessionSo.ApplyModifiedPropertiesWithoutUndo();
+                            linkedTrafficNetwork = true;
+                        }
+                    }
+                }
+            }
+
+            GameObject refTrafico = FindRoot(scene, "Ref_Trafico");
+            if (refTrafico != null && refTrafico.activeSelf)
+            {
+                refTrafico.SetActive(false);
+            }
+
+            Canvas newCanvas = DrivingHudScaffoldBuilder.BuildHudAndEventSystem(
+                sessionCtrl,
+                busCtrl,
+                doorCtrl,
+                camFollow);
+
+            if (preservedMinimap != null && newCanvas != null)
+            {
+                preservedMinimap.transform.SetParent(newCanvas.transform, false);
+                preservedMinimap.transform.SetSiblingIndex(0);
+            }
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene, IntegratedScenePath);
+
+            return $"{{\"status\":\"success\",\"scene\":\"{IntegratedScenePath}\",\"minimapPreserved\":{(preservedMinimap != null ? "true" : "false")},\"linkedTrafficNetwork\":{(linkedTrafficNetwork ? "true" : "false")}}}";
+        }
+
         [MenuItem("CampusBusDriver/Sync Help and Pause in Integrated Scene")]
         public static string SyncHelpAndPauseInIntegratedScene(string argsJson = null)
         {

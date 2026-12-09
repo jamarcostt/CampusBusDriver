@@ -769,5 +769,97 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(session.Passengers.OnBoardCount, Is.EqualTo(1), "Debe haber subido exactamente 1 pasajero");
             Assert.That(session.Passengers.WaitingCountAt(0), Is.EqualTo(waitingStart - 1));
         }
+
+        [Test]
+        public void ShiftSession_InitialLC01Departure_DoesNotEndShiftEarly()
+        {
+            var sessionGo = CreateGameObject("TestSession");
+            var session = sessionGo.AddComponent<ShiftSessionController>();
+            session.Initialize(null, 42, 50.0);
+            session.SetBusController(_busController);
+            session.SetDoorController(_doorController);
+            session.SetOccupancyDynamics(_occupancyDynamics);
+
+            var curbGo = CreateGameObject("Curb");
+            curbGo.transform.position = Vector3.zero;
+            var zoneGo = CreateGameObject("Zone_0");
+            zoneGo.AddComponent<BoxCollider>();
+            var trigger0 = zoneGo.AddComponent<StopZoneTrigger>();
+            trigger0.Configure(0, "LC-01", "Plaza de América", curbGo.transform, 2.0f);
+            session.RegisterStopTrigger(trigger0);
+
+            session.StartShift();
+            _busController.Rigidbody.linearVelocity = Vector3.zero;
+
+            trigger0.SimulateEnter(_busController);
+            _doorController.OpenDoors();
+            session.ProcessPassengerExchange();
+            _doorController.CloseDoors();
+            trigger0.SimulateExit(_busController);
+
+            Assert.That(session.IsReturnLegActive, Is.False);
+            Assert.That(session.IsShiftActive, Is.True);
+            Assert.That(session.IsShiftFinished, Is.False);
+            Assert.That(session.Clock.State, Is.EqualTo(ShiftClockState.Running));
+        }
+
+        [Test]
+        public void ShiftSession_CompletingReturnAtLC01_EndsShiftEarlyWithoutBoardingAndAwardsTimeBonus()
+        {
+            var sessionGo = CreateGameObject("TestSession");
+            var session = sessionGo.AddComponent<ShiftSessionController>();
+            session.Initialize(null, 42, 50.0);
+            session.SetBusController(_busController);
+            session.SetDoorController(_doorController);
+            session.SetOccupancyDynamics(_occupancyDynamics);
+
+            var curbGo = CreateGameObject("Curb");
+            curbGo.transform.position = Vector3.zero;
+            var triggers = new StopZoneTrigger[session.Route.StopCount];
+            for (int i = 0; i < session.Route.StopCount; i++)
+            {
+                var zoneGo = CreateGameObject($"Zone_{i}");
+                zoneGo.AddComponent<BoxCollider>();
+                var trigger = zoneGo.AddComponent<StopZoneTrigger>();
+                var stop = session.Route.Stops[i];
+                trigger.Configure(i, stop.Id, stop.DisplayName, curbGo.transform, 2.0f);
+                session.RegisterStopTrigger(trigger);
+                triggers[i] = trigger;
+            }
+
+            session.StartShift();
+            _busController.Rigidbody.linearVelocity = Vector3.zero;
+
+            // Recorrido por paradas 1..21 para alcanzar el objetivo y activar la vuelta sin vaciar LC-01.
+            int initialWaitingAtLC01 = session.Passengers.WaitingCountAt(0);
+            Assert.That(initialWaitingAtLC01, Is.GreaterThan(0));
+
+            for (int i = 1; i < triggers.Length; i++)
+            {
+                triggers[i].SimulateEnter(_busController);
+                _doorController.OpenDoors();
+                session.ProcessPassengerExchange();
+                _doorController.CloseDoors();
+                triggers[i].SimulateExit(_busController);
+            }
+
+            Assert.That(session.IsReturnLegActive, Is.True);
+            Assert.That(session.Passengers.IsObjectiveMet, Is.True);
+            Assert.That(session.IsShiftFinished, Is.False);
+
+            // Cierre de vuelta en cabecera LC-01: baja a todos los restantes, no embarca a los que esperan y termina anticipadamente.
+            triggers[0].SimulateEnter(_busController);
+            _doorController.OpenDoors();
+            session.ProcessPassengerExchange();
+            session.UpdatePassengerExchange(1.1f);
+
+            Assert.That(session.Passengers.OnBoardCount, Is.EqualTo(0));
+            Assert.That(session.Passengers.WaitingCountAt(0), Is.EqualTo(initialWaitingAtLC01));
+            Assert.That(session.IsShiftFinished, Is.True);
+            Assert.That(session.Clock.State, Is.EqualTo(ShiftClockState.Finished));
+            Assert.That(session.Clock.RemainingGameMinutes, Is.GreaterThan(0.0));
+            Assert.That(session.FinalEvaluation.TimeBonusComponent, Is.GreaterThan(0.0));
+            Assert.That(session.FinalEvaluation.TimeBonusComponent, Is.LessThanOrEqualTo(3.0));
+        }
     }
 }

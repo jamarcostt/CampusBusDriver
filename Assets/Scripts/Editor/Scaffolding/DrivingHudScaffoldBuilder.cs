@@ -58,14 +58,19 @@ namespace CampusBusDriver.Editor.Scaffolding
                 canvasGo.transform,
                 theme,
                 out TextMeshProUGUI nextStopHeaderText,
-                out LedDotMatrixDisplay nextStopLedDisplay);
+                out LedDotMatrixDisplay nextStopLedDisplay,
+                out Image nextStopBorderImage,
+                out TextMeshProUGUI stopRequestedPilotText);
 
-            // 2. Superior derecha: Reloj analógico de jornada
+            // 2. Superior derecha: Reloj analógico de jornada + etiqueta discreta de franja horaria
             AnalogShiftClockWidget analogShiftClock = BuildShiftClockPanel(
                 canvasGo.transform,
                 theme);
+            TextMeshProUGUI clockScheduleRangeText = BuildClockScheduleTagPanel(
+                canvasGo.transform,
+                theme);
 
-            // 3. Inferior izquierda (sobre el minimapa): 4 indicadores circulares (Estrés, Pasajeros, Puertas, Claxon)
+            // 3. Inferior izquierda (arco alrededor del minimapa): Estrés, Pasajeros, Puertas, Claxon y Limitador
             Sprite circleSprite = HudIconGenerator.LoadIcon(HudIconGenerator.CircleFile);
             Sprite ringSprite = HudIconGenerator.LoadIcon(HudIconGenerator.CircleRingFile);
             Sprite doorsClosedSprite = HudIconGenerator.LoadIcon(HudIconGenerator.DoorsClosedFile);
@@ -75,6 +80,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             Sprite faceStressedSprite = HudIconGenerator.LoadIcon(HudIconGenerator.FaceStressedFile);
             Sprite passengerSprite = HudIconGenerator.LoadIcon(HudIconGenerator.PassengerFile);
             Sprite hornSprite = HudIconGenerator.LoadIcon(HudIconGenerator.HornFile);
+            Sprite speedLimiterSprite = HudIconGenerator.LoadIcon(HudIconGenerator.SpeedLimiterFile);
 
             BuildCircularStatusIndicatorsPanel(
                 canvasGo.transform,
@@ -85,6 +91,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 faceHappySprite,
                 passengerSprite,
                 hornSprite,
+                speedLimiterSprite,
                 out GameObject panelStatusIndicators,
                 out Image stressCircleBg,
                 out Image stressRingFill,
@@ -99,7 +106,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 out Image hornCircleBg,
                 out Image hornContourFill,
                 out Image hornIcon,
-                out GameObject hornKeyBadge);
+                out GameObject hornKeyBadge,
+                out Image speedLimiterBg,
+                out Image speedLimiterAlertRing,
+                out TextMeshProUGUI speedLimiterValueText);
 
             // 5. Inferior derecha: Velocímetro radial de arco único + marcha compacta
             BuildArcSpeedometerPanel(
@@ -161,6 +171,12 @@ namespace CampusBusDriver.Editor.Scaffolding
             hudSo.FindProperty("_hornContourFill").objectReferenceValue = hornContourFill;
             hudSo.FindProperty("_hornIcon").objectReferenceValue = hornIcon;
             hudSo.FindProperty("_hornKeyBadge").objectReferenceValue = hornKeyBadge;
+            hudSo.FindProperty("_speedLimiterBgImage").objectReferenceValue = speedLimiterBg;
+            hudSo.FindProperty("_speedLimiterAlertRingImage").objectReferenceValue = speedLimiterAlertRing;
+            hudSo.FindProperty("_speedLimiterValueText").objectReferenceValue = speedLimiterValueText;
+            hudSo.FindProperty("_nextStopBorderImage").objectReferenceValue = nextStopBorderImage;
+            hudSo.FindProperty("_stopRequestedPilotText").objectReferenceValue = stopRequestedPilotText;
+            hudSo.FindProperty("_clockScheduleRangeText").objectReferenceValue = clockScheduleRangeText;
             hudSo.FindProperty("_repositionPromptGroup").objectReferenceValue = repositionPromptGroup;
             hudSo.FindProperty("_repositionPromptText").objectReferenceValue = repositionPromptText;
             hudSo.ApplyModifiedPropertiesWithoutUndo();
@@ -280,7 +296,9 @@ namespace CampusBusDriver.Editor.Scaffolding
             Transform parent,
             CampusUiThemeAsset theme,
             out TextMeshProUGUI nextStopHeaderText,
-            out LedDotMatrixDisplay nextStopLedDisplay)
+            out LedDotMatrixDisplay nextStopLedDisplay,
+            out Image nextStopBorderImage,
+            out TextMeshProUGUI stopRequestedPilotText)
         {
             GameObject panel = CreateUiObject("Panel_NextStopLed", parent);
             RectTransform rt = panel.GetComponent<RectTransform>();
@@ -288,17 +306,37 @@ namespace CampusBusDriver.Editor.Scaffolding
             rt.anchorMax = new Vector2(0.5f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
             rt.anchoredPosition = new Vector2(0f, -22f);
-            rt.sizeDelta = new Vector2(700f, 108f);
+            rt.sizeDelta = new Vector2(1060f, 134f);
 
             Image housingImg = panel.AddComponent<Image>();
             housingImg.raycastTarget = false;
+
+            GameObject borderGo = CreateUiObject("Img_NextStopBorder", panel.transform);
+            RectTransform borderRt = borderGo.GetComponent<RectTransform>();
+            borderRt.anchorMin = Vector2.zero;
+            borderRt.anchorMax = Vector2.one;
+            borderRt.offsetMin = Vector2.zero;
+            borderRt.offsetMax = Vector2.zero;
+            nextStopBorderImage = borderGo.AddComponent<Image>();
+            nextStopBorderImage.color = theme.BorderGranite;
+            nextStopBorderImage.raycastTarget = false;
+
+            GameObject innerBgGo = CreateUiObject("Img_NextStopInnerBg", panel.transform);
+            RectTransform innerBgRt = innerBgGo.GetComponent<RectTransform>();
+            innerBgRt.anchorMin = Vector2.zero;
+            innerBgRt.anchorMax = Vector2.one;
+            innerBgRt.offsetMin = new Vector2(3.5f, 3.5f);
+            innerBgRt.offsetMax = new Vector2(-3.5f, -3.5f);
+            Image innerBgImg = innerBgGo.AddComponent<Image>();
+            innerBgImg.color = theme.LedHousingDark;
+            innerBgImg.raycastTarget = false;
 
             GameObject dotGridGo = CreateUiObject("DotGridOverlay", panel.transform);
             RectTransform dotGridRt = dotGridGo.GetComponent<RectTransform>();
             dotGridRt.anchorMin = Vector2.zero;
             dotGridRt.anchorMax = Vector2.one;
-            dotGridRt.offsetMin = new Vector2(3f, 3f);
-            dotGridRt.offsetMax = new Vector2(-3f, -3f);
+            dotGridRt.offsetMin = new Vector2(3.5f, 3.5f);
+            dotGridRt.offsetMax = new Vector2(-3.5f, -3.5f);
             Image dotGridImg = dotGridGo.AddComponent<Image>();
             dotGridImg.raycastTarget = false;
 
@@ -315,17 +353,17 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(0f, -10f),
-                new Vector2(660f, 24f),
+                new Vector2(1020f, 24f),
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
 
             GameObject ledTextGo = CreateUiObject("Text_NextStopLed", panel.transform);
             RectTransform ledTextRt = ledTextGo.GetComponent<RectTransform>();
-            ledTextRt.anchorMin = new Vector2(0.5f, 0f);
-            ledTextRt.anchorMax = new Vector2(0.5f, 0f);
-            ledTextRt.pivot = new Vector2(0.5f, 0f);
-            ledTextRt.anchoredPosition = new Vector2(0f, 10f);
-            ledTextRt.sizeDelta = new Vector2(660f, 56f);
+            ledTextRt.anchorMin = new Vector2(0.5f, 1f);
+            ledTextRt.anchorMax = new Vector2(0.5f, 1f);
+            ledTextRt.pivot = new Vector2(0.5f, 1f);
+            ledTextRt.anchoredPosition = new Vector2(0f, -38f);
+            ledTextRt.sizeDelta = new Vector2(1020f, 54f);
 
             TextMeshProUGUI ledTmp = ledTextGo.AddComponent<TextMeshProUGUI>();
             ledTmp.alignment = TextAlignmentOptions.Center;
@@ -333,10 +371,72 @@ namespace CampusBusDriver.Editor.Scaffolding
             ledTmp.overflowMode = TextOverflowModes.Overflow;
             ledTmp.raycastTarget = false;
 
+            stopRequestedPilotText = CreateThemedLabel(
+                panel.transform,
+                "Text_StopRequestedPilot",
+                "PARADA SOLICITADA",
+                theme,
+                TextRole.Label,
+                LabelTone.MutedOnDark,
+                18f,
+                TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(0f, 8f),
+                new Vector2(1020f, 26f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+            stopRequestedPilotText.color = new Color(0.38f, 0.36f, 0.34f, 0.35f);
+            stopRequestedPilotText.raycastTarget = false;
+
             nextStopLedDisplay = panel.AddComponent<LedDotMatrixDisplay>();
             nextStopLedDisplay.ConfigureReferences(theme, ledTmp, null, dotGridImg, 36f);
             nextStopLedDisplay.SetDisplayText("LC-01 CÁNOVAS");
             CampusUiTheme.ApplyHardShadow(panel, theme.HardShadowColor, theme.HardShadowOffset);
+        }
+
+        private static TextMeshProUGUI BuildClockScheduleTagPanel(
+            Transform parent,
+            CampusUiThemeAsset theme)
+        {
+            GameObject tagPanel = CreateUiObject("Panel_ClockScheduleTag", parent);
+            RectTransform rt = tagPanel.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(1f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(-130f, -238f);
+            rt.sizeDelta = new Vector2(156f, 28f);
+
+            Image pillImg = tagPanel.AddComponent<Image>();
+            Sprite pillSkin = theme.PanelSkin != null ? theme.PanelSkin : theme.CardSkin;
+            CampusUiTheme.ApplyImageSkin(
+                pillImg,
+                pillSkin,
+                theme.LedHousingDark,
+                pillSkin != null ? Image.Type.Sliced : Image.Type.Simple);
+            pillImg.raycastTarget = false;
+            CampusUiTheme.ApplyBorder(tagPanel, theme.BorderGranite, 1.5f);
+
+            TextMeshProUGUI rangeText = CreateThemedLabel(
+                tagPanel.transform,
+                "Text_ClockScheduleRange",
+                "09:00 - 12:00",
+                theme,
+                TextRole.Label,
+                LabelTone.OnDark,
+                18f,
+                TextAlignmentOptions.Center,
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(0.5f, 0.5f),
+                Vector2.zero,
+                Vector2.zero,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+            rangeText.overflowMode = TextOverflowModes.Overflow;
+            rangeText.raycastTarget = false;
+            return rangeText;
         }
 
         public static AnalogShiftClockWidget BuildShiftClockPanel(
@@ -556,6 +656,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             Sprite faceHappySprite,
             Sprite passengerSprite,
             Sprite hornSprite,
+            Sprite speedLimiterSprite,
             out GameObject panelStatusIndicators,
             out Image stressCircleBg,
             out Image stressRingFill,
@@ -570,9 +671,15 @@ namespace CampusBusDriver.Editor.Scaffolding
             out Image hornCircleBg,
             out Image hornContourFill,
             out Image hornIcon,
-            out GameObject hornKeyBadge)
+            out GameObject hornKeyBadge,
+            out Image speedLimiterBg,
+            out Image speedLimiterAlertRing,
+            out TextMeshProUGUI speedLimiterValueText)
         {
             panelStatusIndicators = CreateUiObject("Panel_StatusIndicators", parent);
+            Canvas statusSubCanvas = panelStatusIndicators.AddComponent<Canvas>();
+            statusSubCanvas.overrideSorting = false;
+            statusSubCanvas.pixelPerfect = false;
             RectTransform panelRt = panelStatusIndicators.GetComponent<RectTransform>();
             panelRt.anchorMin = Vector2.zero;
             panelRt.anchorMax = Vector2.zero;
@@ -639,13 +746,13 @@ namespace CampusBusDriver.Editor.Scaffolding
                 out doorsAlertRing,
                 out doorsStateIcon);
 
-            // 4. Indicador de Claxon (X = 264)
+            // 4. Indicador de Claxon (centro pantalla: 322, 322 => local: 260, -12)
             GameObject hornGo = CreateUiObject("Indicator_Horn", panelStatusIndicators.transform);
             RectTransform hornRt = hornGo.GetComponent<RectTransform>();
             hornRt.anchorMin = Vector2.zero;
             hornRt.anchorMax = Vector2.zero;
             hornRt.pivot = Vector2.zero;
-            hornRt.anchoredPosition = new Vector2(264f, yPos);
+            hornRt.anchoredPosition = new Vector2(260f, -12f);
             hornRt.sizeDelta = new Vector2(circleSize, circleSize);
             CreateHornIndicatorVisual(
                 hornGo.transform,
@@ -658,6 +765,25 @@ namespace CampusBusDriver.Editor.Scaffolding
                 out hornContourFill,
                 out hornIcon,
                 out hornKeyBadge);
+
+            // 5. Indicador de Limitador de Velocidad (centro pantalla: 338, 238 => local: 276, -96)
+            GameObject limiterGo = CreateUiObject("Indicator_SpeedLimiter", panelStatusIndicators.transform);
+            RectTransform limiterRt = limiterGo.GetComponent<RectTransform>();
+            limiterRt.anchorMin = Vector2.zero;
+            limiterRt.anchorMax = Vector2.zero;
+            limiterRt.pivot = Vector2.zero;
+            limiterRt.anchoredPosition = new Vector2(276f, -96f);
+            limiterRt.sizeDelta = new Vector2(circleSize, circleSize);
+            CreateSpeedLimiterIndicatorVisual(
+                limiterGo.transform,
+                theme,
+                circleSprite,
+                ringSprite,
+                speedLimiterSprite,
+                includeKeyBadge: true,
+                out speedLimiterBg,
+                out speedLimiterAlertRing,
+                out speedLimiterValueText);
         }
 
         private static void CreateStressIndicatorVisual(
@@ -843,6 +969,64 @@ namespace CampusBusDriver.Editor.Scaffolding
                 : null;
         }
 
+        private static void CreateSpeedLimiterIndicatorVisual(
+            Transform parent,
+            CampusUiThemeAsset theme,
+            Sprite circleSprite,
+            Sprite ringSprite,
+            Sprite speedLimiterSprite,
+            bool includeKeyBadge,
+            out Image circleBg,
+            out Image alertRing,
+            out TextMeshProUGUI valueText)
+        {
+            Vector2 innerCircleInset = new Vector2(-6f, -6f);
+            CreateCircleImage("Shadow_SpeedLimiter", parent, circleSprite, theme.HardShadowColor, new Vector2(2f, -2f), Vector2.zero);
+            CreateCircleImage("Img_SpeedLimiterBorder", parent, circleSprite, theme.LedHousingDark, Vector2.zero, Vector2.zero);
+
+            alertRing = CreateCircleImage("Img_SpeedLimiterAlertRing", parent, ringSprite, theme.SignalAmber, Vector2.zero, Vector2.zero);
+            alertRing.enabled = false;
+
+            circleBg = CreateCircleImage("Img_SpeedLimiterBg", parent, circleSprite, theme.BusGreenSoft, Vector2.zero, innerCircleInset);
+
+            GameObject iconGo = CreateUiObject("Img_SpeedLimiterIcon", parent);
+            RectTransform iconRt = iconGo.GetComponent<RectTransform>();
+            iconRt.anchorMin = new Vector2(0.5f, 0.5f);
+            iconRt.anchorMax = new Vector2(0.5f, 0.5f);
+            iconRt.pivot = new Vector2(0.5f, 0.5f);
+            iconRt.anchoredPosition = new Vector2(0f, 2f);
+            iconRt.sizeDelta = new Vector2(54f, 54f);
+            Image iconImg = iconGo.AddComponent<Image>();
+            iconImg.sprite = speedLimiterSprite;
+            iconImg.color = theme.TextOnDark;
+            iconImg.preserveAspect = true;
+            iconImg.raycastTarget = false;
+
+            valueText = CreateThemedLabel(
+                parent,
+                "Text_SpeedLimiterValue",
+                "50",
+                theme,
+                TextRole.Title,
+                LabelTone.OnDark,
+                24f,
+                TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0f, -2f),
+                new Vector2(54f, 30f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+            valueText.overflowMode = TextOverflowModes.Overflow;
+            valueText.raycastTarget = false;
+
+            if (includeKeyBadge)
+            {
+                CreateCircleKeyBadge(parent, "Badge_Key_X", "Text_SpeedLimiterKey", "X", theme);
+            }
+        }
+
         private static GameObject CreateCircleKeyBadge(
             Transform parent,
             string badgeName,
@@ -921,6 +1105,9 @@ namespace CampusBusDriver.Editor.Scaffolding
             out TextMeshProUGUI gearText)
         {
             GameObject panelGo = CreateUiObject("Panel_ArcSpeedometer", parent);
+            Canvas speedoSubCanvas = panelGo.AddComponent<Canvas>();
+            speedoSubCanvas.overrideSorting = false;
+            speedoSubCanvas.pixelPerfect = false;
             RectTransform panelRt = panelGo.GetComponent<RectTransform>();
             panelRt.anchorMin = new Vector2(1f, 0f);
             panelRt.anchorMax = new Vector2(1f, 0f);

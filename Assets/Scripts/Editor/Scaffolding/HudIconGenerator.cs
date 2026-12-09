@@ -25,6 +25,7 @@ namespace CampusBusDriver.Editor.Scaffolding
         public const string FaceStressedFile = "stress-face-stressed.png";
         public const string PassengerFile = "hud-passenger.png";
         public const string HornFile = "hud-horn.png";
+        public const string SpeedLimiterFile = "hud-speed-limiter.png";
 
         public const string ClockDialFile = "hud-clock-dial.png";
         public const string ClockTicksFile = "hud-clock-ticks.png";
@@ -47,6 +48,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             FaceStressedFile,
             PassengerFile,
             HornFile,
+            SpeedLimiterFile,
             ClockDialFile,
             ClockTicksFile,
             ClockBezelFile,
@@ -60,6 +62,11 @@ namespace CampusBusDriver.Editor.Scaffolding
 
         [MenuItem("CampusBusDriver/UI/Generate Circular HUD Icons")]
         public static void GenerateAllIconsMenu()
+        {
+            GenerateAllIcons();
+        }
+
+        public static void GenerateAllIcons()
         {
             EnsureIconsGenerated(forceRegenerate: true);
         }
@@ -81,6 +88,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             anyWritten |= WriteIfNeeded(FaceStressedFile, forceRegenerate, RenderFaceStressed);
             anyWritten |= WriteIfNeeded(PassengerFile, forceRegenerate, RenderPassenger);
             anyWritten |= WriteIfNeeded(HornFile, forceRegenerate, RenderHorn);
+            anyWritten |= WriteIfNeeded(SpeedLimiterFile, forceRegenerate, RenderSpeedLimiter);
             anyWritten |= WriteIfNeeded(ClockDialFile, ClockSpriteSize, forceRegenerate, RenderClockDial);
             anyWritten |= WriteIfNeeded(ClockTicksFile, ClockTicksSpriteSize, forceRegenerate, RenderClockTicks);
             anyWritten |= WriteIfNeeded(ClockBezelFile, ClockSpriteSize, forceRegenerate, RenderClockBezel);
@@ -357,6 +365,56 @@ namespace CampusBusDriver.Editor.Scaffolding
             d = Mathf.Min(d, bell);
             d = Mathf.Min(d, handle);
             return d;
+        }
+
+        private static float RenderSpeedLimiter(float x, float y)
+        {
+            // Señal/dial de limitador de velocidad: arco superior graduado + marcas radiales + aguja de límite
+            // Deja el centro libre para el número de límite (ej. "50").
+            const float cx = 64f;
+            const float cy = 64f;
+            float px = x - cx;
+            float py = y - cy;
+
+            // Arco superior de velocímetro (-25° a 205°, radio 46, grosor 7 px)
+            float dialArc = SdfArc(px, py, 46f, -25f * Mathf.Deg2Rad, 205f * Mathf.Deg2Rad, 3.5f);
+
+            // Marcas radiales de escala en el arco (5 marcas entre 165° y 15°)
+            float ticks = float.MaxValue;
+            float[] tickAnglesDeg = { 165f, 127.5f, 90f, 52.5f, 15f };
+            for (int i = 0; i < tickAnglesDeg.Length; i++)
+            {
+                float rad = tickAnglesDeg[i] * Mathf.Deg2Rad;
+                float cos = Mathf.Cos(rad);
+                float sin = Mathf.Sin(rad);
+                float ax = cx + cos * 37f;
+                float ay = cy + sin * 37f;
+                float bx = cx + cos * 45f;
+                float by = cy + sin * 45f;
+                float tick = SdfSegment(x, y, ax, ay, bx, by) - 2.2f;
+                if (tick < ticks)
+                {
+                    ticks = tick;
+                }
+            }
+
+            // Aguja/puntero triangular de límite apuntando a 45° en el borde del arco
+            float needleRad = 45f * Mathf.Deg2Rad;
+            float nCos = Mathf.Cos(needleRad);
+            float nSin = Mathf.Sin(needleRad);
+            float perpX = -nSin;
+            float perpY = nCos;
+            float tipX = cx + nCos * 35f;
+            float tipY = cy + nSin * 35f;
+            float baseCenterX = cx + nCos * 54f;
+            float baseCenterY = cy + nSin * 54f;
+            float needle = SdfTriangle(
+                x, y,
+                baseCenterX + perpX * 6.5f, baseCenterY + perpY * 6.5f,
+                baseCenterX - perpX * 6.5f, baseCenterY - perpY * 6.5f,
+                tipX, tipY);
+
+            return Mathf.Min(dialArc, Mathf.Min(ticks, needle));
         }
 
         // =====================================================================

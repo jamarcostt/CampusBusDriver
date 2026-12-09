@@ -27,6 +27,9 @@ namespace CampusBusDriver.Runtime.Input
         [Tooltip("Tecla asignada para recolocar el autobús si queda atascado.")]
         [SerializeField] private Key _repositionKey = Key.R;
 
+        [Tooltip("Tecla asignada para alternar el limitador de velocidad.")]
+        [SerializeField] private Key _speedLimiterKey = Key.X;
+
         [Tooltip("Si está activo, invierte el sentido horizontal de la dirección leída del hardware.")]
         [SerializeField] private bool _invertSteering;
 
@@ -82,6 +85,13 @@ namespace CampusBusDriver.Runtime.Input
             set => _repositionKey = value;
         }
 
+        /// <summary>Tecla asignada para alternar el limitador de velocidad.</summary>
+        public Key SpeedLimiterKey
+        {
+            get => _speedLimiterKey;
+            set => _speedLimiterKey = value;
+        }
+
         /// <summary>Indica si se invierte el sentido de la dirección leída del hardware.</summary>
         public bool InvertSteering
         {
@@ -97,6 +107,9 @@ namespace CampusBusDriver.Runtime.Input
 
         /// <summary>Evento emitido al accionar la recolocación del autobús.</summary>
         public event Action OnRepositionTriggered;
+
+        /// <summary>Evento emitido al alternar el limitador de velocidad.</summary>
+        public event Action OnToggleSpeedLimiterTriggered;
 
         private void Update()
         {
@@ -148,6 +161,7 @@ namespace CampusBusDriver.Runtime.Input
             bool toggleDoors = false;
             bool hornPressed = false;
             bool repositionPressed = false;
+            bool toggleSpeedLimiter = false;
 
             Keyboard keyboard = Keyboard.current;
             if (keyboard != null)
@@ -198,6 +212,12 @@ namespace CampusBusDriver.Runtime.Input
                 if (keyboard.rKey.wasPressedThisFrame || (_repositionKey != Key.None && keyboard[_repositionKey].wasPressedThisFrame))
                 {
                     repositionPressed = true;
+                }
+
+                // Limitador de velocidad (X por defecto o tecla configurada)
+                if (_speedLimiterKey != Key.None && keyboard[_speedLimiterKey].wasPressedThisFrame)
+                {
+                    toggleSpeedLimiter = true;
                 }
             }
 
@@ -278,6 +298,11 @@ namespace CampusBusDriver.Runtime.Input
             {
                 TriggerReposition();
             }
+
+            if (toggleSpeedLimiter)
+            {
+                TriggerToggleSpeedLimiter();
+            }
         }
 
         /// <summary>
@@ -313,6 +338,14 @@ namespace CampusBusDriver.Runtime.Input
         public void TriggerReposition()
         {
             OnRepositionTriggered?.Invoke();
+        }
+
+        /// <summary>
+        /// Dispara manualmente el evento de alternar el limitador de velocidad.
+        /// </summary>
+        public void TriggerToggleSpeedLimiter()
+        {
+            OnToggleSpeedLimiterTriggered?.Invoke();
         }
     }
 }
