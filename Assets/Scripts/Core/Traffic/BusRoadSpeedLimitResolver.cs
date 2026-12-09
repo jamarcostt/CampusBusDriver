@@ -9,12 +9,23 @@ namespace CampusBusDriver.Core.Traffic
     public readonly struct RoadSpeedLimitSample
     {
         public float BaseLimitKmh { get; }
+        public float EffectiveRoadLimitKmh { get; }
         public float EffectiveLimitKmh { get; }
         public bool MatchedRoadLane { get; }
 
         public RoadSpeedLimitSample(float baseLimitKmh, float effectiveLimitKmh, bool matchedRoadLane)
+            : this(baseLimitKmh, baseLimitKmh, effectiveLimitKmh, matchedRoadLane)
+        {
+        }
+
+        public RoadSpeedLimitSample(
+            float baseLimitKmh,
+            float effectiveRoadLimitKmh,
+            float effectiveLimitKmh,
+            bool matchedRoadLane)
         {
             BaseLimitKmh = baseLimitKmh;
+            EffectiveRoadLimitKmh = effectiveRoadLimitKmh;
             EffectiveLimitKmh = effectiveLimitKmh;
             MatchedRoadLane = matchedRoadLane;
         }
@@ -27,6 +38,7 @@ namespace CampusBusDriver.Core.Traffic
     public sealed class BusRoadSpeedLimitResolver
     {
         public const float MinEffectiveSpeedLimitKmh = 30f;
+        public const float DefaultBusSpeedBonusKmh = 5f;
 
         private const float AlignedSearchRadiusMeters = 14f;
         private const float AlignedSearchRadiusSq = AlignedSearchRadiusMeters * AlignedSearchRadiusMeters;
@@ -54,10 +66,27 @@ namespace CampusBusDriver.Core.Traffic
 
         private readonly LaneBoundsEntry[] _lanes;
         private readonly float _fallbackSpeedLimitKmh;
+        private readonly float _busSpeedBonusKmh;
 
-        public BusRoadSpeedLimitResolver(IReadOnlyList<TrafficLaneDefinition> lanes, float fallbackSpeedLimitKmh = 50f)
+        public float BusSpeedBonusKmh => _busSpeedBonusKmh;
+
+        public static float ComputeEffectiveBusLimitKmh(
+            float rawRoadLimitKmh,
+            float dailyEventSpeedOffsetKmh,
+            float busSpeedBonusKmh = DefaultBusSpeedBonusKmh)
+        {
+            float sanitizedBonus = IsValidNonNegative(busSpeedBonusKmh) ? busSpeedBonusKmh : DefaultBusSpeedBonusKmh;
+            float roadEffective = Math.Max(MinEffectiveSpeedLimitKmh, rawRoadLimitKmh + dailyEventSpeedOffsetKmh);
+            return roadEffective + sanitizedBonus;
+        }
+
+        public BusRoadSpeedLimitResolver(
+            IReadOnlyList<TrafficLaneDefinition> lanes,
+            float fallbackSpeedLimitKmh = 50f,
+            float busSpeedBonusKmh = DefaultBusSpeedBonusKmh)
         {
             _fallbackSpeedLimitKmh = IsValidPositive(fallbackSpeedLimitKmh) ? fallbackSpeedLimitKmh : 50f;
+            _busSpeedBonusKmh = IsValidNonNegative(busSpeedBonusKmh) ? busSpeedBonusKmh : DefaultBusSpeedBonusKmh;
 
             if (lanes == null || lanes.Count == 0)
             {
@@ -198,13 +227,19 @@ namespace CampusBusDriver.Core.Traffic
                 matched = false;
             }
 
-            float effective = Math.Max(MinEffectiveSpeedLimitKmh, baseLimitKmh + dailyEventSpeedOffsetKmh);
-            return new RoadSpeedLimitSample(baseLimitKmh, effective, matched);
+            float roadEffective = Math.Max(MinEffectiveSpeedLimitKmh, baseLimitKmh + dailyEventSpeedOffsetKmh);
+            float effective = ComputeEffectiveBusLimitKmh(baseLimitKmh, dailyEventSpeedOffsetKmh, _busSpeedBonusKmh);
+            return new RoadSpeedLimitSample(baseLimitKmh, roadEffective, effective, matched);
         }
 
         private static bool IsValidPositive(float value)
         {
             return value > 0f && !float.IsNaN(value) && !float.IsInfinity(value);
+        }
+
+        private static bool IsValidNonNegative(float value)
+        {
+            return value >= 0f && !float.IsNaN(value) && !float.IsInfinity(value);
         }
     }
 }

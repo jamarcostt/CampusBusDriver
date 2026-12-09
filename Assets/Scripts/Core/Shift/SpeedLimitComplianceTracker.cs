@@ -8,7 +8,7 @@ namespace CampusBusDriver.Core.Shift
     /// </summary>
     public sealed class SpeedLimitComplianceTracker
     {
-        public const double DefaultToleranceKmh = 5.0;
+        public const double DefaultToleranceKmh = 2.0;
         public const double DefaultDropGraceSeconds = 3.5;
 
         private bool _hasLastLimit;
