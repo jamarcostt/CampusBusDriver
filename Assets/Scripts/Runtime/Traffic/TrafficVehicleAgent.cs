@@ -256,10 +256,13 @@ namespace CampusBusDriver.Runtime.Traffic
 
             float currentSpeed = Mathf.Max(0f, State.CurrentSpeedMps);
             float desiredAccel = dt > 1e-5f ? (command.TargetSpeedMps - currentSpeed) / dt : 0f;
+            float maxAccel = State.HornUrgeRemainingSeconds > 0f
+                ? tuning.ComfortAccelerationMps2 * tuning.HornUrgeAccelerationMultiplier
+                : tuning.ComfortAccelerationMps2;
             float clampedAccel = Mathf.Clamp(
                 desiredAccel,
                 -Mathf.Max(0.1f, tuning.MaxEmergencyDecelerationMps2),
-                Mathf.Max(0.1f, tuning.ComfortAccelerationMps2));
+                Mathf.Max(0.1f, maxAccel));
             float nextSpeed = Mathf.Max(0f, currentSpeed + clampedAccel * dt);
 
             brain?.AdvanceVehicleAlongPath(State, nextSpeed * dt, tuning, rng);
