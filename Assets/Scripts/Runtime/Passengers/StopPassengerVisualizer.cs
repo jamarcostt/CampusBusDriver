@@ -41,6 +41,7 @@ namespace CampusBusDriver.Runtime.Passengers
             public Vector3 TargetPosition;
             public float Speed;
             public bool IsBoarding;
+            public int StopIndex;
         }
 
         [Header("Scene References")]
@@ -237,6 +238,11 @@ namespace CampusBusDriver.Runtime.Passengers
                     continue;
                 }
 
+                if (transit.IsBoarding && _busController != null)
+                {
+                    transit.TargetPosition = GetFrontDoorWorldPosition(transit.StopIndex);
+                }
+
                 Vector3 currentPos = transit.Visual.transform.position;
                 Vector3 nextPos = Vector3.MoveTowards(currentPos, transit.TargetPosition, transit.Speed * stepDt);
                 transit.Visual.transform.position = nextPos;
@@ -307,7 +313,8 @@ namespace CampusBusDriver.Runtime.Passengers
                     Visual = npc,
                     TargetPosition = targetPos,
                     Speed = walkSpeed,
-                    IsBoarding = true
+                    IsBoarding = true,
+                    StopIndex = stopIndex
                 });
             }
         }

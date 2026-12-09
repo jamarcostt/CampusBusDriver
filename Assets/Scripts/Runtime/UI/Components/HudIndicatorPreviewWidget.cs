@@ -21,7 +21,9 @@ namespace CampusBusDriver.Runtime.UI.Components
         DoorsOpen = 7,
         DoorsOpenMoving = 8,
         HornReady = 9,
-        HornCooldown = 10
+        HornCooldown = 10,
+        SpeedLimiterActive = 11,
+        SpeedLimiterOff = 12
     }
 
     /// <summary>
@@ -145,6 +147,18 @@ namespace CampusBusDriver.Runtime.UI.Components
                     SetBackground(theme.SignalAmber);
                     SetRingFill(0.45f, theme.TextOnDark);
                     SetAlertRing(false, theme.SignalAmber);
+                    break;
+
+                case HudIndicatorPreviewKind.SpeedLimiterActive:
+                    SetBackground(theme.BusGreenSoft);
+                    SetAlertRing(false, theme.SignalAmber);
+                    SetValueText("50");
+                    break;
+
+                case HudIndicatorPreviewKind.SpeedLimiterOff:
+                    SetBackground(theme.AlertRed);
+                    SetAlertRing(false, theme.SignalAmber);
+                    SetValueText("50");
                     break;
             }
 

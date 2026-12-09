@@ -2947,7 +2947,7 @@ namespace CampusBusDriver.Editor.Scaffolding
 
         private static void BuildHelpIndicatorsCard(Transform parent, CampusUiThemeAsset theme)
         {
-            GameObject card = CreatePlainPaperHelpCard(parent, "Card_HelpIndicators", 828f, theme);
+            GameObject card = CreatePlainPaperHelpCard(parent, "Card_HelpIndicators", 1018f, theme);
 
             CreateThemedLabel(
                 card.transform,
@@ -2992,6 +2992,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             Sprite doorsClosedSprite = HudIconGenerator.LoadIcon(HudIconGenerator.DoorsClosedFile);
             Sprite doorsOpenSprite = HudIconGenerator.LoadIcon(HudIconGenerator.DoorsOpenFile);
             Sprite hornSprite = HudIconGenerator.LoadIcon(HudIconGenerator.HornFile);
+            Sprite speedLimiterSprite = HudIconGenerator.LoadIcon(HudIconGenerator.SpeedLimiterFile);
 
             // Fila 1: Estrés
             GameObject stressRow = CreateIndicatorHelpRow(
@@ -3039,10 +3040,76 @@ namespace CampusBusDriver.Editor.Scaffolding
                 -664f,
                 "CLAXON",
                 "Avisa con H. Tras cada uso hay un tiempo de espera hasta poder usarlo de nuevo.",
-                includeDivider: false,
+                includeDivider: true,
                 theme);
             AddHornPreviewItem(hornRow.transform, 274f, HudIndicatorPreviewKind.HornReady, "LISTO", "Puedes usar el claxon.", circleSprite, ringSprite, hornSprite, theme);
             AddHornPreviewItem(hornRow.transform, 512f, HudIndicatorPreviewKind.HornCooldown, "ENFRIANDO", "Espera a que se complete el anillo.", circleSprite, ringSprite, hornSprite, theme);
+
+            // Fila 5: Limitador de velocidad
+            AddSpeedLimiterHelpRow(card.transform, circleSprite, ringSprite, speedLimiterSprite, theme);
+        }
+
+        public static void EnsureSpeedLimiterHelpRow(Transform cardIndicators, CampusUiThemeAsset theme)
+        {
+            if (cardIndicators == null) return;
+            CampusUiThemeAsset resolved = CampusUiThemeAsset.Resolve(theme);
+
+            var cardRt = cardIndicators as RectTransform;
+            if (cardRt != null)
+            {
+                cardRt.sizeDelta = new Vector2(cardRt.sizeDelta.x, 1018f);
+            }
+            var layout = cardIndicators.GetComponent<LayoutElement>();
+            if (layout != null)
+            {
+                layout.preferredHeight = 1018f;
+                layout.minHeight = 1018f;
+            }
+
+            Transform hornRow = cardIndicators.Find("Row_HelpHorn");
+            if (hornRow != null && hornRow.Find("Divider") == null)
+            {
+                GameObject divider = CreateUiObject("Divider", hornRow);
+                RectTransform divRt = divider.GetComponent<RectTransform>();
+                divRt.anchorMin = new Vector2(0f, 0f);
+                divRt.anchorMax = new Vector2(1f, 0f);
+                divRt.pivot = new Vector2(0.5f, 0f);
+                divRt.anchoredPosition = Vector2.zero;
+                divRt.sizeDelta = new Vector2(0f, 2f);
+                Image divImg = divider.AddComponent<Image>();
+                divImg.color = resolved.PaperBorder;
+                divImg.raycastTarget = false;
+            }
+
+            Transform existingLimiter = cardIndicators.Find("Row_HelpSpeedLimiter");
+            if (existingLimiter != null)
+            {
+                UnityEngine.Object.DestroyImmediate(existingLimiter.gameObject);
+            }
+
+            Sprite circleSprite = HudIconGenerator.LoadIcon(HudIconGenerator.CircleFile);
+            Sprite ringSprite = HudIconGenerator.LoadIcon(HudIconGenerator.CircleRingFile);
+            Sprite speedLimiterSprite = HudIconGenerator.LoadIcon(HudIconGenerator.SpeedLimiterFile);
+            AddSpeedLimiterHelpRow(cardIndicators, circleSprite, ringSprite, speedLimiterSprite, resolved);
+        }
+
+        private static void AddSpeedLimiterHelpRow(
+            Transform cardTransform,
+            Sprite circleSprite,
+            Sprite ringSprite,
+            Sprite speedLimiterSprite,
+            CampusUiThemeAsset theme)
+        {
+            GameObject limiterRow = CreateIndicatorHelpRow(
+                cardTransform,
+                "Row_HelpSpeedLimiter",
+                -854f,
+                "LIMITADOR",
+                "Limita tu velocidad al máximo de la vía. Pulsa X para activarlo o desactivarlo.",
+                includeDivider: false,
+                theme);
+            AddSpeedLimiterPreviewItem(limiterRow.transform, 274f, HudIndicatorPreviewKind.SpeedLimiterActive, "ACTIVADO", "Verde. Mantiene el límite de la vía.", circleSprite, ringSprite, speedLimiterSprite, theme);
+            AddSpeedLimiterPreviewItem(limiterRow.transform, 512f, HudIndicatorPreviewKind.SpeedLimiterOff, "DESACTIVADO", "Rojo. Conduces sin límite automático.", circleSprite, ringSprite, speedLimiterSprite, theme);
         }
 
         private static GameObject CreateIndicatorHelpRow(
@@ -3240,6 +3307,24 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateHornIndicatorVisual(circleRt, theme, circleSprite, ringSprite, hornSprite, includeKeyBadge: false, out Image bg, out Image contourFill, out Image icon, out _);
             HudIndicatorPreviewWidget widget = circleRt.gameObject.AddComponent<HudIndicatorPreviewWidget>();
             widget.Configure(theme, kind, bg, null, contourFill, icon);
+        }
+
+        private static void AddSpeedLimiterPreviewItem(
+            Transform row,
+            float xPos,
+            HudIndicatorPreviewKind kind,
+            string title,
+            string caption,
+            Sprite circleSprite,
+            Sprite ringSprite,
+            Sprite speedLimiterSprite,
+            CampusUiThemeAsset theme)
+        {
+            RectTransform circleRt = CreatePreviewItemContainer(row, $"Preview_{kind}", xPos, title, caption, theme);
+            CreateSpeedLimiterIndicatorVisual(circleRt, theme, circleSprite, ringSprite, speedLimiterSprite, includeKeyBadge: false, out Image bg, out Image alertRing, out TextMeshProUGUI valueText);
+            Image iconImg = circleRt.Find("Img_SpeedLimiterIcon")?.GetComponent<Image>();
+            HudIndicatorPreviewWidget widget = circleRt.gameObject.AddComponent<HudIndicatorPreviewWidget>();
+            widget.Configure(theme, kind, bg, alertRing, null, iconImg, valueText);
         }
 
         private static Toggle CreateHelpFooterToggle(

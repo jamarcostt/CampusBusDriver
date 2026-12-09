@@ -905,8 +905,8 @@ namespace CampusBusDriver.Runtime.Bus
             }
 
             _brakeLightsLit = lit;
-            Color baseCol = lit ? new Color(1.0f, 0.08f, 0.06f, 1f) : new Color(0.38f, 0.04f, 0.04f, 1f);
-            Color emissionCol = lit ? new Color(3.2f, 0.18f, 0.10f, 1f) : new Color(0.25f, 0.01f, 0.01f, 1f);
+            Color baseCol = lit ? new Color(1.0f, 0.03f, 0.03f, 1f) : new Color(0.42f, 0.02f, 0.02f, 1f);
+            Color emissionCol = lit ? new Color(2.2f, 0.01f, 0.01f, 1f) : new Color(0.30f, 0.005f, 0.005f, 1f);
 
             for (int i = 0; i < _brakeLightRenderers.Length; i++)
             {
