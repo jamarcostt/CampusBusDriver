@@ -13,6 +13,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Powertrain;
 using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Environment;
 using CampusBusDriver.Runtime.NPCs;
 using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Session;
@@ -540,6 +541,126 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             {
                 CloseIfOpened(scene, openedByTest);
             }
+        }
+
+        [Test]
+        public void CaceresIntegratedScene_LightingShaderUrpSubCanvasesAndHierarchyBudget_AreConfigured()
+        {
+            // 1. Shader CampusStylizedLit soporta _ADDITIONAL_LIGHTS y _FORWARD_PLUS
+            const string shaderPath = "Assets/Materials/Shaders/CampusStylizedLit.shader";
+            Assert.That(File.Exists(shaderPath), Is.True, $"Debe existir '{shaderPath}'.");
+            string shaderSource = File.ReadAllText(shaderPath);
+            Assert.That(shaderSource, Does.Contain("_ADDITIONAL_LIGHTS"),
+                "CampusStylizedLit.shader debe declarar soporte para _ADDITIONAL_LIGHTS.");
+            Assert.That(shaderSource, Does.Contain("_FORWARD_PLUS"),
+                "CampusStylizedLit.shader debe declarar soporte para _FORWARD_PLUS.");
+
+            // 2. PC_RPAsset.asset: luces adicionales PerPixel y >= 8 luces
+            UniversalRenderPipelineAsset rpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(UrpAssetPath);
+            Assert.That(rpAsset, Is.Not.Null, $"Falta {UrpAssetPath}.");
+            Assert.That(rpAsset.additionalLightsRenderingMode, Is.EqualTo(LightRenderingMode.PerPixel),
+                "PC_RPAsset.asset debe tener additionalLightsRenderingMode == LightRenderingMode.PerPixel.");
+            Assert.That(rpAsset.maxAdditionalLightsCount, Is.GreaterThanOrEqualTo(8),
+                "PC_RPAsset.asset debe tener maxAdditionalLightsCount >= 8.");
+
+            // 3. OcclusionCullingData.asset > 0 bytes
+            const string occlusionDataPath = "Assets/Scenes/CaceresCampusIntegrated/OcclusionCullingData.asset";
+            Assert.That(File.Exists(occlusionDataPath), Is.True, $"Debe existir '{occlusionDataPath}'.");
+            Assert.That(new FileInfo(occlusionDataPath).Length, Is.GreaterThan(0),
+                $"'{occlusionDataPath}' debe tener tamaño > 0.");
+
+            Scene scene = OpenForInspection(IntegratedScenePath, out bool openedByTest);
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True);
+
+                // 4. Presupuesto de jerarquía (< 15500 GameObjects en escena)
+                int totalGameObjects = 0;
+                GameObject[] roots = scene.GetRootGameObjects();
+                for (int i = 0; i < roots.Length; i++)
+                {
+                    totalGameObjects += roots[i].GetComponentsInChildren<Transform>(true).Length;
+                }
+                Assert.That(totalGameObjects, Is.LessThan(15500),
+                    $"El total de GameObjects en escena debe ser < 15500 (actual: {totalGameObjects}).");
+
+                // 5. StreetLightPoolController enlazado en DayNightLighting con RegisteredLampCount > 0 y LightShadows.None
+                DayNightLightingController dayNight = null;
+                for (int i = 0; i < roots.Length; i++)
+                {
+                    dayNight = roots[i].GetComponentInChildren<DayNightLightingController>(true);
+                    if (dayNight != null)
+                    {
+                        break;
+                    }
+                }
+                Assert.That(dayNight, Is.Not.Null, "Falta DayNightLightingController en la escena integrada.");
+
+                SerializedObject dayNightSo = new SerializedObject(dayNight);
+                StreetLightPoolController pool = dayNightSo.FindProperty("_streetLightPool").objectReferenceValue as StreetLightPoolController;
+                Assert.That(pool, Is.Not.Null, "DayNightLightingController._streetLightPool debe estar enlazado.");
+                Assert.That(pool.RegisteredLampCount, Is.GreaterThan(0), "StreetLightPoolController.RegisteredLampCount debe ser > 0.");
+
+                for (int i = 0; i < pool.PooledLights.Count; i++)
+                {
+                    if (pool.PooledLights[i] != null)
+                    {
+                        Assert.That(pool.PooledLights[i].shadows, Is.EqualTo(LightShadows.None),
+                            $"PooledLights[{i}] debe tener LightShadows.None.");
+                    }
+                }
+
+                Light[] childLights = pool.GetComponentsInChildren<Light>(true);
+                for (int i = 0; i < childLights.Length; i++)
+                {
+                    Assert.That(childLights[i].shadows, Is.EqualTo(LightShadows.None),
+                        $"La luz '{childLights[i].name}' del pool debe tener LightShadows.None.");
+                }
+
+                // 6. Sub-Canvas en Panel_ArcSpeedometer (o Panel_Speedometer) y Panel_StatusIndicators
+                GameObject canvasHud = FindObjectInScene(scene, "Canvas_HUD");
+                Assert.That(canvasHud, Is.Not.Null, "Falta Canvas_HUD en la escena integrada.");
+
+                GameObject speedPanel = FindDescendantByName(canvasHud, "Panel_ArcSpeedometer")
+                    ?? FindDescendantByName(canvasHud, "Panel_Speedometer");
+                AssertSubCanvasWithoutRaycaster(speedPanel, "Panel_ArcSpeedometer / Panel_Speedometer");
+
+                GameObject statusPanel = FindDescendantByName(canvasHud, "Panel_StatusIndicators");
+                AssertSubCanvasWithoutRaycaster(statusPanel, "Panel_StatusIndicators");
+            }
+            finally
+            {
+                CloseIfOpened(scene, openedByTest);
+            }
+        }
+
+        private static void AssertSubCanvasWithoutRaycaster(GameObject panelGo, string panelLabel)
+        {
+            Assert.That(panelGo, Is.Not.Null, $"Falta '{panelLabel}' dentro de Canvas_HUD.");
+            Canvas subCanvas = panelGo.GetComponent<Canvas>();
+            Assert.That(subCanvas, Is.Not.Null, $"'{panelGo.name}' debe tener un sub-Canvas.");
+            Assert.That(subCanvas.overrideSorting, Is.False, $"El sub-Canvas de '{panelGo.name}' debe tener overrideSorting == false.");
+            Assert.That(panelGo.GetComponent<GraphicRaycaster>(), Is.Null,
+                $"'{panelGo.name}' no debe tener GraphicRaycaster.");
+        }
+
+        private static GameObject FindDescendantByName(GameObject root, string name)
+        {
+            if (root == null)
+            {
+                return null;
+            }
+
+            Transform[] transforms = root.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < transforms.Length; i++)
+            {
+                if (transforms[i] != null && transforms[i].name == name)
+                {
+                    return transforms[i].gameObject;
+                }
+            }
+
+            return null;
         }
 
         private TMP_Text CreateText(string name)
