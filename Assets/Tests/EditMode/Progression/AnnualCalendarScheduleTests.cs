@@ -87,8 +87,15 @@ namespace CampusBusDriver.Tests.EditMode.Progression
             {
                 if (cell.IsWorkday)
                 {
+                    ShiftSchedule expectedSchedule = ShiftSchedule.SelectVariableScheduleForDay(
+                        cell.DaySeed,
+                        ShiftTuning.Default);
+
                     Assert.That(cell.IsScheduleVisible, Is.True);
-                    Assert.That(cell.AssignedHoursLabel, Is.EqualTo("09:00 - 12:00"));
+                    Assert.That(cell.AssignedSchedule.HasValue, Is.True);
+                    Assert.That(cell.AssignedSchedule.Value, Is.EqualTo(expectedSchedule));
+                    Assert.That(cell.CompactHoursLabel, Is.EqualTo(expectedSchedule.FormatCompactRange24h()));
+                    Assert.That(cell.AssignedHoursLabel, Is.EqualTo(expectedSchedule.FormatRange24h()));
                     Assert.That(cell.IsCompleted, Is.EqualTo(cell.ShiftNumber <= 7));
                     Assert.That(cell.IsCurrent, Is.EqualTo(cell.ShiftNumber == 8));
 
@@ -105,6 +112,8 @@ namespace CampusBusDriver.Tests.EditMode.Progression
                 else
                 {
                     Assert.That(cell.IsScheduleVisible, Is.False);
+                    Assert.That(cell.AssignedSchedule.HasValue, Is.False);
+                    Assert.That(cell.CompactHoursLabel, Is.EqualTo("DESC"));
                     Assert.That(cell.AssignedHoursLabel, Is.EqualTo("Sin servicio"));
                     Assert.That(cell.IsCompleted, Is.False);
                     Assert.That(cell.IsCurrent, Is.False);
@@ -131,11 +140,21 @@ namespace CampusBusDriver.Tests.EditMode.Progression
             {
                 if (cell.IsWorkday)
                 {
+                    ShiftSchedule expectedCustomSchedule = ShiftSchedule.SelectVariableScheduleForDay(
+                        cell.DaySeed,
+                        customTuning);
+
                     Assert.That(cell.IsScheduleVisible, Is.True);
-                    Assert.That(cell.AssignedHoursLabel, Is.EqualTo("07:30 - 14:15"));
+                    Assert.That(cell.AssignedSchedule.HasValue, Is.True);
+                    Assert.That(cell.AssignedSchedule.Value, Is.EqualTo(expectedCustomSchedule));
+                    Assert.That(cell.CompactHoursLabel, Is.EqualTo(expectedCustomSchedule.FormatCompactRange24h()));
+                    Assert.That(cell.AssignedHoursLabel, Is.EqualTo(expectedCustomSchedule.FormatRange24h()));
                 }
                 else
                 {
+                    Assert.That(cell.IsScheduleVisible, Is.False);
+                    Assert.That(cell.AssignedSchedule.HasValue, Is.False);
+                    Assert.That(cell.CompactHoursLabel, Is.EqualTo("DESC"));
                     Assert.That(cell.AssignedHoursLabel, Is.EqualTo("Sin servicio"));
                 }
             }
@@ -173,7 +192,9 @@ namespace CampusBusDriver.Tests.EditMode.Progression
                 if (cell.IsWorkday)
                 {
                     Assert.That(cell.IsScheduleVisible, Is.False);
-                    Assert.That(cell.AssignedHoursLabel, Is.EqualTo(AnnualCalendarSchedule.OutOfMonthScheduleLabel));
+                    Assert.That(cell.AssignedSchedule.HasValue, Is.False);
+                    Assert.That(cell.CompactHoursLabel, Is.EqualTo("Oculto"));
+                    Assert.That(cell.AssignedHoursLabel, Is.EqualTo("Solo mes en curso"));
 
                     var expectedPosition = new CalendarPosition(cell.ShiftNumber - 1, CareerCalendarConfig.Default);
                     int expectedSeed = expectedPosition.GetDaySeed(baseSeed);
@@ -188,7 +209,9 @@ namespace CampusBusDriver.Tests.EditMode.Progression
                 else
                 {
                     Assert.That(cell.IsScheduleVisible, Is.False);
-                    Assert.That(cell.AssignedHoursLabel, Is.EqualTo(AnnualCalendarSchedule.WeekendScheduleLabel));
+                    Assert.That(cell.AssignedSchedule.HasValue, Is.False);
+                    Assert.That(cell.CompactHoursLabel, Is.EqualTo("DESC"));
+                    Assert.That(cell.AssignedHoursLabel, Is.EqualTo("Sin servicio"));
                     Assert.That(cell.DailyEvent.Id, Is.EqualTo(DailyEventDefinition.None.Id));
                 }
             }
