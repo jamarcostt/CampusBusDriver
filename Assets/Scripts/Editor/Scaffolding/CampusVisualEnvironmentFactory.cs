@@ -2,9 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
+using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Environment;
+using CampusBusDriver.Runtime.Session;
 
 namespace CampusBusDriver.Editor.Scaffolding
 {
@@ -26,6 +31,9 @@ namespace CampusBusDriver.Editor.Scaffolding
 
         public const string CaceresSkyboxMaterialPath = "Assets/Materials/Environment/Mat_Caceres_Skybox.mat";
         public const string BusGlassMaterialPath = "Assets/Materials/Bus/Mat_Bus_Glass.mat";
+        public const string StreetLampEmissiveMaterialPath = "Assets/Materials/Environment/Mat_StreetLamp_Emissive.mat";
+        public const string StreetLampGroundGlowTexturePath = "Assets/Materials/Environment/Tex_StreetLamp_Glow.png";
+        public const string StreetLampGroundGlowMaterialPath = "Assets/Materials/Environment/Mat_StreetLamp_GroundGlow.mat";
 
         public const string StylizedLitShaderName = "CampusBusDriver/StylizedFlatLit";
         public const string CaceresSkyboxShaderName = "CampusBusDriver/CaceresGradientSkybox";
@@ -954,6 +962,261 @@ namespace CampusBusDriver.Editor.Scaffolding
                 cam.transform.position = savedPos;
                 cam.transform.rotation = savedRot;
             }
+        }
+
+        /// <summary>
+        /// Asegura en <c>Assets/Scenes/CaceresCampusIntegrated.unity</c> los componentes
+        /// <see cref="BusHeadlightsController"/> en <c>CampusBus</c> y <see cref="DayNightLightingController"/>
+        /// en <c>DayNightLighting</c>, manteniendo <c>Ref_Trafico</c> inactivo y guardando la escena.
+        /// </summary>
+        public static string EnsureDayNightLightingInActiveScene(string argsJson = null)
+        {
+            const string targetScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
+
+            Scene activeScene = SceneManager.GetActiveScene();
+            if (!string.Equals(activeScene.path, targetScenePath, StringComparison.OrdinalIgnoreCase))
+            {
+                activeScene = EditorSceneManager.OpenScene(targetScenePath, OpenSceneMode.Single);
+            }
+
+            GameObject busGo = GameObject.Find("CampusBus");
+            if (busGo == null)
+            {
+                return "missing_CampusBus";
+            }
+
+            BusHeadlightsController headlights = busGo.GetComponent<BusHeadlightsController>();
+            if (headlights == null)
+            {
+                headlights = Undo.AddComponent<BusHeadlightsController>(busGo);
+            }
+
+            headlights.EnsureHeadlightsCreated();
+            headlights.SetNightFactor(0f);
+            EditorUtility.SetDirty(headlights);
+            if (headlights.LeftSpotLight != null) EditorUtility.SetDirty(headlights.LeftSpotLight);
+            if (headlights.RightSpotLight != null) EditorUtility.SetDirty(headlights.RightSpotLight);
+
+            GameObject lightingGo = GameObject.Find("DayNightLighting");
+            if (lightingGo == null)
+            {
+                lightingGo = new GameObject("DayNightLighting");
+                Undo.RegisterCreatedObjectUndo(lightingGo, "Create DayNightLighting");
+            }
+
+            DayNightLightingController dayNight = lightingGo.GetComponent<DayNightLightingController>();
+            if (dayNight == null)
+            {
+                dayNight = Undo.AddComponent<DayNightLightingController>(lightingGo);
+            }
+
+            ShiftSessionController sessionController = UnityEngine.Object.FindAnyObjectByType<ShiftSessionController>();
+            Light sunLight = RenderSettings.sun != null && RenderSettings.sun.type == LightType.Directional
+                ? RenderSettings.sun
+                : FindMainDirectionalLight();
+            Material skyboxMaterial = AssetDatabase.LoadAssetAtPath<Material>(CaceresSkyboxMaterialPath)
+                ?? RenderSettings.skybox;
+            GameObject volumeGo = GameObject.Find("Caceres_PostProcessVolume");
+            Volume globalVolume = volumeGo != null
+                ? volumeGo.GetComponent<Volume>()
+                : UnityEngine.Object.FindAnyObjectByType<Volume>();
+
+            StreetLightPoolController streetLightPool =
+                lightingGo.GetComponentInChildren<StreetLightPoolController>(true)
+                ?? UnityEngine.Object.FindAnyObjectByType<StreetLightPoolController>(FindObjectsInactive.Include);
+
+            SerializedObject so = new SerializedObject(dayNight);
+            so.FindProperty("_sessionController").objectReferenceValue = sessionController;
+            so.FindProperty("_sunLight").objectReferenceValue = sunLight;
+            so.FindProperty("_skyboxTemplateMaterial").objectReferenceValue = skyboxMaterial;
+            so.FindProperty("_globalVolume").objectReferenceValue = globalVolume;
+            so.FindProperty("_busHeadlights").objectReferenceValue = headlights;
+            so.FindProperty("_streetLightPool").objectReferenceValue = streetLightPool;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(dayNight);
+
+            GameObject refTrafico = GameObject.Find("Ref_Trafico");
+            if (refTrafico != null && refTrafico.activeSelf)
+            {
+                refTrafico.SetActive(false);
+                EditorUtility.SetDirty(refTrafico);
+            }
+
+            EditorSceneManager.MarkSceneDirty(activeScene);
+            bool saved = EditorSceneManager.SaveScene(activeScene);
+
+            return $"ok|scene={activeScene.path}|saved={saved}|sun={(sunLight != null ? sunLight.name : "null")}|skybox={(skyboxMaterial != null ? skyboxMaterial.name : "null")}|volume={(globalVolume != null ? globalVolume.name : "null")}|session={(sessionController != null ? sessionController.name : "null")}";
+        }
+
+        /// <summary>
+        /// Crea o actualiza el material emisivo compartido para las luminarias de las farolas urbanas.
+        /// </summary>
+        public static Material EnsureStreetLampEmissiveMaterial()
+        {
+            EnsureDirectoryExists(EnvironmentMaterialsDir);
+
+            Shader shader = Shader.Find(StylizedLitShaderName) ?? Shader.Find("Universal Render Pipeline/Lit");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(StreetLampEmissiveMaterialPath);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, StreetLampEmissiveMaterialPath);
+            }
+            else if (shader != null && mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+
+            if (mat.HasProperty(BaseColorId))
+            {
+                mat.SetColor(BaseColorId, new Color(0.95f, 0.92f, 0.85f, 1f));
+            }
+            if (mat.HasProperty(ColorId))
+            {
+                mat.SetColor(ColorId, new Color(0.95f, 0.92f, 0.85f, 1f));
+            }
+            if (mat.HasProperty(ShadowTintId))
+            {
+                mat.SetColor(ShadowTintId, new Color(0.55f, 0.56f, 0.62f, 1f));
+            }
+            if (mat.HasProperty(EmissionColorId))
+            {
+                mat.SetColor(EmissionColorId, Color.black);
+            }
+
+            mat.EnableKeyword("_EMISSION");
+            mat.enableInstancing = true;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        /// <summary>
+        /// Genera la textura radial suave 64x64 y el material transparente aditivo para los halos en suelo.
+        /// </summary>
+        public static Material EnsureStreetLampGroundGlowMaterial()
+        {
+            EnsureDirectoryExists(EnvironmentMaterialsDir);
+
+            Texture2D glowTex = EnsureStreetLampGroundGlowTexture();
+
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(StreetLampGroundGlowMaterialPath);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, StreetLampGroundGlowMaterialPath);
+            }
+            else if (shader != null && mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+
+            if (glowTex != null)
+            {
+                if (mat.HasProperty("_BaseMap"))
+                {
+                    mat.SetTexture("_BaseMap", glowTex);
+                }
+                if (mat.HasProperty("_MainTex"))
+                {
+                    mat.SetTexture("_MainTex", glowTex);
+                }
+            }
+
+            Color initialColor = new Color(1.0f, 0.84f, 0.56f, 0f);
+            if (mat.HasProperty(BaseColorId))
+            {
+                mat.SetColor(BaseColorId, initialColor);
+            }
+            if (mat.HasProperty(ColorId))
+            {
+                mat.SetColor(ColorId, initialColor);
+            }
+
+            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+            if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 2f);
+            if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)BlendMode.One);
+            if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
+            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", (float)CullMode.Back);
+
+            mat.SetOverrideTag("RenderType", "Transparent");
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            mat.renderQueue = (int)RenderQueue.Transparent;
+            mat.enableInstancing = true;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Texture2D EnsureStreetLampGroundGlowTexture()
+        {
+            const int size = 64;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, mipChain: false, linear: false);
+            Color[] pixels = new Color[size * size];
+            float center = (size - 1) * 0.5f;
+            float invRadius = 1f / center;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x - center) * invRadius;
+                    float dy = (y - center) * invRadius;
+                    float r = Mathf.Sqrt((dx * dx) + (dy * dy));
+                    float t = Mathf.Clamp01(1f - r);
+                    float alpha = t * t * (3f - (2f * t)) * t;
+                    pixels[(y * size) + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+            byte[] png = tex.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(tex);
+
+            File.WriteAllBytes(StreetLampGroundGlowTexturePath, png);
+            AssetDatabase.ImportAsset(StreetLampGroundGlowTexturePath, ImportAssetOptions.ForceUpdate);
+
+            if (AssetImporter.GetAtPath(StreetLampGroundGlowTexturePath) is TextureImporter importer)
+            {
+                bool changed = false;
+                if (importer.wrapMode != TextureWrapMode.Clamp)
+                {
+                    importer.wrapMode = TextureWrapMode.Clamp;
+                    changed = true;
+                }
+                if (!importer.alphaIsTransparency)
+                {
+                    importer.alphaIsTransparency = true;
+                    changed = true;
+                }
+                if (importer.mipmapEnabled)
+                {
+                    importer.mipmapEnabled = false;
+                    changed = true;
+                }
+                if (changed)
+                {
+                    importer.SaveAndReimport();
+                }
+            }
+
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(StreetLampGroundGlowTexturePath);
+        }
+
+        private static Light FindMainDirectionalLight()
+        {
+            Light[] lights = UnityEngine.Object.FindObjectsByType<Light>();
+            for (int i = 0; i < lights.Length; i++)
+            {
+                if (lights[i] != null && lights[i].type == LightType.Directional)
+                {
+                    return lights[i];
+                }
+            }
+
+            return null;
         }
 
         private static void EnsureDirectoryExists(string path)
