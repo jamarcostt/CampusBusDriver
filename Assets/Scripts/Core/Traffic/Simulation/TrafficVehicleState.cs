@@ -55,6 +55,7 @@ namespace CampusBusDriver.Core.Traffic.Simulation
         public float YieldIgnoreCooldownSeconds { get; set; }
         public float CurrentLateralOffsetMeters { get; set; }
         public TrafficLaneTransition LastCompletedTransition { get; set; }
+        public float HornUrgeRemainingSeconds { get; set; }
 
         public TrafficDriveCommand CachedCommand { get; set; }
 
@@ -132,6 +133,7 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             EvaluatedBranchMaxDistMeters = -1f;
             YieldIgnoreCooldownSeconds = 0f;
             CurrentLateralOffsetMeters = organicLateralOffsetMeters;
+            HornUrgeRemainingSeconds = 0f;
 
             CachedCommand = new TrafficDriveCommand(
                 CurrentSpeedMps,
@@ -184,6 +186,7 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             YieldIgnoreCooldownSeconds = 0f;
             CurrentLateralOffsetMeters = 0f;
             LastCompletedTransition = null;
+            HornUrgeRemainingSeconds = 0f;
         }
     }
 }

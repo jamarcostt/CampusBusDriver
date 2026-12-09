@@ -17,6 +17,8 @@ namespace CampusBusDriver.Core.Pedestrians
         private bool _movingToEnd;
         private int _runOverCount;
         private double _phaseRemainingSeconds;
+        private bool _isHurrying;
+        private double _speedMultiplier = 1.0;
 
         /// <summary>
         /// Crea un modelo de cruce de peatón con la configuración y longitud especificadas.
@@ -77,6 +79,12 @@ namespace CampusBusDriver.Core.Pedestrians
         public bool IsCompleted => _phase == PedestrianCrossingPhase.Completed;
 
         /// <inheritdoc />
+        public bool IsHurrying => _isHurrying;
+
+        /// <inheritdoc />
+        public double SpeedMultiplier => _speedMultiplier;
+
+        /// <inheritdoc />
         public PedestrianCrossingSnapshot Snapshot => new PedestrianCrossingSnapshot(
             _phase,
             _progress01,
@@ -123,7 +131,8 @@ namespace CampusBusDriver.Core.Pedestrians
                     break;
 
                 case PedestrianCrossingPhase.Crossing:
-                    double deltaProgress = (_tuning.CrossingSpeedMetersPerSecond / _crossingLengthMeters) * realDeltaSeconds;
+                    double effectiveSpeed = _tuning.CrossingSpeedMetersPerSecond * _speedMultiplier;
+                    double deltaProgress = (effectiveSpeed / _crossingLengthMeters) * realDeltaSeconds;
                     double nextProgress = _movingToEnd
                         ? _progress01 + deltaProgress
                         : _progress01 - deltaProgress;
@@ -132,6 +141,8 @@ namespace CampusBusDriver.Core.Pedestrians
                     if (_movingToEnd && nextProgress >= 1.0 - arrivalEpsilon)
                     {
                         _progress01 = 1.0;
+                        _isHurrying = false;
+                        _speedMultiplier = 1.0;
                         if (_singleCrossing)
                         {
                             _phase = PedestrianCrossingPhase.Completed;
@@ -147,6 +158,8 @@ namespace CampusBusDriver.Core.Pedestrians
                     else if (!_movingToEnd && nextProgress <= arrivalEpsilon)
                     {
                         _progress01 = 0.0;
+                        _isHurrying = false;
+                        _speedMultiplier = 1.0;
                         if (_singleCrossing)
                         {
                             _phase = PedestrianCrossingPhase.Completed;
@@ -216,10 +229,49 @@ namespace CampusBusDriver.Core.Pedestrians
             _phase = PedestrianCrossingPhase.KnockedDown;
             _phaseRemainingSeconds = _tuning.RunOverCooldownSeconds;
             _runOverCount++;
+            _isHurrying = false;
+            _speedMultiplier = 1.0;
 
             RunOverOccurred?.Invoke();
             StateChanged?.Invoke(Snapshot);
             return true;
+        }
+
+        /// <inheritdoc />
+        public bool TriggerHornHurry(double speedMultiplier = 2.3, double curbDelaySeconds = 1.8)
+        {
+            if (double.IsNaN(speedMultiplier) ||
+                double.IsInfinity(speedMultiplier) ||
+                speedMultiplier <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(speedMultiplier),
+                    "El multiplicador de velocidad debe ser un número finito mayor que cero.");
+            }
+
+            if (double.IsNaN(curbDelaySeconds) ||
+                double.IsInfinity(curbDelaySeconds) ||
+                curbDelaySeconds < 0.0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(curbDelaySeconds),
+                    "El retardo en el bordillo debe ser un número finito no negativo.");
+            }
+
+            switch (_phase)
+            {
+                case PedestrianCrossingPhase.Crossing:
+                    _isHurrying = true;
+                    _speedMultiplier = Math.Max(_speedMultiplier, speedMultiplier);
+                    return true;
+
+                case PedestrianCrossingPhase.WaitingAtCurb:
+                    _phaseRemainingSeconds = Math.Max(_phaseRemainingSeconds, curbDelaySeconds);
+                    return true;
+
+                default:
+                    return false;
+            }
         }
 
         /// <inheritdoc />
@@ -247,6 +299,8 @@ namespace CampusBusDriver.Core.Pedestrians
             _progress01 = startAtOppositeCurb ? 1.0 : 0.0;
             _movingToEnd = !startAtOppositeCurb;
             _runOverCount = 0;
+            _isHurrying = false;
+            _speedMultiplier = 1.0;
             _phaseRemainingSeconds = initialWaitAtCurbSeconds.HasValue
                 ? Math.Max(0.0, initialWaitAtCurbSeconds.Value)
                 : _tuning.WaitAtCurbSeconds;

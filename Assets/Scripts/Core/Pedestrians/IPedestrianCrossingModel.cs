@@ -31,6 +31,12 @@ namespace CampusBusDriver.Core.Pedestrians
         /// <summary>Indica si el cruce único ha finalizado.</summary>
         bool IsCompleted { get; }
 
+        /// <summary>Indica si el peatón está apresurando el cruce por el claxon.</summary>
+        bool IsHurrying { get; }
+
+        /// <summary>Multiplicador de velocidad actual aplicado al cruce.</summary>
+        double SpeedMultiplier { get; }
+
         /// <summary>Fotografía inmutable del estado actual.</summary>
         PedestrianCrossingSnapshot Snapshot { get; }
 
@@ -49,6 +55,11 @@ namespace CampusBusDriver.Core.Pedestrians
         /// Intenta registrar un atropello dada la velocidad actual del autobús en km/h.
         /// </summary>
         bool TryRegisterRunOver(double busSpeedKmh);
+
+        /// <summary>
+        /// Intenta acelerar el cruce o retrasar la bajada del bordillo ante el aviso de claxon.
+        /// </summary>
+        bool TriggerHornHurry(double speedMultiplier = 2.3, double curbDelaySeconds = 1.8);
 
         /// <summary>
         /// Restablece el estado inicial del peatón en el bordillo indicado.
