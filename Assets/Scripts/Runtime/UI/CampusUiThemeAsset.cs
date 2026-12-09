@@ -1,6 +1,9 @@
+using System.Collections.Generic;
 using CampusBusDriver.Core.Stress;
+using CampusBusDriver.Runtime.Progression;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace CampusBusDriver.Runtime.UI
 {
@@ -108,6 +111,23 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private AnimationCurve screenTransitionCurve;
         [SerializeField] private AnimationCurve gaugeNeedleCurve;
 
+        [Header("Audio")]
+        [SerializeField] private AudioClip buttonClickClip;
+        [SerializeField] [Range(0f, 1f)] private float buttonClickVolume = 0.55f;
+
+        private static AudioSource _sharedClickAudioSource;
+        private static float _lastClickPlayTime = -1f;
+        private static readonly HashSet<Component> RegisteredClickables = new HashSet<Component>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticAudioState()
+        {
+            _sharedClickAudioSource = null;
+            _lastClickPlayTime = -1f;
+            RegisteredClickables.Clear();
+            _runtimeDefault = null;
+        }
+
         public static CampusUiThemeAsset Default
         {
             get
@@ -214,6 +234,128 @@ namespace CampusBusDriver.Runtime.UI
         public Sprite DashedOutlineSkin => dashedOutlineSkin;
         public Sprite SpeedoDialSprite => _speedoDialSprite;
         public Sprite SpeedoArcSprite => _speedoArcSprite;
+        public AudioClip ButtonClickClip => buttonClickClip;
+        public float ButtonClickVolume => buttonClickVolume;
+
+        /// <summary>
+        /// Reproduce el sonido global de click de UI respetando MasterVolume y SfxVolume.
+        /// </summary>
+        public static void PlayClickSound(AudioClip overrideClip = null, CampusUiThemeAsset themeHint = null)
+        {
+            if (!Application.isPlaying)
+            {
+                return;
+            }
+
+            if (_lastClickPlayTime >= 0f &&
+                Time.unscaledTime >= _lastClickPlayTime &&
+                Time.unscaledTime - _lastClickPlayTime < 0.02f)
+            {
+                return;
+            }
+
+            CampusUiThemeAsset resolved = ResolveClickTheme(themeHint);
+            AudioClip clip = overrideClip != null ? overrideClip : (resolved != null ? resolved.buttonClickClip : null);
+            if (clip == null)
+            {
+                return;
+            }
+
+            if (_sharedClickAudioSource == null)
+            {
+                var host = new GameObject("UiClickAudioSource");
+                DontDestroyOnLoad(host);
+                _sharedClickAudioSource = host.AddComponent<AudioSource>();
+                _sharedClickAudioSource.playOnAwake = false;
+                _sharedClickAudioSource.loop = false;
+                _sharedClickAudioSource.spatialBlend = 0f;
+            }
+
+            float baseVol = resolved != null ? resolved.buttonClickVolume : 0.55f;
+            _lastClickPlayTime = Time.unscaledTime;
+            _sharedClickAudioSource.PlayOneShot(clip, baseVol * CareerManager.ActiveSfxVolume);
+        }
+
+        /// <summary>
+        /// Registra el sonido de click en todos los botones, toggles y desplegables de la escena actual.
+        /// </summary>
+        public static void AttachClickSound(Button btn, CampusUiThemeAsset themeHint = null)
+        {
+            if (!Application.isPlaying || btn == null || btn.GetComponent<Components.ThemedButton>() != null)
+            {
+                return;
+            }
+
+            RegisteredClickables.Add(btn);
+            btn.onClick.AddListener(() => PlayClickSound(null, themeHint));
+        }
+
+        public static void RegisterSceneClickSounds(CampusUiThemeAsset themeHint = null)
+        {
+            if (!Application.isPlaying)
+            {
+                return;
+            }
+
+            Button[] buttons = FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                Button btn = buttons[i];
+                if (btn == null || btn.GetComponent<Components.ThemedButton>() != null)
+                {
+                    continue;
+                }
+
+                if (RegisteredClickables.Add(btn))
+                {
+                    btn.onClick.AddListener(() => PlayClickSound(null, themeHint));
+                }
+            }
+
+            Toggle[] toggles = FindObjectsByType<Toggle>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < toggles.Length; i++)
+            {
+                Toggle toggle = toggles[i];
+                if (toggle != null && RegisteredClickables.Add(toggle))
+                {
+                    toggle.onValueChanged.AddListener(_ => PlayClickSound(null, themeHint));
+                }
+            }
+
+            TMP_Dropdown[] dropdowns = FindObjectsByType<TMP_Dropdown>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < dropdowns.Length; i++)
+            {
+                TMP_Dropdown dd = dropdowns[i];
+                if (dd != null && RegisteredClickables.Add(dd))
+                {
+                    dd.onValueChanged.AddListener(_ => PlayClickSound(null, themeHint));
+                }
+            }
+        }
+
+        private static CampusUiThemeAsset ResolveClickTheme(CampusUiThemeAsset hint)
+        {
+            if (hint != null && hint.buttonClickClip != null)
+            {
+                return hint;
+            }
+
+            if (_runtimeDefault != null && _runtimeDefault.buttonClickClip != null)
+            {
+                return _runtimeDefault;
+            }
+
+            CampusUiThemeAsset[] loaded = Resources.FindObjectsOfTypeAll<CampusUiThemeAsset>();
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                if (loaded[i] != null && loaded[i].buttonClickClip != null)
+                {
+                    return loaded[i];
+                }
+            }
+
+            return hint != null ? hint : Default;
+        }
 
         public void SetSpeedometerSprites(Sprite speedoDialSprite, Sprite speedoArcSprite)
         {

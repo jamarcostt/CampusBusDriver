@@ -267,6 +267,15 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private TMP_Text _qualityLevelValueText;
         [SerializeField] private TMP_Text _settingsSavedFeedbackText;
 
+        [Header("Music")]
+        [Tooltip("Música de fondo en bucle durante todo el menú principal.")]
+        [SerializeField] private AudioClip _menuMusicClip;
+
+        [Tooltip("Volumen base de la música del menú principal.")]
+        [SerializeField] [Range(0f, 1f)] private float _menuMusicVolume = 0.35f;
+
+        private AudioSource _menuMusicSource;
+
         private bool _isInitialized;
         private bool _isInitializing;
         private bool _isUiWired;
@@ -352,6 +361,8 @@ namespace CampusBusDriver.Runtime.UI
         {
             EnsureInitialized();
             RefreshAllUI();
+            CampusUiThemeAsset.RegisterSceneClickSounds(_theme);
+            StartMenuMusic();
 
             if (!string.IsNullOrWhiteSpace(_pendingGarageProfileId))
             {
@@ -978,7 +989,39 @@ namespace CampusBusDriver.Runtime.UI
             if (!string.IsNullOrWhiteSpace(_gameplaySceneName) &&
                 Application.CanStreamedLevelBeLoaded(_gameplaySceneName))
             {
+                StopMenuMusic();
                 SceneManager.LoadScene(_gameplaySceneName);
+            }
+        }
+
+        private void StartMenuMusic()
+        {
+            if (!Application.isPlaying || _menuMusicClip == null)
+            {
+                return;
+            }
+
+            if (_menuMusicSource == null)
+            {
+                _menuMusicSource = gameObject.AddComponent<AudioSource>();
+                _menuMusicSource.playOnAwake = false;
+                _menuMusicSource.loop = true;
+                _menuMusicSource.spatialBlend = 0f;
+            }
+
+            _menuMusicSource.clip = _menuMusicClip;
+            _menuMusicSource.volume = _menuMusicVolume * CareerManager.ActiveMusicVolume;
+            if (!_menuMusicSource.isPlaying)
+            {
+                _menuMusicSource.Play();
+            }
+        }
+
+        private void StopMenuMusic()
+        {
+            if (_menuMusicSource != null && _menuMusicSource.isPlaying)
+            {
+                _menuMusicSource.Stop();
             }
         }
 
@@ -994,6 +1037,7 @@ namespace CampusBusDriver.Runtime.UI
             RefreshStatsUI();
             RefreshShopUI();
             RefreshSettingsSummaryText(savedConfirmation: false);
+            CampusUiThemeAsset.RegisterSceneClickSounds(_theme);
         }
 
         private void EnsureInitialized()
@@ -1425,6 +1469,7 @@ namespace CampusBusDriver.Runtime.UI
                         selectBtn.interactable = true;
                         selectBtn.onClick.RemoveAllListeners();
                         selectBtn.onClick.AddListener(() => SelectProfile(profileId));
+                        CampusUiThemeAsset.AttachClickSound(selectBtn, _theme);
                     }
 
                     WriteArrayText(_profileCardNameTexts, i, slot.DriverName);
@@ -1460,6 +1505,7 @@ namespace CampusBusDriver.Runtime.UI
                         deleteBtn.interactable = true;
                         deleteBtn.onClick.RemoveAllListeners();
                         deleteBtn.onClick.AddListener(() => RequestDeleteProfile(profileId));
+                        CampusUiThemeAsset.AttachClickSound(deleteBtn, _theme);
                     }
                 }
                 else
@@ -3084,7 +3130,15 @@ namespace CampusBusDriver.Runtime.UI
             CreateAndSelectProfile(inputName);
         }
 
-        private void HandleSettingsSliderChanged(float _) => RefreshSettingsSummaryText(savedConfirmation: false);
+        private void HandleSettingsSliderChanged(float _)
+        {
+            RefreshSettingsSummaryText(savedConfirmation: false);
+            if (_menuMusicSource != null && _menuMusicSource.isPlaying)
+            {
+                float musicVol = _musicVolumeSlider != null ? _musicVolumeSlider.value : CareerManager.ActiveMusicVolume;
+                _menuMusicSource.volume = _menuMusicVolume * Mathf.Clamp01(musicVol);
+            }
+        }
 
         private void HandleSettingsToggleChanged(bool _) => RefreshSettingsSummaryText(savedConfirmation: false);
 

@@ -2,6 +2,7 @@ using UnityEngine;
 using CampusBusDriver.Core.Powertrain;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Runtime.Input;
+using CampusBusDriver.Runtime.Progression;
 
 namespace CampusBusDriver.Runtime.Bus
 {
@@ -59,12 +60,61 @@ namespace CampusBusDriver.Runtime.Bus
         [Tooltip("Offset del centro de masas cuando no se asigna Transform.")]
         [SerializeField] private Vector3 _centerOfMassOffset = new Vector3(0f, -0.5f, 0f);
 
+        [Header("Audio")]
+        [Tooltip("Clip de sonido del claxon.")]
+        [SerializeField] private AudioClip _hornClip;
+
+        [Tooltip("Clip en bucle del motor al ralentí (en marcha sin acelerar).")]
+        [SerializeField] private AudioClip _engineIdleClip;
+
+        [Tooltip("Clip en bucle del motor acelerando.")]
+        [SerializeField] private AudioClip _engineDriveClip;
+
+        [Tooltip("Volumen del claxon.")]
+        [SerializeField] [Range(0f, 1f)] private float _hornVolume = 0.85f;
+
+        [Tooltip("Volumen base del motor.")]
+        [SerializeField] [Range(0f, 1f)] private float _engineVolume = 0.85f;
+
+        [Tooltip("Clip en bucle de derrape/frenada mientras el autobús frena en marcha.")]
+        [SerializeField] private AudioClip _brakeSkidClip;
+
+        [Tooltip("Clip de freno de mano al detenerse por completo tras frenar.")]
+        [SerializeField] private AudioClip _handbrakeStopClip;
+
+        [Tooltip("Volumen base del sonido de derrape al frenar.")]
+        [SerializeField] [Range(0f, 1f)] private float _brakeSkidVolume = 1.0f;
+
+        [Tooltip("Volumen base del sonido de freno de mano al detenerse.")]
+        [SerializeField] [Range(0f, 1f)] private float _handbrakeStopVolume = 0.22f;
+
+        [Header("Brake Lights")]
+        [Tooltip("Renderers de las luces traseras de freno (Taillight_L, Taillight_R, RearHighBrakeLight).")]
+        [SerializeField] private Renderer[] _brakeLightRenderers;
+
         private Rigidbody _rigidbody;
         private AutomaticTransmission _transmission;
         private readonly BusStuckDetector _stuckDetector = new BusStuckDetector();
         private float _steeringMultiplier = 1f;
         private float _topSpeedMultiplier = 1f;
         private float _accelerationMultiplier = 1f;
+        private AudioSource _hornSource;
+        private AudioSource _idleSource;
+        private AudioSource _driveSource;
+        private AudioSource _skidSource;
+        private AudioSource _handbrakeSource;
+        private BusInputReader _subscribedInputReader;
+        private float _smoothedEngineLoad;
+        private int _lastAudioGear;
+        private float _shiftDipTimer;
+        private bool _wasAccelerating;
+        private float _decelFeedbackTimer;
+        private bool _wasBrakingWhileMoving;
+        private bool _brakeLightsLit;
+        private MaterialPropertyBlock _brakeLightPropBlock;
+        private static readonly int BaseColorShaderId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorShaderId = Shader.PropertyToID("_Color");
+        private static readonly int EmissionColorShaderId = Shader.PropertyToID("_EmissionColor");
 
         /// <summary>Velocidad lineal actual del autobús expresada en km/h (Unity 6 linearVelocity).</summary>
         public float CurrentSpeedKmh => GetRigidbody() != null ? _rigidbody.linearVelocity.magnitude * 3.6f : 0f;
@@ -113,7 +163,20 @@ namespace CampusBusDriver.Runtime.Bus
         public BusInputReader InputReader
         {
             get => _inputReader;
-            set => _inputReader = value;
+            set
+            {
+                if (_inputReader == value)
+                {
+                    return;
+                }
+
+                UnsubscribeHornInput();
+                _inputReader = value;
+                if (isActiveAndEnabled)
+                {
+                    SubscribeHornInput();
+                }
+            }
         }
 
         public WheelCollider FrontLeftWheel => _frontLeftWheel;
@@ -159,6 +222,24 @@ namespace CampusBusDriver.Runtime.Bus
         private void Awake()
         {
             EnsureInitialized();
+        }
+
+        private void OnEnable()
+        {
+            EnsureInitialized();
+            SubscribeHornInput();
+        }
+
+        private void OnDisable()
+        {
+            UnsubscribeHornInput();
+            StopEngineAudio();
+        }
+
+        private void Update()
+        {
+            UpdateEngineAudio();
+            UpdateBrakingAudioAndLights();
         }
 
         private void OnValidate()
@@ -537,6 +618,325 @@ namespace CampusBusDriver.Runtime.Bus
             wheel.motorTorque = 0f;
             wheel.brakeTorque = 0f;
             wheel.steerAngle = 0f;
+        }
+
+        private void SubscribeHornInput()
+        {
+            if (_inputReader == null || _subscribedInputReader == _inputReader)
+            {
+                return;
+            }
+
+            UnsubscribeHornInput();
+            _inputReader.OnHornTriggered += HandleHornTriggered;
+            _subscribedInputReader = _inputReader;
+        }
+
+        private void UnsubscribeHornInput()
+        {
+            if (_subscribedInputReader == null)
+            {
+                return;
+            }
+
+            _subscribedInputReader.OnHornTriggered -= HandleHornTriggered;
+            _subscribedInputReader = null;
+        }
+
+        private void HandleHornTriggered()
+        {
+            if (!Application.isPlaying || _hornClip == null)
+            {
+                return;
+            }
+
+            EnsureAudioSources();
+            if (_hornSource != null)
+            {
+                _hornSource.PlayOneShot(_hornClip, _hornVolume * GetSfxVolumeScale());
+            }
+        }
+
+        private static float GetSfxVolumeScale()
+        {
+            return CareerManager.ActiveSfxVolume;
+        }
+
+        private void EnsureAudioSources()
+        {
+            if (!Application.isPlaying)
+            {
+                return;
+            }
+
+            if (_hornSource == null && _hornClip != null)
+            {
+                _hornSource = gameObject.AddComponent<AudioSource>();
+                _hornSource.playOnAwake = false;
+                _hornSource.loop = false;
+                _hornSource.spatialBlend = 0.35f;
+            }
+
+            if (_idleSource == null && _engineIdleClip != null)
+            {
+                _idleSource = gameObject.AddComponent<AudioSource>();
+                _idleSource.clip = _engineIdleClip;
+                _idleSource.playOnAwake = false;
+                _idleSource.loop = true;
+                _idleSource.spatialBlend = 0.5f;
+                _idleSource.volume = 0f;
+            }
+
+            if (_driveSource == null && _engineDriveClip != null)
+            {
+                _driveSource = gameObject.AddComponent<AudioSource>();
+                _driveSource.clip = _engineDriveClip;
+                _driveSource.playOnAwake = false;
+                _driveSource.loop = true;
+                _driveSource.spatialBlend = 0.5f;
+                _driveSource.volume = 0f;
+            }
+
+            if (_skidSource == null && _brakeSkidClip != null)
+            {
+                _skidSource = gameObject.AddComponent<AudioSource>();
+                _skidSource.clip = _brakeSkidClip;
+                _skidSource.playOnAwake = false;
+                _skidSource.loop = true;
+                _skidSource.spatialBlend = 0.4f;
+                _skidSource.volume = 0f;
+            }
+
+            if (_handbrakeSource == null && _handbrakeStopClip != null)
+            {
+                _handbrakeSource = gameObject.AddComponent<AudioSource>();
+                _handbrakeSource.playOnAwake = false;
+                _handbrakeSource.loop = false;
+                _handbrakeSource.spatialBlend = 0.35f;
+            }
+        }
+
+        private void StopEngineAudio()
+        {
+            if (_idleSource != null && _idleSource.isPlaying)
+            {
+                _idleSource.Stop();
+            }
+
+            if (_driveSource != null && _driveSource.isPlaying)
+            {
+                _driveSource.Stop();
+            }
+
+            if (_skidSource != null && _skidSource.isPlaying)
+            {
+                _skidSource.Stop();
+            }
+        }
+
+        private void UpdateEngineAudio()
+        {
+            if (!Application.isPlaying)
+            {
+                return;
+            }
+
+            if (_engineIdleClip == null && _engineDriveClip == null)
+            {
+                return;
+            }
+
+            EnsureAudioSources();
+
+            if (Time.timeScale <= 0.001f)
+            {
+                if (_idleSource != null) _idleSource.volume = 0f;
+                if (_driveSource != null) _driveSource.volume = 0f;
+                return;
+            }
+
+            float throttle = _inputReader != null ? _inputReader.ThrottleInput : 0f;
+            float brake = _inputReader != null ? _inputReader.BrakeInput : 0f;
+            float targetLoad = CurrentGear < 0 ? Mathf.Max(throttle, brake) : throttle;
+
+            bool isAcceleratingNow = targetLoad > 0.12f;
+            if (_wasAccelerating && !isAcceleratingNow && CurrentSpeedKmh > 5f)
+            {
+                _decelFeedbackTimer = 0.65f;
+            }
+            _wasAccelerating = isAcceleratingNow;
+
+            if (_decelFeedbackTimer > 0f)
+            {
+                _decelFeedbackTimer = Mathf.Max(0f, _decelFeedbackTimer - Time.deltaTime);
+            }
+
+            float loadRate = isAcceleratingNow ? 6.0f : 1.6f;
+            _smoothedEngineLoad = Mathf.MoveTowards(_smoothedEngineLoad, targetLoad, Time.deltaTime * loadRate);
+
+            float idleRpm = Transmission != null ? _transmission.Tuning.IdleRpm : 800f;
+            float maxRpm = MaxRpm;
+            float rpmNorm = Mathf.Clamp01((CurrentRpm - idleRpm) / Mathf.Max(1f, maxRpm - idleRpm));
+
+            int gear = CurrentGear;
+            if (_lastAudioGear != 0 && gear != _lastAudioGear && gear > 0)
+            {
+                _shiftDipTimer = 0.14f;
+            }
+            _lastAudioGear = gear;
+
+            if (_shiftDipTimer > 0f)
+            {
+                _shiftDipTimer = Mathf.Max(0f, _shiftDipTimer - Time.deltaTime);
+            }
+            float shiftFactor = _shiftDipTimer > 0f ? 0.65f : 1f;
+            float decelNorm = _decelFeedbackTimer / 0.65f;
+
+            float sfxScale = GetSfxVolumeScale();
+
+            if (_idleSource != null)
+            {
+                if (!_idleSource.isPlaying) _idleSource.Play();
+                // Idle es ~8.2 dB mas fuerte en bruto que Drive; se atenua para que nunca supere a la aceleracion
+                float idleGain = Mathf.Lerp(0.28f, 0.04f, Mathf.Max(_smoothedEngineLoad, decelNorm * 0.6f));
+                _idleSource.volume = Mathf.Clamp01(_engineVolume * idleGain * sfxScale);
+                _idleSource.pitch = Mathf.Lerp(_idleSource.pitch, Mathf.Lerp(0.95f, 1.12f, rpmNorm), Time.deltaTime * 8f);
+            }
+
+            if (_driveSource != null)
+            {
+                if (!_driveSource.isPlaying) _driveSource.Play();
+                float accelPresence = Mathf.Clamp01(_smoothedEngineLoad * 0.90f + rpmNorm * 0.35f);
+                float decelPresence = decelNorm * 0.52f;
+                float drivePresence = Mathf.Max(accelPresence, decelPresence);
+                _driveSource.volume = Mathf.Clamp01(_engineVolume * 1.65f * drivePresence * shiftFactor * sfxScale);
+
+                float gearOffset = gear > 1 ? (gear - 1) * 0.035f : 0f;
+                float engineBrakeDrop = _decelFeedbackTimer > 0f ? -0.18f * (1f - decelNorm) : 0f;
+                float targetPitch = Mathf.Clamp(Mathf.Lerp(0.84f, 1.44f, rpmNorm) + gearOffset + engineBrakeDrop, 0.72f, 1.55f);
+                _driveSource.pitch = Mathf.Lerp(_driveSource.pitch, targetPitch, Time.deltaTime * 10f);
+            }
+        }
+
+        private void UpdateBrakingAudioAndLights()
+        {
+            if (!Application.isPlaying)
+            {
+                return;
+            }
+
+            if (Time.timeScale <= 0.001f)
+            {
+                if (_skidSource != null && _skidSource.isPlaying)
+                {
+                    _skidSource.Stop();
+                }
+                return;
+            }
+
+            float brake = _inputReader != null ? _inputReader.BrakeInput : 0f;
+            float throttle = _inputReader != null ? _inputReader.ThrottleInput : 0f;
+            bool handbrake = _inputReader != null && _inputReader.HandbrakeInput;
+            float forwardSpeedMs = GetRigidbody() != null ? Vector3.Dot(_rigidbody.linearVelocity, transform.forward) : 0f;
+
+            bool isBrakingInput = handbrake ||
+                                  (brake > 0.05f && forwardSpeedMs > 0.25f) ||
+                                  (throttle > 0.05f && forwardSpeedMs < -0.25f);
+            bool isMoving = CurrentSpeedKmh >= 1.2f;
+
+            ApplyBrakeLightsState(isBrakingInput && isMoving);
+
+            EnsureAudioSources();
+            float sfxScale = GetSfxVolumeScale();
+
+            if (isMoving && isBrakingInput)
+            {
+                _wasBrakingWhileMoving = true;
+                if (_skidSource != null)
+                {
+                    _skidSource.volume = _brakeSkidVolume * sfxScale;
+                    if (!_skidSource.isPlaying)
+                    {
+                        _skidSource.Play();
+                    }
+                }
+            }
+            else
+            {
+                if (_skidSource != null && _skidSource.isPlaying)
+                {
+                    _skidSource.Stop();
+                }
+
+                if (!isMoving && _wasBrakingWhileMoving)
+                {
+                    _wasBrakingWhileMoving = false;
+                    if (_handbrakeSource != null && _handbrakeStopClip != null)
+                    {
+                        _handbrakeSource.PlayOneShot(_handbrakeStopClip, _handbrakeStopVolume * sfxScale);
+                    }
+                }
+                else if (!isBrakingInput)
+                {
+                    _wasBrakingWhileMoving = false;
+                }
+            }
+        }
+
+        private void ApplyBrakeLightsState(bool lit)
+        {
+            if (_brakeLightRenderers == null || _brakeLightRenderers.Length == 0)
+            {
+                ResolveBrakeLightRenderers();
+            }
+
+            if (_brakeLightRenderers == null || _brakeLightRenderers.Length == 0)
+            {
+                return;
+            }
+
+            if (_brakeLightPropBlock == null)
+            {
+                _brakeLightPropBlock = new MaterialPropertyBlock();
+            }
+            else if (_brakeLightsLit == lit)
+            {
+                return;
+            }
+
+            _brakeLightsLit = lit;
+            Color baseCol = lit ? new Color(1.0f, 0.08f, 0.06f, 1f) : new Color(0.38f, 0.04f, 0.04f, 1f);
+            Color emissionCol = lit ? new Color(3.2f, 0.18f, 0.10f, 1f) : new Color(0.25f, 0.01f, 0.01f, 1f);
+
+            for (int i = 0; i < _brakeLightRenderers.Length; i++)
+            {
+                Renderer r = _brakeLightRenderers[i];
+                if (r == null) continue;
+                r.GetPropertyBlock(_brakeLightPropBlock);
+                _brakeLightPropBlock.SetColor(BaseColorShaderId, baseCol);
+                _brakeLightPropBlock.SetColor(ColorShaderId, baseCol);
+                _brakeLightPropBlock.SetColor(EmissionColorShaderId, emissionCol);
+                r.SetPropertyBlock(_brakeLightPropBlock);
+            }
+        }
+
+        private void ResolveBrakeLightRenderers()
+        {
+            var found = new System.Collections.Generic.List<Renderer>(3);
+            Transform[] children = GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < children.Length; i++)
+            {
+                string n = children[i].name;
+                if (n == "Taillight_L" || n == "Taillight_R" || n == "RearHighBrakeLight")
+                {
+                    Renderer r = children[i].GetComponent<Renderer>();
+                    if (r != null)
+                    {
+                        found.Add(r);
+                    }
+                }
+            }
+            _brakeLightRenderers = found.ToArray();
         }
 
         /// <summary>

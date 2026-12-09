@@ -111,8 +111,39 @@ namespace CampusBusDriver.Editor.Tooling
 
             GameObject oldCanvas = FindRoot(scene, "Canvas_HUD");
             GameObject preservedMinimap = null;
+            AudioClip preservedClockAlarmClip = null;
+            AudioClip preservedClockTickTockClip = null;
+            float preservedClockAlarmVolume = 0.45f;
+            float preservedClockTickTockVolume = 0.30f;
+            AudioClip[] preservedPaClips = null;
+            float preservedPaVolume = 0.70f;
+            bool hasPreservedHudAudio = false;
             if (oldCanvas != null)
             {
+                DrivingHUDController oldHud = oldCanvas.GetComponentInChildren<DrivingHUDController>(true);
+                if (oldHud != null)
+                {
+                    SerializedObject oldHudSo = new SerializedObject(oldHud);
+                    preservedClockAlarmClip = oldHudSo.FindProperty("_clockAlarmClip")?.objectReferenceValue as AudioClip;
+                    preservedClockTickTockClip = oldHudSo.FindProperty("_clockTickTockClip")?.objectReferenceValue as AudioClip;
+                    SerializedProperty alarmVolProp = oldHudSo.FindProperty("_clockAlarmVolume");
+                    if (alarmVolProp != null) preservedClockAlarmVolume = alarmVolProp.floatValue;
+                    SerializedProperty tickVolProp = oldHudSo.FindProperty("_clockTickTockVolume");
+                    if (tickVolProp != null) preservedClockTickTockVolume = tickVolProp.floatValue;
+                    SerializedProperty paVolProp = oldHudSo.FindProperty("_nextStopAnnouncementVolume");
+                    if (paVolProp != null) preservedPaVolume = paVolProp.floatValue;
+                    SerializedProperty paProp = oldHudSo.FindProperty("_nextStopAnnouncementClips");
+                    if (paProp != null && paProp.isArray && paProp.arraySize > 0)
+                    {
+                        preservedPaClips = new AudioClip[paProp.arraySize];
+                        for (int i = 0; i < paProp.arraySize; i++)
+                        {
+                            preservedPaClips[i] = paProp.GetArrayElementAtIndex(i).objectReferenceValue as AudioClip;
+                        }
+                    }
+                    hasPreservedHudAudio = true;
+                }
+
                 Transform minimapTf = oldCanvas.transform.Find("Panel_Minimap");
                 if (minimapTf != null)
                 {
@@ -166,6 +197,36 @@ namespace CampusBusDriver.Editor.Tooling
             {
                 preservedMinimap.transform.SetParent(newCanvas.transform, false);
                 preservedMinimap.transform.SetSiblingIndex(0);
+            }
+
+            if (hasPreservedHudAudio && newCanvas != null)
+            {
+                DrivingHUDController newHud = newCanvas.GetComponentInChildren<DrivingHUDController>(true);
+                if (newHud != null)
+                {
+                    SerializedObject newHudSo = new SerializedObject(newHud);
+                    SerializedProperty alarmProp = newHudSo.FindProperty("_clockAlarmClip");
+                    if (alarmProp != null) alarmProp.objectReferenceValue = preservedClockAlarmClip;
+                    SerializedProperty tickProp = newHudSo.FindProperty("_clockTickTockClip");
+                    if (tickProp != null) tickProp.objectReferenceValue = preservedClockTickTockClip;
+                    SerializedProperty alarmVolProp = newHudSo.FindProperty("_clockAlarmVolume");
+                    if (alarmVolProp != null) alarmVolProp.floatValue = preservedClockAlarmVolume;
+                    SerializedProperty tickVolProp = newHudSo.FindProperty("_clockTickTockVolume");
+                    if (tickVolProp != null) tickVolProp.floatValue = preservedClockTickTockVolume;
+                    SerializedProperty paVolProp = newHudSo.FindProperty("_nextStopAnnouncementVolume");
+                    if (paVolProp != null) paVolProp.floatValue = preservedPaVolume;
+                    SerializedProperty paProp = newHudSo.FindProperty("_nextStopAnnouncementClips");
+                    if (paProp != null && preservedPaClips != null)
+                    {
+                        paProp.arraySize = preservedPaClips.Length;
+                        for (int i = 0; i < preservedPaClips.Length; i++)
+                        {
+                            paProp.GetArrayElementAtIndex(i).objectReferenceValue = preservedPaClips[i];
+                        }
+                    }
+                    newHudSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(newHud);
+                }
             }
 
             EditorSceneManager.MarkSceneDirty(scene);
