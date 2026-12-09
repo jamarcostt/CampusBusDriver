@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using CampusBusDriver.Runtime.Input;
+using CampusBusDriver.Runtime.Progression;
 
 namespace CampusBusDriver.Runtime.Bus
 {
@@ -38,10 +39,26 @@ namespace CampusBusDriver.Runtime.Bus
         [SerializeField] private Color _openColor = Color.green;
         [SerializeField] private Color _closedColor = Color.red;
 
+        [Header("Audio")]
+        [Tooltip("Sonido reproducido al abrir o cerrar puertas.")]
+        [SerializeField] private AudioClip _doorClip;
+
+        [Tooltip("Volumen base del sonido de puertas.")]
+        [SerializeField] [Range(0f, 1f)] private float _doorVolume = 0.28f;
+
+        [Tooltip("Sonido de golpe/cierre final instantes antes de terminar de cerrarse la puerta.")]
+        [SerializeField] private AudioClip _doorCloseLatchClip;
+
+        [Tooltip("Volumen base del sonido de cierre final de puerta (ajustado en dB respecto a _doorVolume).")]
+        [SerializeField] [Range(0f, 1f)] private float _doorCloseLatchVolume = 0.42f;
+
         private Vector3 _frontDoorInitialPos;
         private Vector3 _rearDoorInitialPos;
         private bool _hasInitialPositions;
         private MaterialPropertyBlock _propBlock;
+        private AudioSource _doorAudioSource;
+        private AudioSource _doorLatchAudioSource;
+        private bool _closeLatchPlayed;
 
         private bool _isOpening;
 
@@ -139,6 +156,13 @@ namespace CampusBusDriver.Runtime.Bus
             {
                 DoorOpenRatio = Mathf.Clamp01(DoorOpenRatio - step);
                 UpdateVisuals();
+                if (!_closeLatchPlayed && DoorOpenRatio <= 0.18f)
+                {
+                    _closeLatchPlayed = true;
+                    StopDoorAudio();
+                    PlayDoorCloseLatchAudio();
+                }
+
                 if (DoorOpenRatio <= 0.0f)
                 {
                     CompleteTransition(false);
@@ -154,6 +178,11 @@ namespace CampusBusDriver.Runtime.Bus
             if (IsTransitioning)
             {
                 _isOpening = !_isOpening;
+                if (!_isOpening)
+                {
+                    _closeLatchPlayed = false;
+                }
+                PlayDoorAudio(!_isOpening);
             }
             else if (AreDoorsOpen)
             {
@@ -182,6 +211,7 @@ namespace CampusBusDriver.Runtime.Bus
 
             _isOpening = true;
             IsTransitioning = true;
+            PlayDoorAudio(false);
 
             if (_doorTransitionDuration <= 0f)
             {
@@ -205,7 +235,9 @@ namespace CampusBusDriver.Runtime.Bus
             }
 
             _isOpening = false;
+            _closeLatchPlayed = false;
             IsTransitioning = true;
+            PlayDoorAudio(true);
 
             if (_doorTransitionDuration <= 0f)
             {
@@ -219,6 +251,12 @@ namespace CampusBusDriver.Runtime.Bus
             AreDoorsOpen = open;
             DoorOpenRatio = open ? 1.0f : 0.0f;
             UpdateVisuals();
+            StopDoorAudio();
+            if (!open && !_closeLatchPlayed)
+            {
+                _closeLatchPlayed = true;
+                PlayDoorCloseLatchAudio();
+            }
 
             OnDoorsStateChanged?.Invoke(AreDoorsOpen);
 
@@ -299,6 +337,57 @@ namespace CampusBusDriver.Runtime.Bus
             if (_inputReader != null && enabled)
             {
                 _inputReader.OnToggleDoorsTriggered += ToggleDoors;
+            }
+        }
+
+        private void PlayDoorAudio(bool isClosing)
+        {
+            if (!Application.isPlaying || _doorClip == null)
+            {
+                return;
+            }
+
+            if (_doorAudioSource == null)
+            {
+                _doorAudioSource = gameObject.AddComponent<AudioSource>();
+                _doorAudioSource.playOnAwake = false;
+                _doorAudioSource.loop = false;
+                _doorAudioSource.spatialBlend = 0.35f;
+            }
+
+            float targetWindow = isClosing && _doorCloseLatchClip != null
+                ? Mathf.Max(0.1f, _doorTransitionDuration * 0.82f)
+                : Mathf.Max(0.1f, _doorTransitionDuration);
+            _doorAudioSource.pitch = Mathf.Clamp(_doorClip.length / targetWindow, 0.75f, 2.2f);
+            _doorAudioSource.clip = _doorClip;
+            _doorAudioSource.volume = _doorVolume * CareerManager.ActiveSfxVolume;
+            _doorAudioSource.Play();
+        }
+
+        private void PlayDoorCloseLatchAudio()
+        {
+            if (!Application.isPlaying || _doorCloseLatchClip == null)
+            {
+                return;
+            }
+
+            if (_doorLatchAudioSource == null)
+            {
+                _doorLatchAudioSource = gameObject.AddComponent<AudioSource>();
+                _doorLatchAudioSource.playOnAwake = false;
+                _doorLatchAudioSource.loop = false;
+                _doorLatchAudioSource.spatialBlend = 0.35f;
+            }
+
+            _doorLatchAudioSource.pitch = 1f;
+            _doorLatchAudioSource.PlayOneShot(_doorCloseLatchClip, _doorCloseLatchVolume * CareerManager.ActiveSfxVolume);
+        }
+
+        private void StopDoorAudio()
+        {
+            if (_doorAudioSource != null && _doorAudioSource.isPlaying)
+            {
+                _doorAudioSource.Stop();
             }
         }
     }

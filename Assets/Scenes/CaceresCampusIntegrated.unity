@@ -30794,7 +30794,7 @@ MonoBehaviour:
   _icon: {fileID: 217912651}
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
-  _clickClip: {fileID: 0}
+  _clickClip: {fileID: 8300000, guid: 3fbec5a8ff835b34098436a9a752f675, type: 3}
   _simulatedHoverForPreview: 0
 --- !u!114 &105367233
 MonoBehaviour:
@@ -98863,6 +98863,7 @@ MonoBehaviour:
   _helpButton: {fileID: 926966954}
   _abandonButton: {fileID: 813552940}
   _helpPanelController: {fileID: 335233941}
+  _pauseOpenClip: {fileID: 8300000, guid: 2c27e0f020620d1439d65d3b752725de, type: 3}
 --- !u!114 &335233935
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -98964,6 +98965,34 @@ MonoBehaviour:
   _repositionPromptGroup: {fileID: 1664221259}
   _repositionPromptText: {fileID: 1752012644}
   _promptPulseSpeed: 2.2
+  _clockAlarmClip: {fileID: 8300000, guid: a0fe1b04386d3744d873f2ed3d72d3ec, type: 3}
+  _clockTickTockClip: {fileID: 8300000, guid: 508909ecdc0414a45b986cd8d1d761c9, type: 3}
+  _clockAlarmVolume: 0.45
+  _clockTickTockVolume: 0.3
+  _nextStopAnnouncementClips:
+  - {fileID: 8300000, guid: 348a239955955824c8eb4239db32be39, type: 3}
+  - {fileID: 8300000, guid: fb60589a107024d45a17339576629cae, type: 3}
+  - {fileID: 8300000, guid: 350ad09d833691242bd392ee07a9dbb6, type: 3}
+  - {fileID: 8300000, guid: 4a7c607286af29b42ba23b81fd90e5dd, type: 3}
+  - {fileID: 8300000, guid: 38a4bd5887c49ea4f9f1aae0a8342862, type: 3}
+  - {fileID: 8300000, guid: 619fac1f6aee20543b42593d8a8546a8, type: 3}
+  - {fileID: 8300000, guid: eee0bd25e9748094cadc51424074744b, type: 3}
+  - {fileID: 8300000, guid: 29c613822bd5da94593e0ceee3a2fdf8, type: 3}
+  - {fileID: 8300000, guid: acdcee02f7dbb3a468d02b2761e0a566, type: 3}
+  - {fileID: 8300000, guid: 018c036cf0a2d944c960cb278d9e52a5, type: 3}
+  - {fileID: 8300000, guid: 2ae27e4930accc840a9f59955c98365e, type: 3}
+  - {fileID: 8300000, guid: a7c1a23eecb8d4645a8687260fd36f4f, type: 3}
+  - {fileID: 8300000, guid: 63a45b96059623849aeae3e3d766be8a, type: 3}
+  - {fileID: 8300000, guid: 4d819c971a1ab304f82695de3f5f9401, type: 3}
+  - {fileID: 8300000, guid: 3e58d50af1ece2245b0c7a77ea3b5cfc, type: 3}
+  - {fileID: 8300000, guid: a9bafa4e1cd466a42896d898a1af22ce, type: 3}
+  - {fileID: 8300000, guid: e93f394da01346e43ba6e17eb6b8e2cd, type: 3}
+  - {fileID: 8300000, guid: 6809c1aeff451e84fa28671413e8bd17, type: 3}
+  - {fileID: 8300000, guid: 03e578a138d36bb41b232fba73dce686, type: 3}
+  - {fileID: 8300000, guid: ad7b06bffef450845b36ab765da24225, type: 3}
+  - {fileID: 8300000, guid: c3ef1725aba97644faeec6db862f8a04, type: 3}
+  - {fileID: 8300000, guid: 5cf81d5272c768c439d2808ea07da61b, type: 3}
+  _nextStopAnnouncementVolume: 0.65
 --- !u!114 &335233937
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -135029,7 +135058,7 @@ MonoBehaviour:
   _icon: {fileID: 1093112236}
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
-  _clickClip: {fileID: 0}
+  _clickClip: {fileID: 8300000, guid: 3fbec5a8ff835b34098436a9a752f675, type: 3}
   _simulatedHoverForPreview: 0
 --- !u!114 &464341389
 MonoBehaviour:
@@ -140183,8 +140212,8 @@ Transform:
   m_GameObject: {fileID: 481928406}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.96, y: 0.8, z: -4.108}
-  m_LocalScale: {x: 0.1, y: 0.14, z: 0.03}
+  m_LocalPosition: {x: 0.84, y: 0.8, z: -4.108}
+  m_LocalScale: {x: 0.34, y: 0.14, z: 0.03}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1890987472}
@@ -185651,7 +185680,7 @@ MonoBehaviour:
   _icon: {fileID: 0}
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
-  _clickClip: {fileID: 0}
+  _clickClip: {fileID: 8300000, guid: 3fbec5a8ff835b34098436a9a752f675, type: 3}
   _simulatedHoverForPreview: 0
 --- !u!222 &642975774
 CanvasRenderer:
@@ -216484,8 +216513,8 @@ Transform:
   m_GameObject: {fileID: 745376867}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.96, y: 0.8, z: -4.108}
-  m_LocalScale: {x: 0.1, y: 0.14, z: 0.03}
+  m_LocalPosition: {x: -0.84, y: 0.8, z: -4.108}
+  m_LocalScale: {x: 0.34, y: 0.14, z: 0.03}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1890987472}
@@ -271647,6 +271676,11 @@ MonoBehaviour:
   _equippedAccessoryId: 
   _overrideDailyEventId: 
   _careerManager: {fileID: 0}
+  _runOverClip: {fileID: 8300000, guid: afe1aa1a87e8d5d47b5083370310ffcc, type: 3}
+  _maleScreamClip: {fileID: 8300000, guid: 1fe519293cbece94084c197df43967b6, type: 3}
+  _femaleScreamClip: {fileID: 8300000, guid: 77ac3bed33f6a354a93bc1225e4f9f40, type: 3}
+  _runOverVolume: 0.45
+  _screamVolume: 0.38
 --- !u!4 &928733398
 Transform:
   m_ObjectHideFlags: 0
@@ -417943,6 +417977,8 @@ MonoBehaviour:
   _npcPrefab: {fileID: 5588624493805219167, guid: 2b720ecfaaa143a43a7288d84a719d8d, type: 3}
   _torsoMaterial: {fileID: 2100000, guid: 41c145e352a530f41b77b35a03973656, type: 2}
   _skinMaterial: {fileID: 2100000, guid: 3e5d9ed1099d3424aba0b8ef78883cbf, type: 2}
+  _passengerBoardClip: {fileID: 8300000, guid: b574c42f3b432b841964d318c2ca1fb4, type: 3}
+  _passengerBoardVolume: 0.35
 --- !u!4 &1439050859
 Transform:
   m_ObjectHideFlags: 0
@@ -546200,6 +546236,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: Runtime::CampusBusDriver.Runtime.Bus.BusCollisionMonitor
   _minImpactSpeedMs: 1.2
   _collisionCooldownSeconds: 1.5
+  _crashSlowClip: {fileID: 8300000, guid: 92a493abb7957ad41978a04bf20832c4, type: 3}
+  _crashFastClip: {fileID: 8300000, guid: ac09ad803295a43428d7750122efe7da, type: 3}
+  _fastCrashSpeedKmh: 85
+  _crashVolume: 0.72
+  _crashSlowVolume: 0.28
 --- !u!114 &1890987474
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -546257,6 +546298,10 @@ MonoBehaviour:
   _doorIndicatorRenderer: {fileID: 453495850}
   _openColor: {r: 0, g: 1, b: 0, a: 1}
   _closedColor: {r: 1, g: 0, b: 0, a: 1}
+  _doorClip: {fileID: 8300000, guid: cc520986d0091ee4f9f9f9453c963120, type: 3}
+  _doorVolume: 0.28
+  _doorCloseLatchClip: {fileID: 8300000, guid: 5affcdde455310c4a8b743f88287eb97, type: 3}
+  _doorCloseLatchVolume: 0.42
 --- !u!114 &1890987477
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -546283,6 +546328,16 @@ MonoBehaviour:
   _maxSpeedKmh: 110
   _centerOfMassTransform: {fileID: 0}
   _centerOfMassOffset: {x: 0, y: -0.5, z: 0}
+  _hornClip: {fileID: 8300000, guid: 2577710ba2fedff49afe28b2b3710e9b, type: 3}
+  _engineIdleClip: {fileID: 8300000, guid: 1185051e252b2bd44923565eaf7de5ca, type: 3}
+  _engineDriveClip: {fileID: 8300000, guid: 63e19e295f741174f98649311d2dba9c, type: 3}
+  _hornVolume: 0.85
+  _engineVolume: 0.85
+  _brakeSkidClip: {fileID: 8300000, guid: 22878004d31975a4b930378036a78721, type: 3}
+  _handbrakeStopClip: {fileID: 8300000, guid: 3b9e400cf6ba96c489d96600ab04a17b, type: 3}
+  _brakeSkidVolume: 1
+  _handbrakeStopVolume: 0.22
+  _brakeLightRenderers: []
 --- !u!114 &1890987478
 MonoBehaviour:
   m_ObjectHideFlags: 0

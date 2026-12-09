@@ -51,6 +51,10 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Controlador del panel de ayuda. Se resuelve automáticamente si es nulo.")]
         [SerializeField] private HelpPanelController _helpPanelController;
 
+        [Header("Audio")]
+        [Tooltip("Sonido reproducido al abrir el menú de pausa con ESC.")]
+        [SerializeField] private AudioClip _pauseOpenClip;
+
         /// <summary>Tema visual resuelto para el menú de pausa.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
 
@@ -125,6 +129,7 @@ namespace CampusBusDriver.Runtime.UI
         private void Start()
         {
             BindButtons();
+            CampusUiThemeAsset.RegisterSceneClickSounds(_theme);
         }
 
         private void OnDestroy()
@@ -248,6 +253,11 @@ namespace CampusBusDriver.Runtime.UI
             if (_pausePanel != null)
             {
                 _pausePanel.SetActive(true);
+            }
+
+            if (_pauseOpenClip != null)
+            {
+                CampusUiThemeAsset.PlayClickSound(_pauseOpenClip, _theme);
             }
 
             Time.timeScale = 0f;

@@ -41,6 +41,11 @@ namespace CampusBusDriver.Runtime.Progression
         /// <summary>Ajustes globales vigentes de la aplicación.</summary>
         public SaveSettingsData Settings => _settings;
 
+        /// <summary>Multiplicador efectivo de volumen SFX vigente en tiempo de ejecución.</summary>
+        public static float ActiveSfxVolume => _runtimeInstance != null && _runtimeInstance._settings != null
+            ? Mathf.Clamp01(_runtimeInstance._settings.SfxVolume)
+            : 1f;
+
         /// <summary>Repositorio de persistencia activo.</summary>
         public ISaveGameRepository Repository => _repository;
 
