@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Stops;
@@ -26,6 +27,12 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private RectTransform _markersContainer;
         [SerializeField] private RenderTexture _renderTexture;
 
+        [Header("Performance")]
+        [SerializeField, Min(1f)] private float _renderFrequencyHz = 18f;
+        [SerializeField, Min(0f)] private float _minPositionDeltaMeters = 0.20f;
+        [SerializeField, Min(0f)] private float _minYawDeltaDegrees = 0.75f;
+        [SerializeField] private bool _useOnDemandRendering = true;
+
         private readonly List<(StopZoneTrigger trigger, RectTransform blip)> _stopBlips =
             new List<(StopZoneTrigger, RectTransform)>();
 
@@ -33,13 +40,58 @@ namespace CampusBusDriver.Runtime.UI
         private Sprite _arrowSprite;
         private Texture2D _blipTexture;
         private Sprite _blipSprite;
+        private float _renderTimer;
+        private Vector3 _lastRenderTargetPos;
+        private float _lastRenderTargetYaw;
+        private bool _hasRenderedOnce;
+
+        public float RenderFrequencyHz => _renderFrequencyHz;
+        public bool UseOnDemandRendering => _useOnDemandRendering;
+        public int ManualRenderCount { get; private set; }
+
+        public void RenderMinimapNow()
+        {
+            if (_minimapCamera == null)
+            {
+                return;
+            }
+
+            _minimapCamera.Render();
+            ManualRenderCount++;
+            _renderTimer = 0f;
+
+            if (_target != null)
+            {
+                _lastRenderTargetPos = _target.position;
+                _lastRenderTargetYaw = _target.eulerAngles.y;
+                _hasRenderedOnce = true;
+            }
+        }
 
         private void Awake()
         {
             ResolveReferences();
+            ConfigureMinimapCamera();
             EnsureRenderTexture();
             EnsurePlayerIconSprite();
             BuildStopBlips();
+        }
+
+        private void Start()
+        {
+            if (_useOnDemandRendering && _minimapCamera != null)
+            {
+                _minimapCamera.enabled = false;
+                if (!_hasRenderedOnce)
+                {
+                    if (_target != null)
+                    {
+                        UpdateCameraAndPlayerTransform(_target.position, _target.eulerAngles.y);
+                    }
+
+                    RenderMinimapNow();
+                }
+            }
         }
 
         private void LateUpdate()
@@ -50,9 +102,36 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             Vector3 targetPos = _target.position;
+            float targetYaw = _target.eulerAngles.y;
+            UpdateCameraAndPlayerTransform(targetPos, targetYaw);
+            UpdateStopBlips(targetPos, _rotateWithTarget ? targetYaw : 0f);
+
+            if (_useOnDemandRendering)
+            {
+                if (_minimapCamera.enabled)
+                {
+                    _minimapCamera.enabled = false;
+                }
+
+                _renderTimer += Time.unscaledDeltaTime;
+                float minInterval = 1f / Mathf.Max(1f, _renderFrequencyHz);
+                if (_renderTimer >= minInterval)
+                {
+                    float minPosSq = _minPositionDeltaMeters * _minPositionDeltaMeters;
+                    bool posChanged = (targetPos - _lastRenderTargetPos).sqrMagnitude >= minPosSq;
+                    bool yawChanged = Mathf.Abs(Mathf.DeltaAngle(_lastRenderTargetYaw, targetYaw)) >= _minYawDeltaDegrees;
+                    if (!_hasRenderedOnce || posChanged || yawChanged || _renderTimer >= 0.5f)
+                    {
+                        RenderMinimapNow();
+                    }
+                }
+            }
+        }
+
+        private void UpdateCameraAndPlayerTransform(Vector3 targetPos, float targetYaw)
+        {
             _minimapCamera.transform.position = new Vector3(targetPos.x, targetPos.y + _cameraHeight, targetPos.z);
 
-            float targetYaw = _target.eulerAngles.y;
             if (_rotateWithTarget)
             {
                 _minimapCamera.transform.rotation = Quaternion.Euler(90f, targetYaw, 0f);
@@ -69,8 +148,6 @@ namespace CampusBusDriver.Runtime.UI
                     _playerIcon.localRotation = Quaternion.Euler(0f, 0f, -targetYaw);
                 }
             }
-
-            UpdateStopBlips(targetPos, _rotateWithTarget ? targetYaw : 0f);
         }
 
         private void OnDestroy()
@@ -99,6 +176,33 @@ namespace CampusBusDriver.Runtime.UI
             }
         }
 
+        private void ConfigureMinimapCamera()
+        {
+            if (_minimapCamera == null)
+            {
+                return;
+            }
+
+            UniversalAdditionalCameraData additionalData = _minimapCamera.GetComponent<UniversalAdditionalCameraData>();
+            if (additionalData == null)
+            {
+                additionalData = _minimapCamera.gameObject.AddComponent<UniversalAdditionalCameraData>();
+            }
+
+            if (additionalData != null)
+            {
+                additionalData.renderShadows = false;
+                additionalData.renderPostProcessing = false;
+                additionalData.requiresDepthOption = CameraOverrideOption.Off;
+                additionalData.requiresColorOption = CameraOverrideOption.Off;
+            }
+
+            if (_useOnDemandRendering)
+            {
+                _minimapCamera.enabled = false;
+            }
+        }
+
         private void EnsureRenderTexture()
         {
             if (_minimapCamera == null || _mapImage == null)
@@ -108,10 +212,12 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_renderTexture == null)
             {
-                _renderTexture = new RenderTexture(512, 512, 16, RenderTextureFormat.ARGB32)
+                _renderTexture = new RenderTexture(256, 256, 16, RenderTextureFormat.ARGB32)
                 {
                     name = "MinimapRuntimeRT",
-                    filterMode = FilterMode.Bilinear
+                    filterMode = FilterMode.Bilinear,
+                    useMipMap = false,
+                    autoGenerateMips = false
                 };
             }
 

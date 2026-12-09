@@ -1,0 +1,931 @@
+using System;
+using CampusBusDriver.Core.Traffic;
+using CampusBusDriver.Core.Traffic.Simulation;
+using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Pedestrians;
+using UnityEngine;
+
+namespace CampusBusDriver.Runtime.Traffic
+{
+    /// <summary>
+    /// Agente físico/visual de un vehículo de tráfico en escena: ejecuta las órdenes de conducción
+    /// del núcleo puro sobre su <see cref="Rigidbody"/> y transiciona a siniestrado ante impactos fuertes.
+    /// </summary>
+    [RequireComponent(typeof(Rigidbody))]
+    [RequireComponent(typeof(BoxCollider))]
+    [DisallowMultipleComponent]
+    public sealed class TrafficVehicleAgent : MonoBehaviour
+    {
+        public const float SedanMassKg = 1350f;
+        public const float DisableImpactMinSpeedMps = 1.2f;
+        public const float DisabledVehicleImpactMinSpeedMps = 3.5f;
+        public const float DisabledLinearDamping = 0.65f;
+        public const float DisabledAngularDamping = 0.95f;
+        public const float LaunchBaseSpeedMps = 2.5f;
+        public const float LaunchImpactSpeedScale = 1.15f;
+        public const float LaunchMinSpeedMps = 3.8f;
+        public const float LaunchMaxSpeedMps = 19.0f;
+        public const float RearEndSeparationBonusMps = 3.0f;
+        public const float LaunchMinUpwardSpeedMps = 0.6f;
+        public const float LaunchUpwardImpactScale = 0.14f;
+        public const float LaunchMaxUpwardSpeedMps = 2.6f;
+        public const float MaxLaunchSpinRadPerSec = 5.0f;
+        public const float MaxLaunchTiltRadPerSec = 1.2f;
+        public const float GlanceOffMinLateralRatio = 0.30f;
+        public const float RePushMinImpactSpeedMps = 1.0f;
+        public const float RePushCooldownSeconds = 0.25f;
+        public const float RePushBaseSpeedMps = 2.0f;
+        public const float RePushImpactSpeedScale = 0.70f;
+        public const float RePushMinSpeedMps = 2.8f;
+        public const float RePushMaxSpeedMps = 11.0f;
+        public const float RePushGlanceOffLateralRatio = 0.45f;
+        public const float RePushMaxUpwardSpeedMps = 1.1f;
+        public const float RePushMaxSpinRadPerSec = 3.0f;
+        public static readonly Vector3 CenterOfMassOffset = new Vector3(0f, 0.35f, 0f);
+        public static readonly Vector3 DrivingColliderCenter = new Vector3(0f, 0.80f, 0f);
+        public static readonly Vector3 DrivingColliderSize = new Vector3(1.76f, 1.26f, 4.30f);
+        public static readonly Vector3 DisabledColliderCenter = new Vector3(0f, 0.74f, 0f);
+        public static readonly Vector3 DisabledColliderSize = new Vector3(1.80f, 1.38f, 4.35f);
+
+        private static readonly RaycastHit[] _groundHits = new RaycastHit[16];
+
+        private Rigidbody _rigidbody;
+        private BoxCollider _boxCollider;
+        private TrafficSedanVisual _visual;
+        private float _smoothedRearY;
+        private float _smoothedFrontY;
+        private float _smoothedYawDegrees;
+        private float _smoothedPitchDegrees;
+        private bool _hasSmoothedGround;
+        private bool _isFirstDriveTickAfterSpawn;
+        private int _rearSpikeRejectCount;
+        private int _frontSpikeRejectCount;
+        private int _midRangeGroundSampleTickCounter;
+        private int _farGroundSampleTickCounter;
+        private float _lastRePushTime = float.NegativeInfinity;
+
+        public TrafficVehicleState State { get; } = new TrafficVehicleState();
+        public Rigidbody Rigidbody => EnsureComponents() ? _rigidbody : null;
+        public BoxCollider BoxCollider => EnsureComponents() ? _boxCollider : null;
+        public TrafficSedanVisual Visual => EnsureComponents() ? _visual : null;
+
+        public event Action<TrafficVehicleAgent> OnVehicleDisabledByCollision;
+
+        private void Awake()
+        {
+            EnsureComponents();
+            ConfigureRigidbodyDefaults();
+        }
+
+        /// <summary>
+        /// Activa el agente desde el pool en la posición, orientación y carril indicados.
+        /// </summary>
+        public void ActivateFromPool(int vehicleId, TrafficSpawnCandidate candidate)
+        {
+            EnsureComponents();
+            ConfigureRigidbodyDefaults();
+
+            if (_boxCollider != null)
+            {
+                _boxCollider.center = DrivingColliderCenter;
+                _boxCollider.size = DrivingColliderSize;
+            }
+
+            Vector3 forward = new Vector3(candidate.ForwardXZ.X, 0f, candidate.ForwardXZ.Z);
+            if (forward.sqrMagnitude <= 1e-6f)
+            {
+                forward = Vector3.forward;
+            }
+            else
+            {
+                forward.Normalize();
+            }
+
+            Vector3 rawSpawnPos = new Vector3(candidate.Position.X, candidate.Position.Y, candidate.Position.Z);
+            float wheelbase = TrafficSimulationTuning.Default.WheelbaseMeters;
+            float halfWheelbase = wheelbase * 0.5f;
+            float rearY = SampleGroundHeightY(
+                rawSpawnPos - forward * halfWheelbase,
+                candidate.Position.Y);
+            float frontY = SampleGroundHeightY(
+                rawSpawnPos + forward * halfWheelbase,
+                candidate.Position.Y);
+
+            Vector3 spawnPos = new Vector3(rawSpawnPos.x, (rearY + frontY) * 0.5f, rawSpawnPos.z);
+            float spawnPitch = Mathf.Clamp(-Mathf.Atan2(frontY - rearY, wheelbase) * Mathf.Rad2Deg, -18f, 18f);
+            float spawnYaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+            Quaternion spawnRot = Quaternion.Euler(spawnPitch, spawnYaw, 0f);
+
+            _smoothedRearY = rearY;
+            _smoothedFrontY = frontY;
+            _smoothedYawDegrees = spawnYaw;
+            _smoothedPitchDegrees = spawnPitch;
+            _hasSmoothedGround = true;
+            _isFirstDriveTickAfterSpawn = true;
+            _rearSpikeRejectCount = 0;
+            _frontSpikeRejectCount = 0;
+            _midRangeGroundSampleTickCounter = 0;
+            _farGroundSampleTickCounter = 0;
+            _lastRePushTime = float.NegativeInfinity;
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDriving, out int drivingLayer))
+            {
+                TrafficLayerNames.SetLayerRecursively(gameObject, drivingLayer);
+            }
+
+            if (_rigidbody != null)
+            {
+                _rigidbody.isKinematic = false;
+                _rigidbody.useGravity = false;
+                _rigidbody.linearDamping = 0f;
+                _rigidbody.angularDamping = 0.05f;
+                _rigidbody.constraints = RigidbodyConstraints.None;
+                _rigidbody.linearVelocity = Vector3.zero;
+                _rigidbody.angularVelocity = Vector3.zero;
+                _rigidbody.position = spawnPos;
+                _rigidbody.rotation = spawnRot;
+            }
+
+            transform.SetPositionAndRotation(spawnPos, spawnRot);
+
+            float initialSpeed = Mathf.Max(0f, candidate.SpeedLimitMps * candidate.SpeedFactor);
+            State.ResetForSpawn(
+                vehicleId,
+                candidate.LaneId,
+                candidate.DistanceAlongLaneMeters,
+                new TrafficPoint3(spawnPos.x, spawnPos.y, spawnPos.z),
+                new TrafficPoint3(forward.x, 0f, forward.z),
+                initialSpeed,
+                candidate.SpeedFactor,
+                candidate.OrganicLateralOffsetMeters,
+                candidate.ColorIndex);
+            State.EvaluatedBranchMaxDistMeters = -1f;
+            State.YieldIgnoreCooldownSeconds = 0f;
+            State.CurrentLateralOffsetMeters = State.OrganicLateralOffsetMeters;
+
+            _visual?.ResetVisualState();
+            _visual?.ApplyColorIndex(candidate.ColorIndex);
+            _visual?.UpdateVisuals(initialSpeed, 0f, false, TrafficTurnSignal.None, TrafficLodTier.Near, 0f, 0f);
+            gameObject.SetActive(true);
+        }
+
+        /// <summary>
+        /// Detiene el agente y lo devuelve al pool inactivo.
+        /// </summary>
+        public void DeactivateToPool()
+        {
+            EnsureComponents();
+
+            if (_rigidbody != null && !_rigidbody.isKinematic)
+            {
+                _rigidbody.linearVelocity = Vector3.zero;
+                _rigidbody.angularVelocity = Vector3.zero;
+            }
+
+            _hasSmoothedGround = false;
+            _isFirstDriveTickAfterSpawn = false;
+            _smoothedPitchDegrees = 0f;
+            _smoothedYawDegrees = 0f;
+            _smoothedRearY = 0f;
+            _smoothedFrontY = 0f;
+            _rearSpikeRejectCount = 0;
+            _frontSpikeRejectCount = 0;
+            _midRangeGroundSampleTickCounter = 0;
+            _farGroundSampleTickCounter = 0;
+            _lastRePushTime = float.NegativeInfinity;
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDriving, out int drivingLayer))
+            {
+                TrafficLayerNames.SetLayerRecursively(gameObject, drivingLayer);
+            }
+
+            State.Deactivate();
+            gameObject.SetActive(false);
+        }
+
+        /// <summary>
+        /// Sobrecarga retrocompatible que delega en <see cref="ApplyDriveStep(TrafficDriveCommand, TrafficAgentBrain, TrafficSimulationTuning, ITrafficRandom, float, float, TrafficPathEvaluator)"/>.
+        /// </summary>
+        public void ApplyDriveStep(
+            TrafficDriveCommand command,
+            TrafficAgentBrain brain,
+            TrafficSimulationTuning tuning,
+            ITrafficRandom rng,
+            float fixedDeltaTime,
+            float distanceToBusMeters)
+        {
+            ApplyDriveStep(command, brain, tuning, rng, fixedDeltaTime, distanceToBusMeters, pathEvaluator: null);
+        }
+
+        /// <summary>
+        /// Aplica el paso físico/visual de conducción o mantiene sincronizado el estado si está siniestrado.
+        /// </summary>
+        public void ApplyDriveStep(
+            TrafficDriveCommand command,
+            TrafficAgentBrain brain,
+            TrafficSimulationTuning tuning,
+            ITrafficRandom rng,
+            float fixedDeltaTime,
+            float distanceToBusMeters,
+            TrafficPathEvaluator pathEvaluator)
+        {
+            if (State.Mode == TrafficAgentMode.Inactive)
+            {
+                return;
+            }
+
+            EnsureComponents();
+            if (tuning == null) tuning = TrafficSimulationTuning.Default;
+            float dt = fixedDeltaTime > 0f ? fixedDeltaTime : Time.fixedDeltaTime;
+
+            if (State.Mode == TrafficAgentMode.DisabledByCollision)
+            {
+                SyncStateFromTransform();
+                float rbSpeed = _rigidbody != null ? _rigidbody.linearVelocity.magnitude : 0f;
+                State.PhysicalSpeedMps = rbSpeed;
+                _visual?.UpdateVisuals(
+                    rbSpeed,
+                    0f,
+                    true,
+                    TrafficTurnSignal.Hazard,
+                    command.LodTier,
+                    dt,
+                    distanceToBusMeters);
+                return;
+            }
+
+            float currentSpeed = Mathf.Max(0f, State.CurrentSpeedMps);
+            float desiredAccel = dt > 1e-5f ? (command.TargetSpeedMps - currentSpeed) / dt : 0f;
+            float clampedAccel = Mathf.Clamp(
+                desiredAccel,
+                -Mathf.Max(0.1f, tuning.MaxEmergencyDecelerationMps2),
+                Mathf.Max(0.1f, tuning.ComfortAccelerationMps2));
+            float nextSpeed = Mathf.Max(0f, currentSpeed + clampedAccel * dt);
+
+            brain?.AdvanceVehicleAlongPath(State, nextSpeed * dt, tuning, rng);
+
+            TrafficTwoAxlePose pose = pathEvaluator != null
+                ? pathEvaluator.EvaluateTwoAxlePose(
+                    State,
+                    tuning.WheelbaseMeters,
+                    State.CurrentLateralOffsetMeters,
+                    tuning.TwoAxleBoundarySmoothingMeters)
+                : FallbackPose(command, tuning.WheelbaseMeters);
+
+            float rawRearY;
+            float rawFrontY;
+            bool sampleGround;
+            if (_isFirstDriveTickAfterSpawn || distanceToBusMeters <= 45f)
+            {
+                sampleGround = true;
+            }
+            else if (distanceToBusMeters <= 140f)
+            {
+                sampleGround = (_midRangeGroundSampleTickCounter++ & 1) == 0;
+            }
+            else
+            {
+                sampleGround = (_farGroundSampleTickCounter++ % 6) == 0;
+            }
+            if (sampleGround)
+            {
+                rawRearY = SampleGroundHeightY(
+                    new Vector3(pose.RearAxlePoint.X, pose.RearAxlePoint.Y, pose.RearAxlePoint.Z),
+                    pose.RearAxlePoint.Y,
+                    _smoothedRearY,
+                    _hasSmoothedGround,
+                    tuning.MaxGroundStepSpikeMeters,
+                    tuning.GroundSurfaceMinNormalY,
+                    tuning.GroundMaxSplineDeviationMeters,
+                    tuning.MaxConsecutiveGroundSpikeRejects,
+                    ref _rearSpikeRejectCount);
+                rawFrontY = SampleGroundHeightY(
+                    new Vector3(pose.FrontAxlePoint.X, pose.FrontAxlePoint.Y, pose.FrontAxlePoint.Z),
+                    pose.FrontAxlePoint.Y,
+                    _smoothedFrontY,
+                    _hasSmoothedGround,
+                    tuning.MaxGroundStepSpikeMeters,
+                    tuning.GroundSurfaceMinNormalY,
+                    tuning.GroundMaxSplineDeviationMeters,
+                    tuning.MaxConsecutiveGroundSpikeRejects,
+                    ref _frontSpikeRejectCount);
+            }
+            else
+            {
+                rawRearY = pose.RearAxlePoint.Y;
+                rawFrontY = pose.FrontAxlePoint.Y;
+                _rearSpikeRejectCount = 0;
+                _frontSpikeRejectCount = 0;
+            }
+
+            if (_hasSmoothedGround && !_isFirstDriveTickAfterSpawn)
+            {
+                float suspAlpha = 1f - Mathf.Exp(-tuning.SuspensionSmoothingFrequencyHz * dt);
+                float maxAxleSpeed = Mathf.Max(tuning.MaxAxleVerticalSpeedMps, nextSpeed * 0.25f);
+                float maxAxleStep = maxAxleSpeed * dt;
+                float rearDelta = Mathf.Clamp((rawRearY - _smoothedRearY) * suspAlpha, -maxAxleStep, maxAxleStep);
+                float frontDelta = Mathf.Clamp((rawFrontY - _smoothedFrontY) * suspAlpha, -maxAxleStep, maxAxleStep);
+                _smoothedRearY += rearDelta;
+                _smoothedFrontY += frontDelta;
+            }
+            else
+            {
+                _smoothedRearY = rawRearY;
+                _smoothedFrontY = rawFrontY;
+                _hasSmoothedGround = true;
+            }
+
+            float wheelbase = Mathf.Max(0.5f, tuning.WheelbaseMeters);
+            float targetCenterY = 0.5f * (_smoothedRearY + _smoothedFrontY);
+            float resolvedPitch = Mathf.Clamp(
+                -Mathf.Atan2(_smoothedFrontY - _smoothedRearY, wheelbase) * Mathf.Rad2Deg,
+                -18f,
+                18f);
+
+            if (_rigidbody != null)
+            {
+                Vector3 currentPos = _rigidbody.position;
+                if (_isFirstDriveTickAfterSpawn)
+                {
+                    currentPos = new Vector3(currentPos.x, targetCenterY, currentPos.z);
+                    _rigidbody.position = currentPos;
+                }
+
+                Vector2 targetXZ = new Vector2(pose.CenterPoint.X, pose.CenterPoint.Z);
+                Vector2 currentXZ = new Vector2(currentPos.x, currentPos.z);
+                Vector2 followVelXZ = dt > 1e-5f ? (targetXZ - currentXZ) / dt : Vector2.zero;
+                followVelXZ = Vector2.ClampMagnitude(followVelXZ, Mathf.Max(nextSpeed + 4.0f, 12.0f));
+
+                float maxVertFollow = Mathf.Max(tuning.MaxVerticalFollowSpeedMps, nextSpeed * 0.30f);
+                float desiredVy = _isFirstDriveTickAfterSpawn
+                    ? 0f
+                    : Mathf.Clamp(
+                        (targetCenterY - currentPos.y) * tuning.VerticalFollowGain,
+                        -maxVertFollow,
+                        maxVertFollow);
+
+                _rigidbody.linearVelocity = new Vector3(followVelXZ.x, desiredVy, followVelXZ.y);
+
+                TrafficPoint3 resolvedForward = pose.ForwardXZ;
+                float targetYaw = Mathf.Atan2(resolvedForward.X, resolvedForward.Z) * Mathf.Rad2Deg;
+                if (_isFirstDriveTickAfterSpawn)
+                {
+                    _smoothedYawDegrees = targetYaw;
+                    _smoothedPitchDegrees = resolvedPitch;
+                }
+                else
+                {
+                    float yawAlpha = tuning.YawSmoothingTimeSeconds <= 0.001f
+                        ? 1f
+                        : 1f - Mathf.Exp(-dt / tuning.YawSmoothingTimeSeconds);
+                    float yawDelta = Mathf.DeltaAngle(_smoothedYawDegrees, targetYaw) * yawAlpha;
+                    float maxYawStep = tuning.MaxYawRateDegreesPerSecond * dt;
+                    _smoothedYawDegrees += Mathf.Clamp(yawDelta, -maxYawStep, maxYawStep);
+                    _smoothedPitchDegrees = Mathf.MoveTowardsAngle(_smoothedPitchDegrees, resolvedPitch, 32f * dt);
+                }
+
+                _rigidbody.angularVelocity = Vector3.zero;
+                _rigidbody.MoveRotation(Quaternion.Euler(_smoothedPitchDegrees, _smoothedYawDegrees, 0f));
+            }
+
+            _isFirstDriveTickAfterSpawn = false;
+
+            State.Position = pose.CenterPoint;
+            State.ForwardXZ = pose.ForwardXZ;
+            State.CurrentSpeedMps = nextSpeed;
+            State.PhysicalSpeedMps = nextSpeed;
+            State.CurrentSteerAngleDegrees = pose.PreviewSteerAngleDegrees;
+
+            _visual?.UpdateVisuals(
+                nextSpeed,
+                pose.PreviewSteerAngleDegrees,
+                command.BrakeLightsOn,
+                command.TurnSignal,
+                command.LodTier,
+                dt,
+                distanceToBusMeters);
+        }
+
+        /// <summary>
+        /// Calcula de forma determinista las velocidades lineal y angular de proyección tras un impacto.
+        /// </summary>
+        public static void ComputeKnockbackVelocities(
+            float impactSpeedMps,
+            Vector3 contactNormal,
+            Vector3 contactPoint,
+            Vector3 sedanPosition,
+            Vector3 sedanWorldCenterOfMass,
+            Vector3 sedanForwardXZ,
+            Vector3 busPosition,
+            Vector3 busForwardXZ,
+            Vector3 busVelocity,
+            bool isRePush,
+            out Vector3 linearVelocity,
+            out Vector3 angularVelocity)
+        {
+            Vector3 awayNormalXZ = new Vector3(contactNormal.x, 0f, contactNormal.z);
+            Vector3 busToSedanXZ = new Vector3(sedanPosition.x - busPosition.x, 0f, sedanPosition.z - busPosition.z);
+            if (Vector3.Dot(awayNormalXZ, busToSedanXZ) < 0f)
+            {
+                awayNormalXZ = -awayNormalXZ;
+            }
+
+            Vector3 busVelXZ = new Vector3(busVelocity.x, 0f, busVelocity.z);
+            if (awayNormalXZ.sqrMagnitude > 1e-4f)
+            {
+                awayNormalXZ.Normalize();
+            }
+            else if (busToSedanXZ.sqrMagnitude > 1e-4f)
+            {
+                awayNormalXZ = busToSedanXZ.normalized;
+            }
+            else
+            {
+                Vector3 fallbackFwd = new Vector3(sedanForwardXZ.x, 0f, sedanForwardXZ.z);
+                awayNormalXZ = fallbackFwd.sqrMagnitude > 1e-4f ? fallbackFwd.normalized : Vector3.forward;
+            }
+
+            Vector3 dirXZ = awayNormalXZ;
+            if (busVelXZ.magnitude > 0.5f)
+            {
+                Vector3 blended = 0.65f * awayNormalXZ + 0.35f * busVelXZ.normalized;
+                if (blended.sqrMagnitude > 1e-4f)
+                {
+                    dirXZ = blended.normalized;
+                }
+            }
+
+            Vector3 busFwdXZ = new Vector3(busForwardXZ.x, 0f, busForwardXZ.z);
+            if (busFwdXZ.sqrMagnitude <= 1e-4f)
+            {
+                busFwdXZ = busVelXZ.sqrMagnitude > 1e-4f ? busVelXZ : dirXZ;
+            }
+            busFwdXZ.Normalize();
+
+            Vector3 busRight = Vector3.Cross(Vector3.up, busFwdXZ);
+            busRight = busRight.sqrMagnitude > 1e-6f ? busRight.normalized : Vector3.right;
+
+            float minLateralRatio = isRePush ? RePushGlanceOffLateralRatio : GlanceOffMinLateralRatio;
+            if (Mathf.Abs(Vector3.Dot(dirXZ, busRight)) < minLateralRatio)
+            {
+                float sideDot = Vector3.Dot(sedanPosition - busPosition, busRight);
+                if (Mathf.Abs(sideDot) < 0.05f)
+                {
+                    sideDot = Vector3.Dot(contactPoint - busPosition, busRight);
+                }
+
+                float sideSign = Mathf.Abs(sideDot) < 0.01f ? 1f : Mathf.Sign(sideDot);
+                dirXZ = (dirXZ + busRight * (sideSign * minLateralRatio)).normalized;
+            }
+
+            float launchSpeed;
+            float upwardSpeed;
+            if (!isRePush)
+            {
+                launchSpeed = Mathf.Clamp(
+                    LaunchBaseSpeedMps + impactSpeedMps * LaunchImpactSpeedScale,
+                    LaunchMinSpeedMps,
+                    LaunchMaxSpeedMps);
+                float busAlongLaunch = Vector3.Dot(busVelXZ, dirXZ);
+                if (busAlongLaunch > 0f)
+                {
+                    launchSpeed = Mathf.Clamp(
+                        Mathf.Max(launchSpeed, busAlongLaunch + RearEndSeparationBonusMps),
+                        LaunchMinSpeedMps,
+                        LaunchMaxSpeedMps);
+                }
+
+                upwardSpeed = Mathf.Clamp(
+                    LaunchMinUpwardSpeedMps + impactSpeedMps * LaunchUpwardImpactScale,
+                    LaunchMinUpwardSpeedMps,
+                    LaunchMaxUpwardSpeedMps);
+            }
+            else
+            {
+                launchSpeed = Mathf.Clamp(
+                    RePushBaseSpeedMps + impactSpeedMps * RePushImpactSpeedScale,
+                    RePushMinSpeedMps,
+                    RePushMaxSpeedMps);
+                float busAlongLaunch = Vector3.Dot(busVelXZ, dirXZ);
+                if (busAlongLaunch > 0f)
+                {
+                    launchSpeed = Mathf.Clamp(
+                        Mathf.Max(launchSpeed, busAlongLaunch + 1.8f),
+                        RePushMinSpeedMps,
+                        RePushMaxSpeedMps);
+                }
+
+                upwardSpeed = Mathf.Clamp(
+                    0.35f + impactSpeedMps * 0.08f,
+                    0.35f,
+                    RePushMaxUpwardSpeedMps);
+            }
+
+            linearVelocity = dirXZ * launchSpeed + Vector3.up * upwardSpeed;
+
+            Vector3 leverArm = contactPoint - sedanWorldCenterOfMass;
+            Vector3 torque = Vector3.Cross(leverArm, dirXZ * launchSpeed);
+            float maxSpin = isRePush ? RePushMaxSpinRadPerSec : MaxLaunchSpinRadPerSec;
+            float yawSpin = Mathf.Clamp(torque.y * 0.32f, -maxSpin, maxSpin);
+            float tiltX = Mathf.Clamp(torque.x * 0.08f, -MaxLaunchTiltRadPerSec, MaxLaunchTiltRadPerSec);
+            float tiltZ = Mathf.Clamp(torque.z * 0.08f, -MaxLaunchTiltRadPerSec, MaxLaunchTiltRadPerSec);
+            angularVelocity = new Vector3(tiltX, yawSpin, tiltZ);
+        }
+
+        /// <summary>
+        /// Sobrecarga retrocompatible que fuerza la transición a estado siniestrado por colisión.
+        /// </summary>
+        public void TriggerDisabledByCollision(float impactSpeedMps)
+        {
+            Vector3 fwd = new Vector3(transform.forward.x, 0f, transform.forward.z);
+            if (fwd.sqrMagnitude <= 1e-6f)
+            {
+                fwd = Vector3.forward;
+            }
+            else
+            {
+                fwd.Normalize();
+            }
+
+            TriggerDisabledByCollision(
+                impactSpeedMps,
+                fwd,
+                transform.position,
+                transform.position - fwd,
+                fwd,
+                Vector3.zero);
+        }
+
+        /// <summary>
+        /// Fuerza la transición a estado siniestrado por colisión, activando física libre, proyección balística y luces de emergencia.
+        /// </summary>
+        public void TriggerDisabledByCollision(
+            float impactSpeedMps,
+            Vector3 contactNormal,
+            Vector3 contactPoint,
+            Vector3 busPosition,
+            Vector3 busForwardXZ,
+            Vector3 busVelocity)
+        {
+            if (State.Mode == TrafficAgentMode.Inactive || State.Mode == TrafficAgentMode.DisabledByCollision)
+            {
+                return;
+            }
+
+            EnsureComponents();
+            State.Mode = TrafficAgentMode.DisabledByCollision;
+            State.CurrentSpeedMps = 0f;
+
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDisabled, out int disabledLayer))
+            {
+                TrafficLayerNames.SetLayerRecursively(gameObject, disabledLayer);
+            }
+
+            if (_boxCollider != null)
+            {
+                _boxCollider.center = DisabledColliderCenter;
+                _boxCollider.size = DisabledColliderSize;
+            }
+
+            if (_rigidbody != null)
+            {
+                _rigidbody.isKinematic = false;
+                _rigidbody.useGravity = true;
+                _rigidbody.constraints = RigidbodyConstraints.None;
+                _rigidbody.linearDamping = DisabledLinearDamping;
+                _rigidbody.angularDamping = DisabledAngularDamping;
+                _rigidbody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+
+                ComputeKnockbackVelocities(
+                    impactSpeedMps,
+                    contactNormal,
+                    contactPoint,
+                    transform.position,
+                    _rigidbody.worldCenterOfMass,
+                    transform.forward,
+                    busPosition,
+                    busForwardXZ,
+                    busVelocity,
+                    isRePush: false,
+                    out Vector3 launchVel,
+                    out Vector3 launchAngVel);
+
+                _rigidbody.linearVelocity = launchVel;
+                _rigidbody.angularVelocity = launchAngVel;
+            }
+
+            _lastRePushTime = Time.time;
+            _visual?.UpdateVisuals(0f, 0f, true, TrafficTurnSignal.Hazard, TrafficLodTier.Near, 0f, 0f);
+            OnVehicleDisabledByCollision?.Invoke(this);
+        }
+
+        /// <summary>
+        /// Aplica un re-empuje físico si el vehículo ya está siniestrado y respeta el enfriamiento.
+        /// </summary>
+        public bool TryApplyDisabledRePush(
+            float impactSpeedMps,
+            Vector3 contactNormal,
+            Vector3 contactPoint,
+            Vector3 busPosition,
+            Vector3 busForwardXZ,
+            Vector3 busVelocity,
+            float currentTimeSeconds)
+        {
+            if (State.Mode != TrafficAgentMode.DisabledByCollision)
+            {
+                return false;
+            }
+
+            if (impactSpeedMps < RePushMinImpactSpeedMps)
+            {
+                return false;
+            }
+
+            if (currentTimeSeconds - _lastRePushTime < RePushCooldownSeconds)
+            {
+                return false;
+            }
+
+            EnsureComponents();
+            if (_rigidbody == null)
+            {
+                return false;
+            }
+
+            ComputeKnockbackVelocities(
+                impactSpeedMps,
+                contactNormal,
+                contactPoint,
+                transform.position,
+                _rigidbody.worldCenterOfMass,
+                transform.forward,
+                busPosition,
+                busForwardXZ,
+                busVelocity,
+                isRePush: true,
+                out Vector3 rePushVel,
+                out Vector3 rePushAngVel);
+
+            _rigidbody.linearVelocity = rePushVel;
+            _rigidbody.angularVelocity = rePushAngVel;
+            _lastRePushTime = currentTimeSeconds;
+            return true;
+        }
+
+        private void OnCollisionEnter(Collision collision)
+        {
+            if (State.Mode == TrafficAgentMode.Inactive)
+            {
+                return;
+            }
+
+            if (collision == null || collision.collider == null || collision.collider.isTrigger)
+            {
+                return;
+            }
+
+            if (collision.gameObject == gameObject || collision.transform.IsChildOf(transform))
+            {
+                return;
+            }
+
+            int contactCount = collision.contactCount;
+            Vector3 avgNormal = Vector3.zero;
+            Vector3 avgPoint = Vector3.zero;
+            if (contactCount > 0)
+            {
+                for (int i = 0; i < contactCount; i++)
+                {
+                    ContactPoint cp = collision.GetContact(i);
+                    avgNormal += cp.normal;
+                    avgPoint += cp.point;
+                }
+
+                avgNormal /= contactCount;
+                avgPoint /= contactCount;
+            }
+            else
+            {
+                avgNormal = transform.position - collision.transform.position;
+                avgPoint = transform.position;
+            }
+
+            float impactSpeed = collision.relativeVelocity.magnitude;
+            BusController bus = collision.collider.GetComponentInParent<BusController>();
+            bool isBusImpact = bus != null ||
+                               string.Equals(collision.gameObject.name, "CampusBus", StringComparison.OrdinalIgnoreCase);
+
+            Vector3 busPos = bus != null ? bus.transform.position : collision.transform.position;
+            Vector3 busFwdXZ = bus != null ? bus.transform.forward : collision.transform.forward;
+            Vector3 busVel = bus != null && bus.Rigidbody != null
+                ? bus.Rigidbody.linearVelocity
+                : (collision.rigidbody != null ? collision.rigidbody.linearVelocity : Vector3.zero);
+
+            if (State.Mode == TrafficAgentMode.DisabledByCollision)
+            {
+                if (isBusImpact)
+                {
+                    TryApplyDisabledRePush(impactSpeed, avgNormal, avgPoint, busPos, busFwdXZ, busVel, Time.time);
+                }
+
+                return;
+            }
+
+            if (isBusImpact && impactSpeed >= DisableImpactMinSpeedMps)
+            {
+                float maxNormalImpact = 0f;
+                for (int i = 0; i < contactCount; i++)
+                {
+                    float normalImpact = Mathf.Abs(Vector3.Dot(collision.relativeVelocity, collision.GetContact(i).normal));
+                    if (normalImpact > maxNormalImpact)
+                    {
+                        maxNormalImpact = normalImpact;
+                    }
+                }
+
+                if (maxNormalImpact >= 0.9f || impactSpeed >= 2.2f)
+                {
+                    TriggerDisabledByCollision(impactSpeed, avgNormal, avgPoint, busPos, busFwdXZ, busVel);
+                }
+
+                return;
+            }
+
+            TrafficVehicleAgent otherAgent = collision.collider.GetComponentInParent<TrafficVehicleAgent>();
+            if (otherAgent != null &&
+                otherAgent != this &&
+                otherAgent.State.Mode == TrafficAgentMode.DisabledByCollision &&
+                impactSpeed >= DisabledVehicleImpactMinSpeedMps)
+            {
+                Vector3 otherVel = collision.rigidbody != null ? collision.rigidbody.linearVelocity : Vector3.zero;
+                TriggerDisabledByCollision(
+                    impactSpeed,
+                    avgNormal,
+                    avgPoint,
+                    otherAgent.transform.position,
+                    otherAgent.transform.forward,
+                    otherVel);
+            }
+        }
+
+        private bool EnsureComponents()
+        {
+            if (_rigidbody == null) _rigidbody = GetComponent<Rigidbody>();
+            if (_boxCollider == null) _boxCollider = GetComponent<BoxCollider>();
+            if (_visual == null) _visual = GetComponent<TrafficSedanVisual>();
+            return _rigidbody != null;
+        }
+
+        private void ConfigureRigidbodyDefaults()
+        {
+            if (_rigidbody == null) return;
+
+            _rigidbody.interpolation = RigidbodyInterpolation.Interpolate;
+            _rigidbody.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            _rigidbody.mass = SedanMassKg;
+            _rigidbody.centerOfMass = CenterOfMassOffset;
+        }
+
+        private void SyncStateFromTransform()
+        {
+            Vector3 pos = transform.position;
+            Vector3 fwd = new Vector3(transform.forward.x, 0f, transform.forward.z);
+            if (fwd.sqrMagnitude <= 1e-6f)
+            {
+                fwd = Vector3.forward;
+            }
+            else
+            {
+                fwd.Normalize();
+            }
+
+            State.Position = new TrafficPoint3(pos.x, pos.y, pos.z);
+            State.ForwardXZ = new TrafficPoint3(fwd.x, 0f, fwd.z);
+        }
+
+        private float SampleGroundHeightY(Vector3 worldPos, float referenceSurfaceY)
+        {
+            int unusedRejects = 0;
+            return SampleGroundHeightY(
+                worldPos,
+                referenceSurfaceY,
+                referenceSurfaceY,
+                hasPreviousAxleY: false,
+                maxSpikeMeters: 1.0f,
+                minNormalY: 0.55f,
+                maxSplineDeviationMeters: 0.45f,
+                maxConsecutiveRejects: 2,
+                ref unusedRejects);
+        }
+
+        private float SampleGroundHeightY(
+            Vector3 worldPos,
+            float referenceSurfaceY,
+            float previousAxleY,
+            bool hasPreviousAxleY,
+            float maxSpikeMeters,
+            float minNormalY,
+            float maxSplineDeviationMeters,
+            int maxConsecutiveRejects,
+            ref int consecutiveRejects)
+        {
+            float rayStartY = Mathf.Max(worldPos.y, referenceSurfaceY) + 3.5f;
+            Vector3 origin = new Vector3(worldPos.x, rayStartY, worldPos.z);
+            int roadMask = TrafficLayerNames.GetRoadSurfaceMaskOrDefault();
+            int hitCount = Physics.RaycastNonAlloc(
+                origin,
+                Vector3.down,
+                _groundHits,
+                9.0f,
+                roadMask,
+                QueryTriggerInteraction.Ignore);
+            if (hitCount == 0 && roadMask != Physics.DefaultRaycastLayers)
+            {
+                hitCount = Physics.RaycastNonAlloc(
+                    origin,
+                    Vector3.down,
+                    _groundHits,
+                    9.0f,
+                    Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Ignore);
+            }
+
+            bool smoothedDriftedFromSpline = hasPreviousAxleY &&
+                                             Mathf.Abs(previousAxleY - referenceSurfaceY) > maxSplineDeviationMeters;
+            float compareY = (hasPreviousAxleY && !smoothedDriftedFromSpline) ? previousAxleY : referenceSurfaceY;
+            float bestDeltaToTargetY = float.MaxValue;
+            float bestY = referenceSurfaceY;
+            bool found = false;
+
+            for (int i = 0; i < hitCount; i++)
+            {
+                RaycastHit hit = _groundHits[i];
+                if (hit.normal.y < minNormalY) continue;
+
+                Collider col = hit.collider;
+                if (col == null || col.isTrigger) continue;
+                if (col.gameObject == gameObject || col.transform.IsChildOf(transform)) continue;
+                if (col.GetComponentInParent<TrafficVehicleAgent>() != null) continue;
+                if (col.GetComponentInParent<BusController>() != null) continue;
+                if (col.GetComponentInParent<CrossingPedestrianController>() != null) continue;
+                if (Mathf.Abs(hit.point.y - referenceSurfaceY) > 3.0f) continue;
+
+                float deltaToTargetY = Mathf.Abs(hit.point.y - compareY);
+                if (deltaToTargetY < bestDeltaToTargetY)
+                {
+                    bestDeltaToTargetY = deltaToTargetY;
+                    bestY = hit.point.y;
+                    found = true;
+                }
+            }
+
+            if (found)
+            {
+                if (hasPreviousAxleY &&
+                    !smoothedDriftedFromSpline &&
+                    Mathf.Abs(bestY - previousAxleY) > maxSpikeMeters &&
+                    Mathf.Abs(bestY - referenceSurfaceY) > maxSpikeMeters)
+                {
+                    consecutiveRejects++;
+                    if (consecutiveRejects <= maxConsecutiveRejects)
+                    {
+                        return previousAxleY;
+                    }
+
+                    consecutiveRejects = 0;
+                    return bestY;
+                }
+
+                consecutiveRejects = 0;
+                return bestY;
+            }
+
+            consecutiveRejects = 0;
+            return referenceSurfaceY;
+        }
+
+        private TrafficTwoAxlePose FallbackPose(TrafficDriveCommand command, float wheelbaseMeters)
+        {
+            TrafficPoint3 fwd = command.PathForwardXZ.LengthSquared > 1e-6f
+                ? command.PathForwardXZ.NormalizedXZ()
+                : State.ForwardXZ.NormalizedXZ();
+            if (fwd.LengthSquared <= 1e-6f)
+            {
+                fwd = new TrafficPoint3(0f, 0f, 1f);
+            }
+
+            TrafficPoint3 center = command.PathCenterPoint.LengthSquared > 1e-6f
+                ? command.PathCenterPoint
+                : State.Position;
+            float halfWheelbase = Mathf.Max(0.5f, wheelbaseMeters) * 0.5f;
+            return new TrafficTwoAxlePose(
+                center - fwd * halfWheelbase,
+                center + fwd * halfWheelbase,
+                center,
+                fwd,
+                command.TargetPitchDegrees,
+                command.SteerAngleDegrees,
+                3.5f);
+        }
+    }
+}

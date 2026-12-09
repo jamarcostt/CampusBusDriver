@@ -269,6 +269,9 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Multiplicador de actividad peatonal del evento diario activo.</summary>
         public double PedestrianActivityMultiplier => ActiveDailyEvent.PedestrianActivityMultiplier;
 
+        /// <summary>Multiplicador de densidad de tráfico del evento diario activo.</summary>
+        public double TrafficDensityMultiplier => ActiveDailyEvent.TrafficDensityMultiplier;
+
         /// <summary>Controlador de autobús enlazado.</summary>
         public BusController BusController => _busController;
 
@@ -322,6 +325,9 @@ namespace CampusBusDriver.Runtime.Session
 
         /// <summary>Evento emitido al calcularse los ingresos económicos al terminar o abandonar el turno.</summary>
         public event Action<ShiftEarningsResult> OnShiftEarningsCalculated;
+
+        /// <summary>Evento emitido justo antes de teletransportar el autobús a la última parada o inicio.</summary>
+        public event Action<Vector3, RepositionTarget> OnBusRepositioned;
 
         private void Awake()
         {
@@ -1491,6 +1497,8 @@ namespace CampusBusDriver.Runtime.Session
                 targetRot = _initialSpawnRotation;
                 target = new RepositionTarget(-1, isInitialSpawn: true);
             }
+
+            OnBusRepositioned?.Invoke(targetPos, target);
 
             if (_busController != null)
             {

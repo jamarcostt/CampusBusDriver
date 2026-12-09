@@ -119,7 +119,8 @@ namespace CampusBusDriver.Core.Events
                     reputationDelta: 2.0,
                     passengerDemandMultiplier: 1.35,
                     speedLimitOffsetKmh: 0.0,
-                    pedestrianActivityMultiplier: 1.0),
+                    pedestrianActivityMultiplier: 1.0,
+                    trafficDensityMultiplier: 0.85),
                 new DailyEventDefinition(
                     id: "CAMPUS_EXAMS",
                     title: "Exámenes en el Campus",
@@ -127,7 +128,8 @@ namespace CampusBusDriver.Core.Events
                     reputationDelta: 0.0,
                     passengerDemandMultiplier: 1.45,
                     speedLimitOffsetKmh: 0.0,
-                    pedestrianActivityMultiplier: 1.0),
+                    pedestrianActivityMultiplier: 1.0,
+                    trafficDensityMultiplier: 1.25),
                 new DailyEventDefinition(
                     id: "ROAD_WORKS",
                     title: "Obras en Cánovas",
@@ -135,7 +137,8 @@ namespace CampusBusDriver.Core.Events
                     reputationDelta: -1.0,
                     passengerDemandMultiplier: 1.0,
                     speedLimitOffsetKmh: -10.0,
-                    pedestrianActivityMultiplier: 1.0),
+                    pedestrianActivityMultiplier: 1.0,
+                    trafficDensityMultiplier: 1.20),
                 new DailyEventDefinition(
                     id: "UNIVERSITY_FESTIVAL",
                     title: "Fiesta Universitaria",
@@ -143,7 +146,8 @@ namespace CampusBusDriver.Core.Events
                     reputationDelta: 1.0,
                     passengerDemandMultiplier: 1.25,
                     speedLimitOffsetKmh: 0.0,
-                    pedestrianActivityMultiplier: 1.5),
+                    pedestrianActivityMultiplier: 1.5,
+                    trafficDensityMultiplier: 1.15),
                 new DailyEventDefinition(
                     id: "RAINY_DAY",
                     title: "Lluvia Intensa",
@@ -151,7 +155,8 @@ namespace CampusBusDriver.Core.Events
                     reputationDelta: 0.0,
                     passengerDemandMultiplier: 1.0,
                     speedLimitOffsetKmh: -15.0,
-                    pedestrianActivityMultiplier: 0.85),
+                    pedestrianActivityMultiplier: 0.85,
+                    trafficDensityMultiplier: 1.30),
             });
         }
     }

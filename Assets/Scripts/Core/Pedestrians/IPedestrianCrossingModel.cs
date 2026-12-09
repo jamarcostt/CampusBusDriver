@@ -22,6 +22,15 @@ namespace CampusBusDriver.Core.Pedestrians
         /// <summary>Longitud del cruce en metros.</summary>
         double CrossingLengthMeters { get; }
 
+        /// <summary>Segundos restantes de la fase actual cuando aplica espera o derribo.</summary>
+        double PhaseRemainingSeconds { get; }
+
+        /// <summary>Indica si el modelo opera en modo de cruce único.</summary>
+        bool IsSingleCrossing { get; }
+
+        /// <summary>Indica si el cruce único ha finalizado.</summary>
+        bool IsCompleted { get; }
+
         /// <summary>Fotografía inmutable del estado actual.</summary>
         PedestrianCrossingSnapshot Snapshot { get; }
 

@@ -11,6 +11,8 @@ namespace CampusBusDriver.Runtime.NPCs
     {
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static int s_cachedMainCameraFrame = -1;
+        private static UnityEngine.Camera s_cachedMainCamera;
 
         [Header("Visual Hierarchy")]
         [Tooltip("Pivote flotante del cuerpo situado sobre el suelo.")]
@@ -35,6 +37,9 @@ namespace CampusBusDriver.Runtime.NPCs
         [Tooltip("Inclinación hacia adelante en grados mientras se desplaza.")]
         [SerializeField] private float _moveTiltDegrees = 10f;
 
+        [Header("Performance")]
+        [SerializeField, Min(0f)] private float _animationCullDistanceMeters = 90f;
+
         private MaterialPropertyBlock _propertyBlock;
         private float _bobTimer;
         private bool _isMoving;
@@ -54,6 +59,13 @@ namespace CampusBusDriver.Runtime.NPCs
 
         /// <summary>Indica si el NPC se encuentra derribado.</summary>
         public bool IsKnockedDown => _isKnockedDown;
+
+        /// <summary>Distancia máxima respecto a la cámara principal para animar la pose.</summary>
+        public float AnimationCullDistanceMeters
+        {
+            get => _animationCullDistanceMeters;
+            set => _animationCullDistanceMeters = Mathf.Max(0f, value);
+        }
 
         /// <summary>
         /// Enlaza las referencias visuales internas del NPC.
@@ -104,7 +116,32 @@ namespace CampusBusDriver.Runtime.NPCs
 
         private void Update()
         {
+            if (_animationCullDistanceMeters > 0f && !_isKnockedDown)
+            {
+                UnityEngine.Camera mainCam = GetMainCameraCached();
+                if (mainCam != null)
+                {
+                    Vector3 delta = transform.position - mainCam.transform.position;
+                    if (delta.sqrMagnitude > _animationCullDistanceMeters * _animationCullDistanceMeters)
+                    {
+                        return;
+                    }
+                }
+            }
+
             UpdateVisual(Time.deltaTime);
+        }
+
+        private static UnityEngine.Camera GetMainCameraCached()
+        {
+            int frame = Time.frameCount;
+            if (s_cachedMainCameraFrame != frame)
+            {
+                s_cachedMainCameraFrame = frame;
+                s_cachedMainCamera = UnityEngine.Camera.main;
+            }
+
+            return s_cachedMainCamera;
         }
 
         /// <summary>

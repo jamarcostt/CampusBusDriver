@@ -248,6 +248,7 @@ namespace CampusBusDriver.Runtime.Bus
 
             if (_rigidbody != null)
             {
+                _rigidbody.interpolation = RigidbodyInterpolation.Interpolate;
                 if (_centerOfMassTransform != null)
                 {
                     _rigidbody.centerOfMass = _centerOfMassTransform.localPosition;
@@ -287,6 +288,10 @@ namespace CampusBusDriver.Runtime.Bus
             if (_rigidbody == null)
             {
                 _rigidbody = GetComponent<Rigidbody>();
+                if (_rigidbody != null)
+                {
+                    _rigidbody.interpolation = RigidbodyInterpolation.Interpolate;
+                }
             }
             return _rigidbody;
         }
@@ -558,6 +563,7 @@ namespace CampusBusDriver.Runtime.Bus
             Rigidbody rb = GetRigidbody();
             if (rb != null)
             {
+                rb.interpolation = RigidbodyInterpolation.Interpolate;
                 rb.linearVelocity = Vector3.zero;
                 rb.angularVelocity = Vector3.zero;
                 rb.position = targetPosition;

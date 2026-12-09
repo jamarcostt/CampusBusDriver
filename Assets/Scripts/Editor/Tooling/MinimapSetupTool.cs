@@ -1,9 +1,11 @@
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Traffic;
 using CampusBusDriver.Runtime.UI;
 
 namespace CampusBusDriver.Editor.Tooling
@@ -35,12 +37,25 @@ namespace CampusBusDriver.Editor.Tooling
             RenderTexture rt = AssetDatabase.LoadAssetAtPath<RenderTexture>(RenderTexturePath);
             if (rt == null)
             {
-                rt = new RenderTexture(512, 512, 16, RenderTextureFormat.ARGB32)
+                rt = new RenderTexture(256, 256, 16, RenderTextureFormat.ARGB32)
                 {
                     name = "MinimapRT",
-                    filterMode = FilterMode.Bilinear
+                    filterMode = FilterMode.Bilinear,
+                    useMipMap = false,
+                    autoGenerateMips = false
                 };
                 AssetDatabase.CreateAsset(rt, RenderTexturePath);
+                AssetDatabase.SaveAssets();
+            }
+            else if (rt.width != 256 || rt.height != 256 || rt.useMipMap || rt.autoGenerateMips)
+            {
+                rt.Release();
+                rt.width = 256;
+                rt.height = 256;
+                rt.useMipMap = false;
+                rt.autoGenerateMips = false;
+                rt.Create();
+                EditorUtility.SetDirty(rt);
                 AssetDatabase.SaveAssets();
             }
 
@@ -56,7 +71,7 @@ namespace CampusBusDriver.Editor.Tooling
             cam.orthographic = true;
             cam.orthographicSize = 95f;
             cam.nearClipPlane = 1f;
-            cam.farClipPlane = 400f;
+            cam.farClipPlane = 260f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.14f, 0.17f, 0.21f, 1f);
             cam.allowHDR = false;
@@ -64,6 +79,28 @@ namespace CampusBusDriver.Editor.Tooling
             cam.useOcclusionCulling = false;
             cam.depth = -10f;
             cam.targetTexture = rt;
+            cam.enabled = false;
+
+            int cullingMask = cam.cullingMask;
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.DecorSmall, out int decorSmallLayer))
+            {
+                cullingMask &= ~(1 << decorSmallLayer);
+            }
+            if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.Pedestrian, out int pedestrianLayer))
+            {
+                cullingMask &= ~(1 << pedestrianLayer);
+            }
+            cam.cullingMask = cullingMask;
+
+            UniversalAdditionalCameraData uacd = camGo.GetComponent<UniversalAdditionalCameraData>();
+            if (uacd == null)
+            {
+                uacd = camGo.AddComponent<UniversalAdditionalCameraData>();
+            }
+            uacd.renderShadows = false;
+            uacd.renderPostProcessing = false;
+            uacd.requiresDepthOption = CameraOverrideOption.Off;
+            uacd.requiresColorOption = CameraOverrideOption.Off;
 
             if (bus != null)
             {
