@@ -22,6 +22,15 @@ namespace CampusBusDriver.Core.Reputation
         /// <summary>Impacto fijo en reputación del evento diario de la jornada.</summary>
         public double DailyEventReputationDelta { get; }
 
+        /// <summary>Indica si se completó el recorrido completo de la línea.</summary>
+        public bool RouteCompleted { get; }
+
+        /// <summary>Minutos de juego restantes al finalizar la jornada.</summary>
+        public double RemainingGameMinutes { get; }
+
+        /// <summary>Duración total de la jornada en minutos de juego.</summary>
+        public double TotalShiftGameMinutes { get; }
+
         /// <summary>
         /// Crea las entradas validando que los contadores no sean negativos.
         /// </summary>
@@ -29,7 +38,7 @@ namespace CampusBusDriver.Core.Reputation
             int passengersTransported,
             int passengerObjective,
             IncidentTally incidents)
-            : this(passengersTransported, passengerObjective, incidents, 0.0, 0.0)
+            : this(passengersTransported, passengerObjective, incidents, 0.0, 0.0, false, 0.0, 0.0)
         {
         }
 
@@ -42,6 +51,22 @@ namespace CampusBusDriver.Core.Reputation
             IncidentTally incidents,
             double redZoneSeconds,
             double dailyEventReputationDelta)
+            : this(passengersTransported, passengerObjective, incidents, redZoneSeconds, dailyEventReputationDelta, false, 0.0, 0.0)
+        {
+        }
+
+        /// <summary>
+        /// Crea las entradas completas incluyendo datos de finalización de ruta y tiempo sobrante.
+        /// </summary>
+        public ReputationInputs(
+            int passengersTransported,
+            int passengerObjective,
+            IncidentTally incidents,
+            double redZoneSeconds,
+            double dailyEventReputationDelta,
+            bool routeCompleted,
+            double remainingGameMinutes,
+            double totalShiftGameMinutes)
         {
             if (passengersTransported < 0)
             {
@@ -63,11 +88,24 @@ namespace CampusBusDriver.Core.Reputation
                 throw new ArgumentOutOfRangeException(nameof(dailyEventReputationDelta), "El delta de reputación del evento diario debe ser finito.");
             }
 
+            if (double.IsNaN(remainingGameMinutes) || double.IsInfinity(remainingGameMinutes) || remainingGameMinutes < 0.0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(remainingGameMinutes), "Los minutos restantes deben ser finitos y no negativos.");
+            }
+
+            if (double.IsNaN(totalShiftGameMinutes) || double.IsInfinity(totalShiftGameMinutes) || totalShiftGameMinutes < 0.0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(totalShiftGameMinutes), "La duración total debe ser finita y no negativa.");
+            }
+
             PassengersTransported = passengersTransported;
             PassengerObjective = passengerObjective;
             Incidents = incidents;
             RedZoneSeconds = redZoneSeconds;
             DailyEventReputationDelta = dailyEventReputationDelta;
+            RouteCompleted = routeCompleted;
+            RemainingGameMinutes = remainingGameMinutes;
+            TotalShiftGameMinutes = totalShiftGameMinutes;
         }
     }
 }

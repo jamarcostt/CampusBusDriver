@@ -205,5 +205,37 @@ namespace CampusBusDriver.Tests.EditMode.Passengers
             Assert.Throws<ArgumentNullException>(
                 () => PassengerSpawnPlanner.Create(null, PassengerTuning.Default, seed: 1));
         }
+
+        [Test]
+        public void LineaCampus22Stops_OutboundStaysInOutbound_ReturnStaysInReturnUntilLC01Closure()
+        {
+            RouteDefinition route = RouteDefinition.CreateLineaCampus();
+            PassengerSpawnPlan plan = PassengerSpawnPlanner.Create(route, PassengerTuning.Default, seed: 123);
+
+            Assert.That(route.StopCount, Is.EqualTo(22));
+            Assert.That(plan.TotalGenerated, Is.GreaterThan(0));
+
+            for (int i = 0; i < plan.Passengers.Count; i++)
+            {
+                PassengerDestination p = plan.Passengers[i];
+                if (p.OriginStopIndex <= 11)
+                {
+                    Assert.That(p.DestinationStopIndex, Is.InRange(p.OriginStopIndex + 1, 12),
+                        $"Pasajero de ida origen {p.OriginStopIndex} tiene destino inválido {p.DestinationStopIndex}");
+                }
+                else if (p.OriginStopIndex <= 20)
+                {
+                    bool validReturn = (p.DestinationStopIndex >= p.OriginStopIndex + 1 && p.DestinationStopIndex <= 21)
+                        || p.DestinationStopIndex == 0;
+                    Assert.That(validReturn, Is.True,
+                        $"Pasajero de vuelta origen {p.OriginStopIndex} tiene destino inválido {p.DestinationStopIndex}");
+                }
+                else
+                {
+                    Assert.That(p.OriginStopIndex, Is.EqualTo(21));
+                    Assert.That(p.DestinationStopIndex, Is.EqualTo(0));
+                }
+            }
+        }
     }
 }

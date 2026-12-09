@@ -161,27 +161,27 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             int hornEvents = 0;
             session.OnHornTriggered += () => hornEvents++;
 
-            // Primer claxon: éxito, +5 estrés, entra en cooldown.
+            // Primer claxon: éxito, +4 estrés, entra en cooldown.
             Assert.That(session.TryTriggerHorn(), Is.True);
             Assert.That(hornEvents, Is.EqualTo(1));
             Assert.That(session.Horn.IsReady, Is.False);
-            Assert.That(session.CurrentStress, Is.EqualTo(5.0).Within(Tolerance));
+            Assert.That(session.CurrentStress, Is.EqualTo(4.0).Within(Tolerance));
 
             // Segundo claxon inmediato bloqueado por cooldown.
             Assert.That(session.TryTriggerHorn(), Is.False);
             Assert.That(hornEvents, Is.EqualTo(1));
-            Assert.That(session.CurrentStress, Is.EqualTo(5.0).Within(Tolerance));
+            Assert.That(session.CurrentStress, Is.EqualTo(4.0).Within(Tolerance));
 
-            // Colisión: registra incidente Collision y suma +15 estrés (5 -> 20).
+            // Colisión: registra incidente Collision y suma +10 estrés (4 -> 14).
             session.RecordCollision("Choque test");
             Assert.That(session.Incidents.Tally.Collisions, Is.EqualTo(1));
-            Assert.That(session.CurrentStress, Is.EqualTo(20.0).Within(Tolerance));
+            Assert.That(session.CurrentStress, Is.EqualTo(14.0).Within(Tolerance));
 
-            // Atropello: registra incidente PedestrianRunOver y suma +40 estrés (20 -> 60).
+            // Atropello: registra incidente PedestrianRunOver y suma +30 estrés (14 -> 44).
             session.RecordPedestrianRunOver("Atropello test");
             Assert.That(session.Incidents.Tally.PedestrianRunOvers, Is.EqualTo(1));
-            Assert.That(session.CurrentStress, Is.EqualTo(60.0).Within(Tolerance));
-            Assert.That(session.CurrentStressZone, Is.EqualTo(StressThresholdZone.Yellow));
+            Assert.That(session.CurrentStress, Is.EqualTo(44.0).Within(Tolerance));
+            Assert.That(session.CurrentStressZone, Is.EqualTo(StressThresholdZone.Green));
         }
 
         [Test]
@@ -209,11 +209,11 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: LISTO"));
             Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(1f).Within(1e-5f));
 
-            // Claxon: sube a 5 % (sigue en verde) y muestra cooldown en segundos.
+            // Claxon: sube a 4 % (sigue en verde) y muestra cooldown en segundos.
             Assert.That(session.TryTriggerHorn(), Is.True);
-            Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.05f).Within(1e-5f));
+            Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.04f).Within(1e-5f));
             Assert.That(stressBarFill.color, Is.EqualTo(ExpectedGreenColor));
-            Assert.That(stressText.text, Is.EqualTo("Estrés: 5 %"));
+            Assert.That(stressText.text, Is.EqualTo("Estrés: 4 %"));
             Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: 30.0s"));
             Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(0f).Within(1e-5f));
 
@@ -225,18 +225,19 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: LISTO"));
             Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(1f).Within(1e-5f));
 
-            // Zona amarilla (>= 50 %): +15 choque (20) + 40 atropello (60).
+            // Zona amarilla (>= 50 %): +10 choque (14) + 30 atropello (44) + 10 choque (54).
             session.RecordCollision();
             session.RecordPedestrianRunOver();
-            Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.6f).Within(1e-5f));
+            session.RecordCollision();
+            Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.54f).Within(1e-5f));
             Assert.That(stressBarFill.color, Is.EqualTo(ExpectedYellowColor));
-            Assert.That(stressText.text, Is.EqualTo("Estrés: 60 %"));
+            Assert.That(stressText.text, Is.EqualTo("Estrés: 54 %"));
 
-            // Zona roja (>= 80 %): +40 atropello (100).
+            // Zona roja (>= 80 %): +30 atropello (84).
             session.RecordPedestrianRunOver();
-            Assert.That(stressBarFill.fillAmount, Is.EqualTo(1f).Within(1e-5f));
+            Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.84f).Within(1e-5f));
             Assert.That(stressBarFill.color, Is.EqualTo(ExpectedRedColor));
-            Assert.That(stressText.text, Is.EqualTo("Estrés: 100 %"));
+            Assert.That(stressText.text, Is.EqualTo("Estrés: 84 %"));
         }
 
         [Test]
@@ -246,6 +247,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             session.StartShift();
 
             // Lleva el estrés a zona roja y acumula segundos reales en zona roja.
+            session.RecordPedestrianRunOver();
             session.RecordPedestrianRunOver();
             session.RecordPedestrianRunOver();
             session.Stress.Advance(2.0, isSpeeding: true);
@@ -280,7 +282,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
             Assert.That(summaryUi.IsVisible, Is.True);
             Assert.That(stressSummaryText.text, Does.StartWith("Estrés final:"));
-            Assert.That(stressSummaryText.text, Does.Contain("83.0 / 100"));
+            Assert.That(stressSummaryText.text, Does.Contain("91.6 / 100"));
             Assert.That(stressSummaryText.text, Does.Contain("Zona roja: 2.0 s"));
         }
 
@@ -294,15 +296,15 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(profile.MaxStress, Is.EqualTo(100.0).Within(Tolerance));
             Assert.That(profile.YellowThreshold, Is.EqualTo(50.0).Within(Tolerance));
             Assert.That(profile.RedThreshold, Is.EqualTo(80.0).Within(Tolerance));
-            Assert.That(profile.HornIncrease, Is.EqualTo(5.0).Within(Tolerance));
-            Assert.That(profile.SpeedingIncreasePerSecond, Is.EqualTo(1.5).Within(Tolerance));
-            Assert.That(profile.CollisionIncrease, Is.EqualTo(15.0).Within(Tolerance));
-            Assert.That(profile.PedestrianRunOverIncrease, Is.EqualTo(40.0).Within(Tolerance));
+            Assert.That(profile.HornIncrease, Is.EqualTo(4.0).Within(Tolerance));
+            Assert.That(profile.SpeedingIncreasePerSecond, Is.EqualTo(0.8).Within(Tolerance));
+            Assert.That(profile.CollisionIncrease, Is.EqualTo(10.0).Within(Tolerance));
+            Assert.That(profile.PedestrianRunOverIncrease, Is.EqualTo(30.0).Within(Tolerance));
             Assert.That(profile.ComfortReductionPerLevel, Is.EqualTo(0.10).Within(Tolerance));
             Assert.That(profile.MaxComfortLevel, Is.EqualTo(5));
-            Assert.That(profile.GoodStopReduction, Is.EqualTo(8.0).Within(Tolerance));
-            Assert.That(profile.CleanTimeReductionPerSecond, Is.EqualTo(0.5).Within(Tolerance));
-            Assert.That(profile.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.05).Within(Tolerance));
+            Assert.That(profile.GoodStopReduction, Is.EqualTo(10.0).Within(Tolerance));
+            Assert.That(profile.CleanTimeReductionPerSecond, Is.EqualTo(0.6).Within(Tolerance));
+            Assert.That(profile.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.03).Within(Tolerance));
 
             Assert.That(profile.BaseCooldownSeconds, Is.EqualTo(30.0).Within(Tolerance));
             Assert.That(profile.CooldownReductionPerLevel, Is.EqualTo(3.0).Within(Tolerance));
@@ -314,15 +316,15 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(tuning.Stress.MaxStress, Is.EqualTo(100.0).Within(Tolerance));
             Assert.That(tuning.Stress.YellowThreshold, Is.EqualTo(50.0).Within(Tolerance));
             Assert.That(tuning.Stress.RedThreshold, Is.EqualTo(80.0).Within(Tolerance));
-            Assert.That(tuning.Stress.HornIncrease, Is.EqualTo(5.0).Within(Tolerance));
-            Assert.That(tuning.Stress.SpeedingIncreasePerSecond, Is.EqualTo(1.5).Within(Tolerance));
-            Assert.That(tuning.Stress.CollisionIncrease, Is.EqualTo(15.0).Within(Tolerance));
-            Assert.That(tuning.Stress.PedestrianRunOverIncrease, Is.EqualTo(40.0).Within(Tolerance));
+            Assert.That(tuning.Stress.HornIncrease, Is.EqualTo(4.0).Within(Tolerance));
+            Assert.That(tuning.Stress.SpeedingIncreasePerSecond, Is.EqualTo(0.8).Within(Tolerance));
+            Assert.That(tuning.Stress.CollisionIncrease, Is.EqualTo(10.0).Within(Tolerance));
+            Assert.That(tuning.Stress.PedestrianRunOverIncrease, Is.EqualTo(30.0).Within(Tolerance));
             Assert.That(tuning.Stress.ComfortReductionPerLevel, Is.EqualTo(0.10).Within(Tolerance));
             Assert.That(tuning.Stress.MaxComfortLevel, Is.EqualTo(5));
-            Assert.That(tuning.Stress.GoodStopReduction, Is.EqualTo(8.0).Within(Tolerance));
-            Assert.That(tuning.Stress.CleanTimeReductionPerSecond, Is.EqualTo(0.5).Within(Tolerance));
-            Assert.That(tuning.Stress.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.05).Within(Tolerance));
+            Assert.That(tuning.Stress.GoodStopReduction, Is.EqualTo(10.0).Within(Tolerance));
+            Assert.That(tuning.Stress.CleanTimeReductionPerSecond, Is.EqualTo(0.6).Within(Tolerance));
+            Assert.That(tuning.Stress.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.03).Within(Tolerance));
 
             Assert.That(tuning.Horn.BaseCooldownSeconds, Is.EqualTo(30.0).Within(Tolerance));
             Assert.That(tuning.Horn.CooldownReductionPerLevel, Is.EqualTo(3.0).Within(Tolerance));

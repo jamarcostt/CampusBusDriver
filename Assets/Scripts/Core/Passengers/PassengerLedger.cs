@@ -173,14 +173,80 @@ namespace CampusBusDriver.Core.Passengers
         }
 
         /// <summary>
-        /// Hace bajar a todos los pasajeros cuyo destino es la parada indicada en lote (JUG-14).
+        /// Cuenta los pasajeros a bordo que deben bajar en la parada indicada.
         /// </summary>
-        public AlightingResult Alight(int stopIndex)
+        public int CountAlightingAt(int stopIndex, bool includeOverdue = false, bool isReturnClosure = false)
         {
             ValidateStopIndex(stopIndex);
 
-            int alighted = _onBoardForStop[stopIndex];
-            _onBoardForStop[stopIndex] = 0;
+            if (isReturnClosure && stopIndex == 0)
+            {
+                return _onBoardCount;
+            }
+
+            if (!includeOverdue)
+            {
+                return _onBoardForStop[stopIndex];
+            }
+
+            int total = 0;
+            for (int d = 1; d <= stopIndex; d++)
+            {
+                total += _onBoardForStop[d];
+            }
+
+            return total;
+        }
+
+        /// <summary>
+        /// Indica si quedan pasajeros pendientes por bajar en la parada indicada.
+        /// </summary>
+        public bool HasPendingAlighting(int stopIndex, bool includeOverdue = false, bool isReturnClosure = false) =>
+            CountAlightingAt(stopIndex, includeOverdue, isReturnClosure) > 0;
+
+        /// <summary>
+        /// Hace bajar a todos los pasajeros cuyo destino es la parada indicada en lote (JUG-14).
+        /// </summary>
+        public AlightingResult Alight(int stopIndex) =>
+            Alight(stopIndex, includeOverdue: false, isReturnClosure: false);
+
+        /// <summary>
+        /// Hace bajar en lote a los pasajeros de la parada indicada, con soporte opcional para rezagados o cierre en cabecera.
+        /// </summary>
+        public AlightingResult Alight(int stopIndex, bool includeOverdue, bool isReturnClosure = false)
+        {
+            ValidateStopIndex(stopIndex);
+
+            int alighted = 0;
+
+            if (isReturnClosure && stopIndex == 0)
+            {
+                for (int d = 0; d < _onBoardForStop.Length; d++)
+                {
+                    alighted += _onBoardForStop[d];
+                    _onBoardForStop[d] = 0;
+                }
+            }
+            else if (!includeOverdue)
+            {
+                alighted = _onBoardForStop[stopIndex];
+                _onBoardForStop[stopIndex] = 0;
+            }
+            else
+            {
+                if (stopIndex >= 1)
+                {
+                    alighted += _onBoardForStop[stopIndex];
+                    _onBoardForStop[stopIndex] = 0;
+                }
+
+                for (int d = 1; d < stopIndex; d++)
+                {
+                    alighted += _onBoardForStop[d];
+                    _onBoardForStop[d] = 0;
+                }
+            }
+
             _onBoardCount -= alighted;
             _totalTransported += alighted;
 
@@ -191,20 +257,65 @@ namespace CampusBusDriver.Core.Passengers
         /// Hace bajar a un único pasajero cuyo destino es la parada indicada (flujo granular).
         /// </summary>
         /// <returns>True si bajó un pasajero; False si ya no quedaban pasajeros para esta parada.</returns>
-        public bool AlightOne(int stopIndex)
+        public bool AlightOne(int stopIndex) =>
+            AlightOne(stopIndex, includeOverdue: false, isReturnClosure: false);
+
+        /// <summary>
+        /// Hace bajar a un único pasajero, drenando primero el destino exacto y luego rezagados si corresponde.
+        /// </summary>
+        public bool AlightOne(int stopIndex, bool includeOverdue, bool isReturnClosure = false)
         {
             ValidateStopIndex(stopIndex);
 
-            if (_onBoardForStop[stopIndex] <= 0)
+            if (isReturnClosure && stopIndex == 0)
             {
+                for (int d = 0; d < _onBoardForStop.Length; d++)
+                {
+                    if (_onBoardForStop[d] > 0)
+                    {
+                        _onBoardForStop[d]--;
+                        _onBoardCount--;
+                        _totalTransported++;
+                        return true;
+                    }
+                }
+
                 return false;
             }
 
-            _onBoardForStop[stopIndex]--;
-            _onBoardCount--;
-            _totalTransported++;
+            if (!includeOverdue)
+            {
+                if (_onBoardForStop[stopIndex] <= 0)
+                {
+                    return false;
+                }
 
-            return true;
+                _onBoardForStop[stopIndex]--;
+                _onBoardCount--;
+                _totalTransported++;
+                return true;
+            }
+
+            if (stopIndex >= 1 && _onBoardForStop[stopIndex] > 0)
+            {
+                _onBoardForStop[stopIndex]--;
+                _onBoardCount--;
+                _totalTransported++;
+                return true;
+            }
+
+            for (int d = 1; d < stopIndex; d++)
+            {
+                if (_onBoardForStop[d] > 0)
+                {
+                    _onBoardForStop[d]--;
+                    _onBoardCount--;
+                    _totalTransported++;
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

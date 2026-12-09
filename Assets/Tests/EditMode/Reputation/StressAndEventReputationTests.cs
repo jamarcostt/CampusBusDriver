@@ -25,11 +25,11 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
         {
             Assert.That(
                 StressReputationComponent.Calculate(20.0, StressTuning.Default),
-                Is.EqualTo(-1.0).Within(Tolerance));
+                Is.EqualTo(-0.6).Within(Tolerance));
 
             Assert.That(
                 StressReputationComponent.Calculate(100.0, StressTuning.Default),
-                Is.EqualTo(-5.0).Within(Tolerance));
+                Is.EqualTo(-3.0).Within(Tolerance));
         }
 
         [Test]
@@ -80,9 +80,9 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
 
             ReputationEvaluation result = engine.Evaluate(50.0, inputs);
 
-            Assert.That(result.PassengerComponent, Is.EqualTo(3.0).Within(Tolerance));
-            Assert.That(result.IncidentComponent, Is.EqualTo(-3.0).Within(Tolerance));
-            Assert.That(result.StressComponent, Is.EqualTo(-2.0).Within(Tolerance));
+            Assert.That(result.PassengerComponent, Is.EqualTo(6.0).Within(Tolerance));
+            Assert.That(result.IncidentComponent, Is.EqualTo(-1.5).Within(Tolerance));
+            Assert.That(result.StressComponent, Is.EqualTo(-1.2).Within(Tolerance));
             Assert.That(result.DailyEventComponent, Is.EqualTo(2.0).Within(Tolerance));
 
             double expectedSum =
@@ -92,9 +92,9 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
                 result.DailyEventComponent;
 
             Assert.That(result.RawDelta, Is.EqualTo(expectedSum).Within(Tolerance));
-            Assert.That(result.RawDelta, Is.EqualTo(0.0).Within(Tolerance));
-            Assert.That(result.ClampedDelta, Is.EqualTo(0.0).Within(Tolerance));
-            Assert.That(result.NewReputation, Is.EqualTo(50.0).Within(Tolerance));
+            Assert.That(result.RawDelta, Is.EqualTo(5.3).Within(Tolerance));
+            Assert.That(result.ClampedDelta, Is.EqualTo(5.3).Within(Tolerance));
+            Assert.That(result.NewReputation, Is.EqualTo(55.3).Within(Tolerance));
         }
 
         [Test]
@@ -110,7 +110,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
                 dailyEventReputationDelta: 5.0);
 
             ReputationEvaluation highResult = highEngine.Evaluate(50.0, highInputs);
-            Assert.That(highResult.RawDelta, Is.EqualTo(15.2).Within(Tolerance));
+            Assert.That(highResult.RawDelta, Is.EqualTo(18.2).Within(Tolerance));
             Assert.That(highResult.ClampedDelta, Is.EqualTo(12.0).Within(Tolerance));
             Assert.That(highResult.NewReputation, Is.EqualTo(62.0).Within(Tolerance));
 
@@ -119,13 +119,13 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
                 passengersTransported: 0,
                 passengerObjective: 10,
                 incidents: IncidentTally.Empty.WithCollision(),
-                redZoneSeconds: 60.0,
+                redZoneSeconds: 150.0,
                 dailyEventReputationDelta: -2.0);
 
             ReputationEvaluation lowResult = lowEngine.Evaluate(50.0, lowInputs);
-            Assert.That(lowResult.RawDelta, Is.EqualTo(-19.0).Within(Tolerance));
-            Assert.That(lowResult.ClampedDelta, Is.EqualTo(-15.0).Within(Tolerance));
-            Assert.That(lowResult.NewReputation, Is.EqualTo(35.0).Within(Tolerance));
+            Assert.That(lowResult.RawDelta, Is.EqualTo(-15.5).Within(Tolerance));
+            Assert.That(lowResult.ClampedDelta, Is.EqualTo(-12.0).Within(Tolerance));
+            Assert.That(lowResult.NewReputation, Is.EqualTo(38.0).Within(Tolerance));
         }
 
         [Test]
@@ -155,7 +155,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
 
             Assert.That(evaluation.StressComponent, Is.EqualTo(0.0).Within(Tolerance));
             Assert.That(evaluation.DailyEventComponent, Is.EqualTo(0.0).Within(Tolerance));
-            Assert.That(evaluation.RawDelta, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(evaluation.RawDelta, Is.EqualTo(6.0).Within(Tolerance));
         }
 
         [Test]

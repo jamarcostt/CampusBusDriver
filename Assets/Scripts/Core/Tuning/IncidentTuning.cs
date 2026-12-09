@@ -76,11 +76,11 @@ namespace CampusBusDriver.Core.Tuning
 
         /// <summary>Valores por defecto definidos en la especificación.</summary>
         public static IncidentTuning Default => new IncidentTuning(
-            mispositionedStopPenalty: 0.5,
-            improperDeparturePenalty: 1.0,
-            skippedStopPenalty: 3.0,
-            collisionPenalty: 4.0,
-            pedestrianRunOverPenalty: 8.0,
-            speedingEpisodePenalty: 1.0);
+            mispositionedStopPenalty: 0.4,
+            improperDeparturePenalty: 0.75,
+            skippedStopPenalty: 1.5,
+            collisionPenalty: 2.0,
+            pedestrianRunOverPenalty: 6.0,
+            speedingEpisodePenalty: 0.5);
     }
 }

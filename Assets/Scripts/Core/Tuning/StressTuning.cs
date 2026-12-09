@@ -123,15 +123,15 @@ namespace CampusBusDriver.Core.Tuning
             maxStress: 100.0,
             yellowThreshold: 50.0,
             redThreshold: 80.0,
-            hornIncrease: 5.0,
-            speedingIncreasePerSecond: 1.5,
-            collisionIncrease: 15.0,
-            pedestrianRunOverIncrease: 40.0,
+            hornIncrease: 4.0,
+            speedingIncreasePerSecond: 0.8,
+            collisionIncrease: 10.0,
+            pedestrianRunOverIncrease: 30.0,
             comfortReductionPerLevel: 0.10,
             maxComfortLevel: 5,
-            goodStopReduction: 8.0,
-            cleanTimeReductionPerSecond: 0.5,
-            redZoneReputationPenaltyPerSecond: 0.05);
+            goodStopReduction: 10.0,
+            cleanTimeReductionPerSecond: 0.6,
+            redZoneReputationPenaltyPerSecond: 0.03);
 
         private static void ValidateFinite(double value, string paramName)
         {

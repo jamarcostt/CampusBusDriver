@@ -84,7 +84,7 @@ namespace CampusBusDriver.Core.Tuning
 
         /// <summary>Valores por defecto definidos en la especificación.</summary>
         public static PassengerTuning Default => new PassengerTuning(
-            objectiveRatio: 0.75,
+            objectiveRatio: 0.65,
             busCapacity: 40,
             boardingSecondsPerPassenger: 0.5,
             alightingSecondsPerPassenger: 0.5,

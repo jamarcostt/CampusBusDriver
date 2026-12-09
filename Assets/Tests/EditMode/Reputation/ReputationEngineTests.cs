@@ -21,11 +21,11 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
 
             ReputationEvaluation result = engine.Evaluate(50.0, inputs);
 
-            Assert.That(result.PassengerComponent, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(result.PassengerComponent, Is.EqualTo(6.0).Within(Tolerance));
             Assert.That(result.IncidentComponent, Is.EqualTo(0.0).Within(Tolerance));
-            Assert.That(result.RawDelta, Is.EqualTo(3.0).Within(Tolerance));
-            Assert.That(result.ClampedDelta, Is.EqualTo(3.0).Within(Tolerance));
-            Assert.That(result.NewReputation, Is.EqualTo(53.0).Within(Tolerance));
+            Assert.That(result.RawDelta, Is.EqualTo(6.0).Within(Tolerance));
+            Assert.That(result.ClampedDelta, Is.EqualTo(6.0).Within(Tolerance));
+            Assert.That(result.NewReputation, Is.EqualTo(56.0).Within(Tolerance));
         }
 
         [Test]
@@ -36,8 +36,8 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
 
             ReputationEvaluation result = engine.Evaluate(50.0, inputs);
 
-            Assert.That(result.RawDelta, Is.EqualTo(7.0).Within(Tolerance));
-            Assert.That(result.NewReputation, Is.EqualTo(57.0).Within(Tolerance));
+            Assert.That(result.RawDelta, Is.EqualTo(10.8).Within(Tolerance));
+            Assert.That(result.NewReputation, Is.EqualTo(60.8).Within(Tolerance));
         }
 
         [Test]
@@ -48,7 +48,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
 
             ReputationEvaluation result = engine.Evaluate(50.0, inputs);
 
-            Assert.That(result.NewReputation, Is.EqualTo(40.0).Within(Tolerance));
+            Assert.That(result.NewReputation, Is.EqualTo(43.0).Within(Tolerance));
         }
 
         [Test]
@@ -60,23 +60,23 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
 
             ReputationEvaluation result = engine.Evaluate(50.0, inputs);
 
-            Assert.That(result.PassengerComponent, Is.EqualTo(3.0).Within(Tolerance));
-            Assert.That(result.IncidentComponent, Is.EqualTo(-7.0).Within(Tolerance));
-            Assert.That(result.RawDelta, Is.EqualTo(-4.0).Within(Tolerance));
-            Assert.That(result.NewReputation, Is.EqualTo(46.0).Within(Tolerance));
+            Assert.That(result.PassengerComponent, Is.EqualTo(6.0).Within(Tolerance));
+            Assert.That(result.IncidentComponent, Is.EqualTo(-3.5).Within(Tolerance));
+            Assert.That(result.RawDelta, Is.EqualTo(2.5).Within(Tolerance));
+            Assert.That(result.NewReputation, Is.EqualTo(52.5).Within(Tolerance));
         }
 
         [Test]
         public void RawDelta_ClampedToMinusFifteen()
         {
             ReputationEngine engine = new ReputationEngine(GameplayTuning.Default);
-            ReputationInputs inputs = new ReputationInputs(0, 10, IncidentTally.Empty.WithCollision(2));
+            ReputationInputs inputs = new ReputationInputs(0, 10, IncidentTally.Empty.WithCollision(3));
 
             ReputationEvaluation result = engine.Evaluate(50.0, inputs);
 
-            Assert.That(result.RawDelta, Is.EqualTo(-18.0).Within(Tolerance));
-            Assert.That(result.ClampedDelta, Is.EqualTo(-15.0).Within(Tolerance));
-            Assert.That(result.NewReputation, Is.EqualTo(35.0).Within(Tolerance));
+            Assert.That(result.RawDelta, Is.EqualTo(-13.0).Within(Tolerance));
+            Assert.That(result.ClampedDelta, Is.EqualTo(-12.0).Within(Tolerance));
+            Assert.That(result.NewReputation, Is.EqualTo(38.0).Within(Tolerance));
         }
 
         [Test]
@@ -126,11 +126,11 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
             ReputationEvaluation result = engine.Evaluate(50.0, inputs);
 
             Assert.That(result.PreviousReputation, Is.EqualTo(50.0).Within(Tolerance));
-            Assert.That(result.PassengerComponent, Is.EqualTo(-2.0).Within(Tolerance));
-            Assert.That(result.IncidentComponent, Is.EqualTo(-3.5).Within(Tolerance));
-            Assert.That(result.RawDelta, Is.EqualTo(-5.5).Within(Tolerance));
-            Assert.That(result.ClampedDelta, Is.EqualTo(-5.5).Within(Tolerance));
-            Assert.That(result.NewReputation, Is.EqualTo(44.5).Within(Tolerance));
+            Assert.That(result.PassengerComponent, Is.EqualTo(-1.4).Within(Tolerance));
+            Assert.That(result.IncidentComponent, Is.EqualTo(-1.9).Within(Tolerance));
+            Assert.That(result.RawDelta, Is.EqualTo(-3.3).Within(Tolerance));
+            Assert.That(result.ClampedDelta, Is.EqualTo(-3.3).Within(Tolerance));
+            Assert.That(result.NewReputation, Is.EqualTo(46.7).Within(Tolerance));
         }
 
         [Test]
@@ -194,6 +194,80 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
             Assert.That(second.PreviousReputation, Is.EqualTo(first.PreviousReputation).Within(Tolerance));
             Assert.That(second.RawDelta, Is.EqualTo(first.RawDelta).Within(Tolerance));
             Assert.That(second.NewReputation, Is.EqualTo(first.NewReputation).Within(Tolerance));
+        }
+
+        [Test]
+        public void TimeBonus_AwardsUpToThreePointsWhenRouteCompletedAndObjectiveMet()
+        {
+            ReputationEngine engine = new ReputationEngine(GameplayTuning.Default);
+
+            // 25% o más restante => bonus completo de 3.0 puntos
+            var fullInputs = new ReputationInputs(
+                passengersTransported: 10,
+                passengerObjective: 10,
+                incidents: IncidentTally.Empty,
+                redZoneSeconds: 0.0,
+                dailyEventReputationDelta: 0.0,
+                routeCompleted: true,
+                remainingGameMinutes: 45.0,
+                totalShiftGameMinutes: 180.0);
+
+            ReputationEvaluation fullResult = engine.Evaluate(50.0, fullInputs);
+            Assert.That(fullResult.TimeBonusComponent, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(fullResult.RawDelta, Is.EqualTo(9.0).Within(Tolerance));
+
+            // 12.5% restante (mitad de FullBonusRemainingRatio=0.25) => 1.5 puntos
+            var halfInputs = new ReputationInputs(
+                passengersTransported: 10,
+                passengerObjective: 10,
+                incidents: IncidentTally.Empty,
+                redZoneSeconds: 0.0,
+                dailyEventReputationDelta: 0.0,
+                routeCompleted: true,
+                remainingGameMinutes: 22.5,
+                totalShiftGameMinutes: 180.0);
+
+            ReputationEvaluation halfResult = engine.Evaluate(50.0, halfInputs);
+            Assert.That(halfResult.TimeBonusComponent, Is.EqualTo(1.5).Within(Tolerance));
+        }
+
+        [Test]
+        public void TimeBonus_IsZeroWhenObjectiveNotMetOrTimeExhausted()
+        {
+            ReputationEngine engine = new ReputationEngine(GameplayTuning.Default);
+
+            var objectiveNotMet = new ReputationInputs(
+                passengersTransported: 9,
+                passengerObjective: 10,
+                incidents: IncidentTally.Empty,
+                redZoneSeconds: 0.0,
+                dailyEventReputationDelta: 0.0,
+                routeCompleted: true,
+                remainingGameMinutes: 60.0,
+                totalShiftGameMinutes: 180.0);
+            Assert.That(engine.Evaluate(50.0, objectiveNotMet).TimeBonusComponent, Is.EqualTo(0.0).Within(Tolerance));
+
+            var timeExhausted = new ReputationInputs(
+                passengersTransported: 10,
+                passengerObjective: 10,
+                incidents: IncidentTally.Empty,
+                redZoneSeconds: 0.0,
+                dailyEventReputationDelta: 0.0,
+                routeCompleted: true,
+                remainingGameMinutes: 0.0,
+                totalShiftGameMinutes: 180.0);
+            Assert.That(engine.Evaluate(50.0, timeExhausted).TimeBonusComponent, Is.EqualTo(0.0).Within(Tolerance));
+
+            var routeNotCompleted = new ReputationInputs(
+                passengersTransported: 10,
+                passengerObjective: 10,
+                incidents: IncidentTally.Empty,
+                redZoneSeconds: 0.0,
+                dailyEventReputationDelta: 0.0,
+                routeCompleted: false,
+                remainingGameMinutes: 60.0,
+                totalShiftGameMinutes: 180.0);
+            Assert.That(engine.Evaluate(50.0, routeNotCompleted).TimeBonusComponent, Is.EqualTo(0.0).Within(Tolerance));
         }
 
         private static ReputationTuning CustomReputation(

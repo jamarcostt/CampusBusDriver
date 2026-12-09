@@ -177,18 +177,18 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(controller.HandleBusContact(bus), Is.False);
             Assert.That(session.Incidents.Tally.PedestrianRunOvers, Is.EqualTo(0));
 
-            // Con autobús a >= 3 km/h sí se registra atropello (+40 estrés).
+            // Con autobús a >= 3 km/h sí se registra atropello (+30 estrés).
             busRb.linearVelocity = new Vector3(0f, 0f, 20f / 3.6f);
             Assert.That(controller.HandleBusContact(bus), Is.True);
             Assert.That(controller.CurrentPhase, Is.EqualTo(PedestrianCrossingPhase.KnockedDown));
             Assert.That(controller.Visual.IsKnockedDown, Is.True);
             Assert.That(session.Incidents.Tally.PedestrianRunOvers, Is.EqualTo(1));
-            Assert.That(session.CurrentStress, Is.EqualTo(40.0).Within(Tolerance));
+            Assert.That(session.CurrentStress, Is.EqualTo(30.0).Within(Tolerance));
 
             // Un segundo contacto inmediato durante KnockedDown queda bloqueado.
             Assert.That(controller.HandleBusContact(bus), Is.False);
             Assert.That(session.Incidents.Tally.PedestrianRunOvers, Is.EqualTo(1));
-            Assert.That(session.CurrentStress, Is.EqualTo(40.0).Within(Tolerance));
+            Assert.That(session.CurrentStress, Is.EqualTo(30.0).Within(Tolerance));
         }
 
         [Test]

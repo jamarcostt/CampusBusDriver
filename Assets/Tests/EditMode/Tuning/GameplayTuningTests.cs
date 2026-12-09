@@ -18,25 +18,25 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
         {
             GameplayTuning tuning = GameplayTuning.Default;
 
-            Assert.That(tuning.Reputation.ShortfallPenaltyPoints, Is.EqualTo(10.0).Within(Tolerance));
-            Assert.That(tuning.Reputation.ObjectiveMetBaseBonus, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(tuning.Reputation.ShortfallPenaltyPoints, Is.EqualTo(7.0).Within(Tolerance));
+            Assert.That(tuning.Reputation.ObjectiveMetBaseBonus, Is.EqualTo(6.0).Within(Tolerance));
             Assert.That(tuning.Reputation.ExtraBonusPerExtraRatio, Is.EqualTo(12.0).Within(Tolerance));
-            Assert.That(tuning.Reputation.MaxExtraRatio, Is.EqualTo(1.0 / 3.0).Within(Tolerance));
-            Assert.That(tuning.Reputation.MinShiftDelta, Is.EqualTo(-15.0).Within(Tolerance));
+            Assert.That(tuning.Reputation.MaxExtraRatio, Is.EqualTo(0.50).Within(Tolerance));
+            Assert.That(tuning.Reputation.MinShiftDelta, Is.EqualTo(-12.0).Within(Tolerance));
             Assert.That(tuning.Reputation.MaxShiftDelta, Is.EqualTo(12.0).Within(Tolerance));
             Assert.That(tuning.Reputation.InitialReputation, Is.EqualTo(50.0).Within(Tolerance));
             Assert.That(tuning.Reputation.MinReputation, Is.EqualTo(0.0).Within(Tolerance));
             Assert.That(tuning.Reputation.MaxReputation, Is.EqualTo(100.0).Within(Tolerance));
             Assert.That(tuning.Reputation.AbandonPenalty, Is.EqualTo(5.0).Within(Tolerance));
 
-            Assert.That(tuning.Incidents.MispositionedStopPenalty, Is.EqualTo(0.5).Within(Tolerance));
-            Assert.That(tuning.Incidents.ImproperDeparturePenalty, Is.EqualTo(1.0).Within(Tolerance));
-            Assert.That(tuning.Incidents.SkippedStopPenalty, Is.EqualTo(3.0).Within(Tolerance));
-            Assert.That(tuning.Incidents.CollisionPenalty, Is.EqualTo(4.0).Within(Tolerance));
-            Assert.That(tuning.Incidents.PedestrianRunOverPenalty, Is.EqualTo(8.0).Within(Tolerance));
-            Assert.That(tuning.Incidents.SpeedingEpisodePenalty, Is.EqualTo(1.0).Within(Tolerance));
+            Assert.That(tuning.Incidents.MispositionedStopPenalty, Is.EqualTo(0.4).Within(Tolerance));
+            Assert.That(tuning.Incidents.ImproperDeparturePenalty, Is.EqualTo(0.75).Within(Tolerance));
+            Assert.That(tuning.Incidents.SkippedStopPenalty, Is.EqualTo(1.5).Within(Tolerance));
+            Assert.That(tuning.Incidents.CollisionPenalty, Is.EqualTo(2.0).Within(Tolerance));
+            Assert.That(tuning.Incidents.PedestrianRunOverPenalty, Is.EqualTo(6.0).Within(Tolerance));
+            Assert.That(tuning.Incidents.SpeedingEpisodePenalty, Is.EqualTo(0.5).Within(Tolerance));
 
-            Assert.That(tuning.Passengers.ObjectiveRatio, Is.EqualTo(0.75).Within(Tolerance));
+            Assert.That(tuning.Passengers.ObjectiveRatio, Is.EqualTo(0.65).Within(Tolerance));
             Assert.That(tuning.Passengers.BusCapacity, Is.EqualTo(40));
             Assert.That(tuning.Passengers.BoardingSecondsPerPassenger, Is.EqualTo(0.5).Within(Tolerance));
             Assert.That(tuning.Passengers.AlightingSecondsPerPassenger, Is.EqualTo(0.5).Within(Tolerance));
@@ -48,23 +48,23 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
 
             Assert.That(tuning.Shift.ShiftStart, Is.EqualTo(new GameTime(9, 0)));
             Assert.That(tuning.Shift.ShiftEnd, Is.EqualTo(new GameTime(12, 0)));
-            Assert.That(tuning.Shift.GameMinutesPerRealSecond, Is.EqualTo(0.25).Within(Tolerance));
+            Assert.That(tuning.Shift.GameMinutesPerRealSecond, Is.EqualTo(0.15).Within(Tolerance));
             Assert.That(tuning.Shift.SpeedingLimitKmh, Is.EqualTo(90.0).Within(Tolerance));
-            Assert.That(tuning.Shift.SpeedingEpisodeSeconds, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(tuning.Shift.SpeedingEpisodeSeconds, Is.EqualTo(6.0).Within(Tolerance));
 
             Assert.That(tuning.Stress.MinStress, Is.EqualTo(0.0).Within(Tolerance));
             Assert.That(tuning.Stress.MaxStress, Is.EqualTo(100.0).Within(Tolerance));
             Assert.That(tuning.Stress.YellowThreshold, Is.EqualTo(50.0).Within(Tolerance));
             Assert.That(tuning.Stress.RedThreshold, Is.EqualTo(80.0).Within(Tolerance));
-            Assert.That(tuning.Stress.HornIncrease, Is.EqualTo(5.0).Within(Tolerance));
-            Assert.That(tuning.Stress.SpeedingIncreasePerSecond, Is.EqualTo(1.5).Within(Tolerance));
-            Assert.That(tuning.Stress.CollisionIncrease, Is.EqualTo(15.0).Within(Tolerance));
-            Assert.That(tuning.Stress.PedestrianRunOverIncrease, Is.EqualTo(40.0).Within(Tolerance));
+            Assert.That(tuning.Stress.HornIncrease, Is.EqualTo(4.0).Within(Tolerance));
+            Assert.That(tuning.Stress.SpeedingIncreasePerSecond, Is.EqualTo(0.8).Within(Tolerance));
+            Assert.That(tuning.Stress.CollisionIncrease, Is.EqualTo(10.0).Within(Tolerance));
+            Assert.That(tuning.Stress.PedestrianRunOverIncrease, Is.EqualTo(30.0).Within(Tolerance));
             Assert.That(tuning.Stress.ComfortReductionPerLevel, Is.EqualTo(0.10).Within(Tolerance));
             Assert.That(tuning.Stress.MaxComfortLevel, Is.EqualTo(5));
-            Assert.That(tuning.Stress.GoodStopReduction, Is.EqualTo(8.0).Within(Tolerance));
-            Assert.That(tuning.Stress.CleanTimeReductionPerSecond, Is.EqualTo(0.5).Within(Tolerance));
-            Assert.That(tuning.Stress.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.05).Within(Tolerance));
+            Assert.That(tuning.Stress.GoodStopReduction, Is.EqualTo(10.0).Within(Tolerance));
+            Assert.That(tuning.Stress.CleanTimeReductionPerSecond, Is.EqualTo(0.6).Within(Tolerance));
+            Assert.That(tuning.Stress.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.03).Within(Tolerance));
 
             Assert.That(tuning.Horn.BaseCooldownSeconds, Is.EqualTo(30.0).Within(Tolerance));
             Assert.That(tuning.Horn.CooldownReductionPerLevel, Is.EqualTo(3.0).Within(Tolerance));
@@ -201,7 +201,7 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
 
             Assert.That(custom.Reputation.InitialReputation, Is.EqualTo(70.0).Within(Tolerance));
             Assert.That(GameplayTuning.Default.Reputation.InitialReputation, Is.EqualTo(50.0).Within(Tolerance));
-            Assert.That(GameplayTuning.Default.Reputation.ShortfallPenaltyPoints, Is.EqualTo(10.0).Within(Tolerance));
+            Assert.That(GameplayTuning.Default.Reputation.ShortfallPenaltyPoints, Is.EqualTo(7.0).Within(Tolerance));
         }
 
         [Test]
@@ -261,15 +261,15 @@ namespace CampusBusDriver.Tests.EditMode.Tuning
             Assert.That(stress.MaxStress, Is.EqualTo(100.0).Within(Tolerance));
             Assert.That(stress.YellowThreshold, Is.EqualTo(50.0).Within(Tolerance));
             Assert.That(stress.RedThreshold, Is.EqualTo(80.0).Within(Tolerance));
-            Assert.That(stress.HornIncrease, Is.EqualTo(5.0).Within(Tolerance));
-            Assert.That(stress.SpeedingIncreasePerSecond, Is.EqualTo(1.5).Within(Tolerance));
-            Assert.That(stress.CollisionIncrease, Is.EqualTo(15.0).Within(Tolerance));
-            Assert.That(stress.PedestrianRunOverIncrease, Is.EqualTo(40.0).Within(Tolerance));
+            Assert.That(stress.HornIncrease, Is.EqualTo(4.0).Within(Tolerance));
+            Assert.That(stress.SpeedingIncreasePerSecond, Is.EqualTo(0.8).Within(Tolerance));
+            Assert.That(stress.CollisionIncrease, Is.EqualTo(10.0).Within(Tolerance));
+            Assert.That(stress.PedestrianRunOverIncrease, Is.EqualTo(30.0).Within(Tolerance));
             Assert.That(stress.ComfortReductionPerLevel, Is.EqualTo(0.10).Within(Tolerance));
             Assert.That(stress.MaxComfortLevel, Is.EqualTo(5));
-            Assert.That(stress.GoodStopReduction, Is.EqualTo(8.0).Within(Tolerance));
-            Assert.That(stress.CleanTimeReductionPerSecond, Is.EqualTo(0.5).Within(Tolerance));
-            Assert.That(stress.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.05).Within(Tolerance));
+            Assert.That(stress.GoodStopReduction, Is.EqualTo(10.0).Within(Tolerance));
+            Assert.That(stress.CleanTimeReductionPerSecond, Is.EqualTo(0.6).Within(Tolerance));
+            Assert.That(stress.RedZoneReputationPenaltyPerSecond, Is.EqualTo(0.03).Within(Tolerance));
         }
 
         [Test]

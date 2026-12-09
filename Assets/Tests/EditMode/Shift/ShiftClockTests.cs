@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Tuning;
 using NUnit.Framework;
@@ -44,25 +45,25 @@ namespace CampusBusDriver.Tests.EditMode.Shift
         {
             ShiftClock oneMinute = CreateClock();
             oneMinute.Start();
-            oneMinute.Advance(4.0);
-            Assert.That(oneMinute.ElapsedGameMinutes, Is.EqualTo(1.0).Within(Tolerance));
-            Assert.That(oneMinute.CurrentGameTime, Is.EqualTo(new GameTime(9, 1)));
+            oneMinute.Advance(20.0);
+            Assert.That(oneMinute.ElapsedGameMinutes, Is.EqualTo(3.0).Within(Tolerance));
+            Assert.That(oneMinute.CurrentGameTime, Is.EqualTo(new GameTime(9, 3)));
 
             ShiftClock sixty = CreateClock();
             sixty.Start();
-            sixty.Advance(240.0);
+            sixty.Advance(400.0);
             Assert.That(sixty.ElapsedGameMinutes, Is.EqualTo(60.0).Within(Tolerance));
             Assert.That(sixty.CurrentGameTime, Is.EqualTo(new GameTime(10, 0)));
 
             ShiftClock ninety = CreateClock();
             ninety.Start();
-            ninety.Advance(360.0);
+            ninety.Advance(600.0);
             Assert.That(ninety.CurrentGameTime, Is.EqualTo(new GameTime(10, 30)));
 
             ShiftClock halfSecond = CreateClock();
             halfSecond.Start();
             halfSecond.Advance(0.5);
-            Assert.That(halfSecond.ElapsedGameMinutes, Is.EqualTo(0.125).Within(Tolerance));
+            Assert.That(halfSecond.ElapsedGameMinutes, Is.EqualTo(0.075).Within(Tolerance));
         }
 
         [Test]
@@ -87,7 +88,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             ShiftClock clock = CreateClock();
             clock.Start();
 
-            clock.Advance(720.0);
+            clock.Advance(1200.0);
 
             Assert.That(clock.State, Is.EqualTo(ShiftClockState.Finished));
             Assert.That(clock.CurrentGameTime, Is.EqualTo(new GameTime(12, 0)));
@@ -103,7 +104,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             clock.ShiftEnded += _ => count++;
 
             clock.Start();
-            clock.Advance(800.0);
+            clock.Advance(1300.0);
             Assert.That(count, Is.EqualTo(1));
 
             clock.Advance(10.0);
@@ -117,7 +118,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             int count = 0;
             clock.ShiftEnded += _ => count++;
             clock.Start();
-            clock.Advance(800.0);
+            clock.Advance(1300.0);
 
             double elapsed = clock.ElapsedGameMinutes;
             GameTime time = clock.CurrentGameTime;
@@ -138,7 +139,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             double previous = 0.0;
             for (int i = 1; i <= 6; i++)
             {
-                clock.Advance(120.0);
+                clock.Advance(200.0);
                 double progress = clock.Progress01;
 
                 Assert.That(progress, Is.GreaterThanOrEqualTo(previous));
@@ -174,7 +175,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             int endedCount = 0;
             clock.ShiftEnded += _ => endedCount++;
             clock.Start();
-            clock.Advance(800.0);
+            clock.Advance(1300.0);
             Assert.That(endedCount, Is.EqualTo(1));
 
             clock.Reset();
@@ -184,7 +185,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             Assert.That(clock.RemainingGameMinutes, Is.EqualTo(180.0).Within(Tolerance));
 
             clock.Start();
-            clock.Advance(800.0);
+            clock.Advance(1300.0);
 
             Assert.That(endedCount, Is.EqualTo(2));
         }
@@ -205,7 +206,7 @@ namespace CampusBusDriver.Tests.EditMode.Shift
         {
             ShiftClock clock = CreateClock();
             clock.Start();
-            clock.Advance(180.0);
+            clock.Advance(300.0);
 
             ShiftClockSnapshot snapshot = clock.Snapshot;
 
@@ -214,6 +215,56 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             Assert.That(snapshot.ElapsedGameMinutes, Is.EqualTo(45.0).Within(Tolerance));
             Assert.That(snapshot.RemainingGameMinutes, Is.EqualTo(135.0).Within(Tolerance));
             Assert.That(snapshot.Progress01, Is.EqualTo(0.25).Within(Tolerance));
+        }
+
+        [Test]
+        public void CompleteEarly_PreservesRemainingMinutesAndFiresShiftEndedOnce()
+        {
+            ShiftClock clock = CreateClock();
+            int endedCount = 0;
+            ShiftClockSnapshot endedSnapshot = default;
+            clock.ShiftEnded += s =>
+            {
+                endedCount++;
+                endedSnapshot = s;
+            };
+
+            clock.Start();
+            clock.Advance(400.0); // 60 min transcurridos -> quedan 120 min
+
+            clock.CompleteEarly();
+            clock.CompleteEarly(); // Segunda llamada debe ser idempotente
+
+            Assert.That(clock.State, Is.EqualTo(ShiftClockState.Finished));
+            Assert.That(clock.ElapsedGameMinutes, Is.EqualTo(60.0).Within(Tolerance));
+            Assert.That(clock.RemainingGameMinutes, Is.EqualTo(120.0).Within(Tolerance));
+            Assert.That(endedCount, Is.EqualTo(1));
+            Assert.That(endedSnapshot.RemainingGameMinutes, Is.EqualTo(120.0).Within(Tolerance));
+        }
+
+        [Test]
+        public void VariableSchedule_Covers21HalfHourSlotsBetween0900And2200()
+        {
+            ShiftTuning tuning = ShiftTuning.Default;
+            var slots = new HashSet<string>();
+
+            for (int seed = 0; seed < 500; seed++)
+            {
+                ShiftSchedule first = ShiftSchedule.SelectVariableSchedule(seed, tuning);
+                ShiftSchedule second = ShiftSchedule.SelectVariableSchedule(seed, tuning);
+
+                Assert.That(first, Is.EqualTo(second));
+                Assert.That(first.DurationGameMinutes, Is.EqualTo(180.0).Within(Tolerance));
+                Assert.That(first.Start.TotalMinutes % 30, Is.EqualTo(0));
+                Assert.That(first.Start.TotalMinutes, Is.InRange(9 * 60, 19 * 60));
+                Assert.That(first.End.TotalMinutes, Is.InRange(12 * 60, 22 * 60));
+
+                slots.Add(first.FormatRange24h());
+            }
+
+            Assert.That(slots.Count, Is.EqualTo(21));
+            Assert.That(slots, Does.Contain("09:00 - 12:00"));
+            Assert.That(slots, Does.Contain("19:00 - 22:00"));
         }
     }
 }

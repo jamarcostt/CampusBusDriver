@@ -25,7 +25,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
         {
             double result = IncidentReputationComponent.Calculate(
                 IncidentTally.Empty.WithMispositionedStop(), IncidentTuning.Default);
-            Assert.That(result, Is.EqualTo(-0.5).Within(Tolerance));
+            Assert.That(result, Is.EqualTo(-0.4).Within(Tolerance));
         }
 
         [Test]
@@ -33,7 +33,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
         {
             double result = IncidentReputationComponent.Calculate(
                 IncidentTally.Empty.WithImproperDeparture(), IncidentTuning.Default);
-            Assert.That(result, Is.EqualTo(-1.0).Within(Tolerance));
+            Assert.That(result, Is.EqualTo(-0.75).Within(Tolerance));
         }
 
         [Test]
@@ -41,7 +41,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
         {
             double result = IncidentReputationComponent.Calculate(
                 IncidentTally.Empty.WithSkippedStop(), IncidentTuning.Default);
-            Assert.That(result, Is.EqualTo(-3.0).Within(Tolerance));
+            Assert.That(result, Is.EqualTo(-1.5).Within(Tolerance));
         }
 
         [Test]
@@ -49,7 +49,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
         {
             double result = IncidentReputationComponent.Calculate(
                 IncidentTally.Empty.WithCollision(), IncidentTuning.Default);
-            Assert.That(result, Is.EqualTo(-4.0).Within(Tolerance));
+            Assert.That(result, Is.EqualTo(-2.0).Within(Tolerance));
         }
 
         [Test]
@@ -57,7 +57,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
         {
             double result = IncidentReputationComponent.Calculate(
                 IncidentTally.Empty.WithPedestrianRunOver(), IncidentTuning.Default);
-            Assert.That(result, Is.EqualTo(-8.0).Within(Tolerance));
+            Assert.That(result, Is.EqualTo(-6.0).Within(Tolerance));
         }
 
         [Test]
@@ -65,7 +65,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
         {
             double result = IncidentReputationComponent.Calculate(
                 IncidentTally.Empty.WithSpeedingEpisode(), IncidentTuning.Default);
-            Assert.That(result, Is.EqualTo(-1.0).Within(Tolerance));
+            Assert.That(result, Is.EqualTo(-0.5).Within(Tolerance));
         }
 
         [Test]
@@ -81,7 +81,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
 
             double result = IncidentReputationComponent.Calculate(tally, IncidentTuning.Default);
 
-            Assert.That(result, Is.EqualTo(-17.5).Within(Tolerance));
+            Assert.That(result, Is.EqualTo(-11.15).Within(Tolerance));
         }
 
         [Test]
@@ -89,7 +89,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
         {
             double result = IncidentReputationComponent.Calculate(
                 IncidentTally.Empty.WithSkippedStop(2), IncidentTuning.Default);
-            Assert.That(result, Is.EqualTo(-6.0).Within(Tolerance));
+            Assert.That(result, Is.EqualTo(-3.0).Within(Tolerance));
         }
 
         [Test]
