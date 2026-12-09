@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
@@ -7,8 +8,12 @@ using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Incidents;
 using CampusBusDriver.Core.Passengers;
 using CampusBusDriver.Core.Reputation;
+using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Stress;
+using CampusBusDriver.Core.Traffic.Simulation;
+using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Environment;
 using CampusBusDriver.Runtime.NPCs;
 using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Session;
@@ -296,6 +301,106 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(summaryReputation.text, Does.Contain("+1.0 pts"));
             Assert.That(summaryDailyEvent.text, Does.Contain(session.ActiveDailyEvent.Title));
             Assert.That(summaryDailyEvent.text, Does.Contain("+1.0 pts"));
+        }
+
+        [Test]
+        public void ShiftSessionController_VariableSchedule_MatchesSelectVariableScheduleForDay_WhenEnabled()
+        {
+            const int seed = 13579;
+            var (variableSession, _, _) = CreateSimulationRig(initializeNow: false);
+            variableSession.ConfigureScheduleForTest(useVariableSchedule: true);
+            variableSession.Initialize(seed: seed, dailyEventId: "NONE");
+
+            ShiftSchedule expectedVariable = ShiftSchedule.SelectVariableScheduleForDay(
+                seed,
+                GameplayTuning.Default.Shift);
+            Assert.That(variableSession.ActiveSchedule, Is.EqualTo(expectedVariable));
+
+            var (fixedSession, _, _) = CreateSimulationRig(initializeNow: false);
+            fixedSession.ConfigureScheduleForTest(useVariableSchedule: false);
+            fixedSession.Initialize(seed: seed, dailyEventId: "NONE");
+
+            ShiftSchedule expectedFixed = ShiftSchedule.FromTuning(GameplayTuning.Default.Shift);
+            Assert.That(fixedSession.ActiveSchedule, Is.EqualTo(expectedFixed));
+        }
+
+        [Test]
+        public void ShiftSessionController_DailyEventModifiers_ApplyToSpeedLimitPedestriansTrafficAndReputation()
+        {
+            var (baselineSession, baselineBus, _) = CreateSimulationRig(dailyEventId: "NONE", seed: 42);
+            var (rainySession, rainyBus, _) = CreateSimulationRig(dailyEventId: "RAINY_DAY", seed: 42);
+            var (festivalSession, _, _) = CreateSimulationRig(dailyEventId: "UNIVERSITY_FESTIVAL", seed: 42);
+
+            // Límite de velocidad inicial con SpeedLimitOffsetKmh de RAINY_DAY (-15 km/h)
+            Assert.That(rainySession.ActiveDailyEvent.SpeedLimitOffsetKmh, Is.EqualTo(-15.0).Within(Tolerance));
+            Assert.That(
+                rainySession.CurrentRoadSpeedLimitKmh,
+                Is.EqualTo(baselineSession.CurrentRoadSpeedLimitKmh - 15f).Within(0.01f));
+            Assert.That(rainyBus.SpeedLimiterTargetKmh, Is.EqualTo(rainySession.CurrentRoadSpeedLimitKmh).Within(0.01f));
+            Assert.That(baselineBus.SpeedLimiterTargetKmh, Is.EqualTo(baselineSession.CurrentRoadSpeedLimitKmh).Within(0.01f));
+
+            // Multiplicadores de peatones y densidad de tráfico
+            Assert.That(rainySession.PedestrianActivityMultiplier, Is.EqualTo(0.85).Within(Tolerance));
+            Assert.That(rainySession.TrafficDensityMultiplier, Is.EqualTo(1.30).Within(Tolerance));
+            Assert.That(festivalSession.PedestrianActivityMultiplier, Is.EqualTo(1.5).Within(Tolerance));
+            Assert.That(festivalSession.TrafficDensityMultiplier, Is.EqualTo(1.15).Within(Tolerance));
+            Assert.That(festivalSession.ActiveDailyEvent.ReputationDelta, Is.EqualTo(1.0).Within(Tolerance));
+            Assert.That(festivalSession.ActiveDailyEvent.PassengerDemandMultiplier, Is.EqualTo(1.25).Within(Tolerance));
+            Assert.That(festivalSession.Passengers.TotalGenerated, Is.GreaterThan(baselineSession.Passengers.TotalGenerated));
+
+            // TrafficSimulationTuning.WithEventModifiers aplica TrafficDensityMultiplier y SpeedLimitOffsetKmh
+            TrafficSimulationTuning baseTraffic = TrafficSimulationTuning.Default;
+            TrafficSimulationTuning rainyTraffic = baseTraffic.WithEventModifiers(
+                rainySession.TrafficDensityMultiplier,
+                rainySession.ActiveDailyEvent.SpeedLimitOffsetKmh,
+                poolCapacity: 24);
+            Assert.That(rainyTraffic.TargetActiveVehicles, Is.GreaterThan(baseTraffic.TargetActiveVehicles));
+            Assert.That(rainyTraffic.InitialPrepopulateCount, Is.GreaterThan(baseTraffic.InitialPrepopulateCount));
+        }
+
+        [Test]
+        public void DayNightLightingController_DetectsRainyDayFromActiveDailyEventId()
+        {
+            var (clearSession, _, _) = CreateSimulationRig(dailyEventId: "NONE", seed: 42);
+            var (rainySession, _, _) = CreateSimulationRig(dailyEventId: "RAINY_DAY", seed: 42);
+
+            var clearLightGo = new GameObject("ClearSunLight");
+            _createdObjects.Add(clearLightGo);
+            Light clearSun = clearLightGo.AddComponent<Light>();
+            clearSun.type = LightType.Directional;
+
+            var clearLightingGo = new GameObject("ClearLighting");
+            _createdObjects.Add(clearLightingGo);
+            var clearLighting = clearLightingGo.AddComponent<DayNightLightingController>();
+            clearLighting.ConfigureForTest(clearSession, clearSun, null, null, null);
+
+            var rainyLightGo = new GameObject("RainySunLight");
+            _createdObjects.Add(rainyLightGo);
+            Light rainySun = rainyLightGo.AddComponent<Light>();
+            rainySun.type = LightType.Directional;
+
+            var rainyLightingGo = new GameObject("RainyLighting");
+            _createdObjects.Add(rainyLightingGo);
+            var rainyLighting = rainyLightingGo.AddComponent<DayNightLightingController>();
+            rainyLighting.ConfigureForTest(rainySession, rainySun, null, null, null);
+
+            MethodInfo startMethod = typeof(DayNightLightingController).GetMethod(
+                "Start",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo isRainyMethod = typeof(DayNightLightingController).GetMethod(
+                "IsRainyDayActive",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+
+            Assert.That(startMethod, Is.Not.Null);
+            Assert.That(isRainyMethod, Is.Not.Null);
+
+            startMethod.Invoke(clearLighting, null);
+            startMethod.Invoke(rainyLighting, null);
+
+            Assert.That((bool)isRainyMethod.Invoke(clearLighting, null), Is.False);
+            Assert.That((bool)isRainyMethod.Invoke(rainyLighting, null), Is.True);
+            Assert.That(rainyLighting.CurrentSnapshot.SunIntensity, Is.LessThan(clearLighting.CurrentSnapshot.SunIntensity));
+            Assert.That(rainyLighting.CurrentSnapshot.FogEndDistance, Is.LessThan(clearLighting.CurrentSnapshot.FogEndDistance));
         }
     }
 }
