@@ -71,8 +71,15 @@ namespace CampusBusDriver.Core.Reputation
             double incident = IncidentReputationComponent.Calculate(inputs.Incidents, _incidentTuning);
             double stress = StressReputationComponent.Calculate(inputs.RedZoneSeconds, _stressTuning);
             double dailyEvent = DailyEventReputationComponent.Calculate(inputs.DailyEventReputationDelta);
+            double timeBonus = TimeBonusReputationComponent.Calculate(
+                inputs.RouteCompleted,
+                inputs.PassengersTransported,
+                inputs.PassengerObjective,
+                inputs.RemainingGameMinutes,
+                inputs.TotalShiftGameMinutes,
+                _reputationTuning);
 
-            double raw = passenger + incident + stress + dailyEvent;
+            double raw = passenger + incident + stress + dailyEvent + timeBonus;
 
             double clamped = Clamp(raw, _reputationTuning.MinShiftDelta, _reputationTuning.MaxShiftDelta);
 
@@ -86,6 +93,7 @@ namespace CampusBusDriver.Core.Reputation
                 incident,
                 stress,
                 dailyEvent,
+                timeBonus,
                 raw,
                 clamped,
                 previous,

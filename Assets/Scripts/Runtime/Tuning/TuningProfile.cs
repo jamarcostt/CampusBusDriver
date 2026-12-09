@@ -13,19 +13,19 @@ namespace CampusBusDriver.Runtime.Tuning
     {
         [Header("Reputation Tuning (REP-01..REP-10)")]
         [Tooltip("Penalización máxima por no alcanzar el objetivo de pasajeros (REP-05).")]
-        [SerializeField] private double _shortfallPenaltyPoints = 10.0;
+        [SerializeField] private double _shortfallPenaltyPoints = 7.0;
 
         [Tooltip("Bonus base al alcanzar el objetivo de pasajeros (REP-05).")]
-        [SerializeField] private double _objectiveMetBaseBonus = 3.0;
+        [SerializeField] private double _objectiveMetBaseBonus = 6.0;
 
         [Tooltip("Puntos extra por cada 100 % adicional sobre el objetivo (REP-05).")]
         [SerializeField] private double _extraBonusPerExtraRatio = 12.0;
 
         [Tooltip("Tope del ratio extra aplicable al bonus (REP-05).")]
-        [SerializeField] private double _maxExtraRatio = 0.33;
+        [SerializeField] private double _maxExtraRatio = 0.50;
 
         [Tooltip("Cambio mínimo de reputación por jornada (REP-09).")]
-        [SerializeField] private double _minShiftDelta = -15.0;
+        [SerializeField] private double _minShiftDelta = -12.0;
 
         [Tooltip("Cambio máximo de reputación por jornada (REP-09).")]
         [SerializeField] private double _maxShiftDelta = 12.0;
@@ -42,38 +42,44 @@ namespace CampusBusDriver.Runtime.Tuning
         [Tooltip("Penalización fija por abandonar el turno (REP-10).")]
         [SerializeField] private double _abandonPenalty = 5.0;
 
+        [Tooltip("Puntos máximos de bonificación por tiempo sobrante al completar la ruta.")]
+        [SerializeField] private double _maxTimeBonusPoints = 3.0;
+
+        [Tooltip("Ratio mínimo de tiempo restante para obtener el 100 % de la bonificación temporal.")]
+        [SerializeField] private double _fullBonusRemainingRatio = 0.25;
+
         [Header("Incident Tuning (REP-06)")]
         [Tooltip("Penalización por parada mal posicionada.")]
-        [SerializeField] private double _mispositionedStopPenalty = 0.5;
+        [SerializeField] private double _mispositionedStopPenalty = 0.4;
 
         [Tooltip("Penalización por arranque indebido con puertas abiertas.")]
-        [SerializeField] private double _improperDeparturePenalty = 1.0;
+        [SerializeField] private double _improperDeparturePenalty = 0.75;
 
         [Tooltip("Penalización por parada saltada.")]
-        [SerializeField] private double _skippedStopPenalty = 3.0;
+        [SerializeField] private double _skippedStopPenalty = 1.5;
 
         [Tooltip("Penalización por colisión.")]
-        [SerializeField] private double _collisionPenalty = 4.0;
+        [SerializeField] private double _collisionPenalty = 2.0;
 
         [Tooltip("Penalización por atropello de peatón.")]
-        [SerializeField] private double _pedestrianRunOverPenalty = 8.0;
+        [SerializeField] private double _pedestrianRunOverPenalty = 6.0;
 
         [Tooltip("Penalización por episodio de exceso de velocidad.")]
-        [SerializeField] private double _speedingEpisodePenalty = 1.0;
+        [SerializeField] private double _speedingEpisodePenalty = 0.5;
 
         [Header("Passenger Tuning (JUG-11..JUG-12)")]
         [Tooltip("Fracción del total generado que se exige como objetivo (JUG-12).")]
         [Range(0.01f, 1f)]
-        [SerializeField] private double _objectiveRatio = 0.75;
+        [SerializeField] private double _objectiveRatio = 0.65;
 
         [Tooltip("Capacidad máxima de pasajeros del autobús.")]
         [SerializeField] private int _busCapacity = 40;
 
         [Tooltip("Segundos reales por pasajero al subir.")]
-        [SerializeField] private double _boardingSecondsPerPassenger = 1.5;
+        [SerializeField] private double _boardingSecondsPerPassenger = 0.5;
 
         [Tooltip("Segundos reales por pasajero al bajar.")]
-        [SerializeField] private double _alightingSecondsPerPassenger = 1.0;
+        [SerializeField] private double _alightingSecondsPerPassenger = 0.5;
 
         [Tooltip("Mínimo de pasajeros generados por parada (JUG-11).")]
         [SerializeField] private int _minPassengersPerStop = 1;
@@ -95,13 +101,25 @@ namespace CampusBusDriver.Runtime.Tuning
         [SerializeField] private int _shiftEndMinute = 0;
 
         [Tooltip("Minutos de juego transcurridos por cada segundo real.")]
-        [SerializeField] private double _gameMinutesPerRealSecond = 0.25;
+        [SerializeField] private double _gameMinutesPerRealSecond = 0.15;
 
         [Tooltip("Límite de velocidad en km/h para considerar exceso.")]
         [SerializeField] private double _speedingLimitKmh = 90.0;
 
         [Tooltip("Duración mínima del exceso de velocidad en segundos reales.")]
-        [SerializeField] private double _speedingEpisodeSeconds = 3.0;
+        [SerializeField] private double _speedingEpisodeSeconds = 6.0;
+
+        [Tooltip("Hora mínima de inicio para horarios variables (24h).")]
+        [SerializeField] private int _variableStartMinHour = 9;
+
+        [Tooltip("Hora máxima de inicio para horarios variables (24h).")]
+        [SerializeField] private int _variableStartMaxHour = 19;
+
+        [Tooltip("Paso en minutos entre franjas de inicio variables.")]
+        [SerializeField] private int _variableStartStepMinutes = 30;
+
+        [Tooltip("Duración estándar de la jornada en minutos de juego para horarios variables.")]
+        [SerializeField] private int _durationGameMinutes = 180;
 
         [Header("Stop Tuning (JUG-17..JUG-21)")]
         [Tooltip("Velocidad (km/h) por debajo de la cual se considera detenido el autobús.")]
@@ -124,16 +142,16 @@ namespace CampusBusDriver.Runtime.Tuning
         [SerializeField] private double _redThreshold = 80.0;
 
         [Tooltip("Subida base de estrés por uso del claxon (EST-05).")]
-        [SerializeField] private double _hornIncrease = 5.0;
+        [SerializeField] private double _hornIncrease = 4.0;
 
         [Tooltip("Subida base de estrés por segundo real con exceso de velocidad (EST-05).")]
-        [SerializeField] private double _speedingIncreasePerSecond = 1.5;
+        [SerializeField] private double _speedingIncreasePerSecond = 0.8;
 
         [Tooltip("Subida base de estrés por colisión (EST-05).")]
-        [SerializeField] private double _collisionIncrease = 15.0;
+        [SerializeField] private double _collisionIncrease = 10.0;
 
         [Tooltip("Subida base de estrés por atropello de peatón (EST-05).")]
-        [SerializeField] private double _pedestrianRunOverIncrease = 40.0;
+        [SerializeField] private double _pedestrianRunOverIncrease = 30.0;
 
         [Tooltip("Fracción de reducción de subidas por cada nivel de Comodidad (EST-05).")]
         [SerializeField] private double _comfortReductionPerLevel = 0.10;
@@ -142,13 +160,13 @@ namespace CampusBusDriver.Runtime.Tuning
         [SerializeField] private int _maxComfortLevel = 5;
 
         [Tooltip("Reducción de estrés por parada bien hecha (EST-06).")]
-        [SerializeField] private double _goodStopReduction = 8.0;
+        [SerializeField] private double _goodStopReduction = 10.0;
 
         [Tooltip("Reducción de estrés por segundo real sin eventos de subida ni exceso de velocidad (EST-06).")]
-        [SerializeField] private double _cleanTimeReductionPerSecond = 0.5;
+        [SerializeField] private double _cleanTimeReductionPerSecond = 0.6;
 
         [Tooltip("Penalización de reputación por segundo real en zona roja (REP-07).")]
-        [SerializeField] private double _redZoneReputationPenaltyPerSecond = 0.05;
+        [SerializeField] private double _redZoneReputationPenaltyPerSecond = 0.03;
 
         [Header("Horn Tuning (JUG-03, ECO-10)")]
         [Tooltip("Tiempo de enfriamiento base del claxon en segundos reales (JUG-03).")]
@@ -236,6 +254,8 @@ namespace CampusBusDriver.Runtime.Tuning
         public double MinReputation => _minReputation;
         public double MaxReputation => _maxReputation;
         public double AbandonPenalty => _abandonPenalty;
+        public double MaxTimeBonusPoints => _maxTimeBonusPoints;
+        public double FullBonusRemainingRatio => _fullBonusRemainingRatio;
 
         public double MispositionedStopPenalty => _mispositionedStopPenalty;
         public double ImproperDeparturePenalty => _improperDeparturePenalty;
@@ -258,6 +278,10 @@ namespace CampusBusDriver.Runtime.Tuning
         public double GameMinutesPerRealSecond => _gameMinutesPerRealSecond;
         public double SpeedingLimitKmh => _speedingLimitKmh;
         public double SpeedingEpisodeSeconds => _speedingEpisodeSeconds;
+        public int VariableStartMinHour => _variableStartMinHour;
+        public int VariableStartMaxHour => _variableStartMaxHour;
+        public int VariableStartStepMinutes => _variableStartStepMinutes;
+        public int DurationGameMinutes => _durationGameMinutes;
 
         public double StoppedSpeedThresholdKmh => _stoppedSpeedThresholdKmh;
         public double CurbToleranceMeters => _curbToleranceMeters;
@@ -318,7 +342,9 @@ namespace CampusBusDriver.Runtime.Tuning
                 _initialReputation,
                 _minReputation,
                 _maxReputation,
-                _abandonPenalty);
+                _abandonPenalty,
+                _maxTimeBonusPoints,
+                _fullBonusRemainingRatio);
 
             var incidents = new IncidentTuning(
                 _mispositionedStopPenalty,
@@ -341,7 +367,11 @@ namespace CampusBusDriver.Runtime.Tuning
                 new GameTime(_shiftEndHour, _shiftEndMinute),
                 _gameMinutesPerRealSecond,
                 _speedingLimitKmh,
-                _speedingEpisodeSeconds);
+                _speedingEpisodeSeconds,
+                _variableStartMinHour,
+                _variableStartMaxHour,
+                _variableStartStepMinutes,
+                _durationGameMinutes);
 
             var stops = new StopTuning(
                 _stoppedSpeedThresholdKmh,

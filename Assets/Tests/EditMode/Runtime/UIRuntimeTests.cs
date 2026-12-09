@@ -126,7 +126,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             hud.SetReferences(session, bus, door, speedText, clockText, occupancyText, doorsText, nextStopText);
 
             Assert.That(hud.SpeedometerText.text, Does.Contain("0 km/h").And.Contain("[N]").And.Not.Contain("RPM"));
-            Assert.That(hud.ClockText.text, Does.Contain("09:00"));
+            Assert.That(hud.ClockText.text, Does.Contain("15:00"));
             Assert.That(hud.ClockText.text, Does.Contain("Restante:"));
             Assert.That(hud.OccupancyText.text, Does.Contain("Pasajeros: 0 / 40"));
             Assert.That(hud.DoorsStateText.text, Does.Contain("Puertas: CERRADAS"));
@@ -580,16 +580,16 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(hud.SpeedArcFill.fillAmount, Is.EqualTo(DrivingHUDController.SpeedArcStartFill).Within(1e-4f));
 
             // Reloj principal ("HH:mm") y tiempo restante separado ("Restan X h YY min" / "Restan YY min")
-            Assert.That(hud.ClockText.text, Is.EqualTo("09:00"));
+            Assert.That(hud.ClockText.text, Is.EqualTo("15:00"));
             Assert.That(hud.RemainingClockText.text, Is.EqualTo("Restan 3 h 00 min"));
 
             double gameMinutesPerRealSecond = session.GameplayTuning.Shift.GameMinutesPerRealSecond;
             session.Clock.Advance(12.0 / gameMinutesPerRealSecond);
-            Assert.That(hud.ClockText.text, Is.EqualTo("09:12"));
+            Assert.That(hud.ClockText.text, Is.EqualTo("15:12"));
             Assert.That(hud.RemainingClockText.text, Is.EqualTo("Restan 2 h 48 min"));
 
             session.Clock.Advance(123.0 / gameMinutesPerRealSecond);
-            Assert.That(hud.ClockText.text, Is.EqualTo("11:15"));
+            Assert.That(hud.ClockText.text, Is.EqualTo("17:15"));
             Assert.That(hud.RemainingClockText.text, Is.EqualTo("Restan 45 min"));
 
             // Display LED de próxima parada en mayúsculas
@@ -928,13 +928,13 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             hud.SetAnalogClockReference(analogClock);
 
             Assert.That(hud.AnalogShiftClock, Is.SameAs(analogClock));
-            Assert.That(clockText.text, Is.EqualTo("09:00"));
+            Assert.That(clockText.text, Is.EqualTo("15:00"));
             Assert.That(remainingSector.fillAmount, Is.EqualTo(0.25f).Within(1e-4f));
             Assert.That(elapsedSector.fillAmount, Is.EqualTo(0.0f).Within(1e-4f));
 
-            session.Clock.Advance(360.0); // 90 min de juego (50%)
+            session.Clock.Advance(600.0); // 90 min de juego (50%)
 
-            Assert.That(clockText.text, Is.EqualTo("10:30"));
+            Assert.That(clockText.text, Is.EqualTo("16:30"));
             Assert.That(remainingClockText.text, Is.EqualTo("Restan 1 h 30 min"));
             Assert.That(remainingSector.fillAmount, Is.EqualTo(0.25f).Within(1e-4f));
             Assert.That(elapsedSector.fillAmount, Is.EqualTo(0.125f).Within(1e-4f));

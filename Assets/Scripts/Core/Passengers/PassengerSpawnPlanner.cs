@@ -44,7 +44,18 @@ namespace CampusBusDriver.Core.Passengers
             RouteDefinition route,
             PassengerTuning tuning,
             int seed,
-            double demandMultiplier)
+            double demandMultiplier) =>
+            Create(route, tuning, seed, demandMultiplier, outboundEndStopIndex: null);
+
+        /// <summary>
+        /// Crea un plan determinista escalando la demanda y respetando el punto de giro Ida/Vuelta.
+        /// </summary>
+        public static PassengerSpawnPlan Create(
+            RouteDefinition route,
+            PassengerTuning tuning,
+            int seed,
+            double demandMultiplier,
+            int? outboundEndStopIndex)
         {
             if (route is null)
             {
@@ -60,6 +71,7 @@ namespace CampusBusDriver.Core.Passengers
                     "El multiplicador de demanda debe ser finito y mayor que cero.");
             }
 
+            int outboundEndIndex = outboundEndStopIndex ?? (route.StopCount == 22 ? 12 : route.StopCount / 2);
             var rng = new Random(seed);
             var passengers = new List<PassengerDestination>();
 
@@ -72,7 +84,7 @@ namespace CampusBusDriver.Core.Passengers
                 // Se consumen siempre baseCount destinos de rng para no desplazar la lectura de paradas posteriores.
                 for (int passenger = 0; passenger < baseCount; passenger++)
                 {
-                    int destination = NextDestination(rng, i, route.StopCount);
+                    int destination = NextDestination(rng, i, route.StopCount, outboundEndIndex);
                     if (passenger < baseToKeep)
                     {
                         passengers.Add(new PassengerDestination(i, destination));
@@ -84,7 +96,7 @@ namespace CampusBusDriver.Core.Passengers
                     var extraRng = new Random(unchecked((seed * 397) ^ ((i + 1) * 7919)));
                     for (int passenger = baseCount; passenger < count; passenger++)
                     {
-                        int destination = NextDestination(extraRng, i, route.StopCount);
+                        int destination = NextDestination(extraRng, i, route.StopCount, outboundEndIndex);
                         passengers.Add(new PassengerDestination(i, destination));
                     }
                 }
@@ -94,15 +106,26 @@ namespace CampusBusDriver.Core.Passengers
             return new PassengerSpawnPlan(seed, objective, passengers, route.StopCount);
         }
 
-        private static int NextDestination(Random rng, int originStopIndex, int stopCount)
+        private static int NextDestination(Random rng, int originStopIndex, int stopCount, int outboundEndIndex)
         {
-            int destination = rng.Next(0, stopCount - 1);
-            if (destination >= originStopIndex)
+            if (stopCount == 2)
             {
-                destination++;
+                return 1 - originStopIndex;
             }
 
-            return destination;
+            if (originStopIndex < outboundEndIndex)
+            {
+                return rng.Next(originStopIndex + 1, outboundEndIndex + 1);
+            }
+
+            if (originStopIndex < stopCount - 1)
+            {
+                int choiceCount = stopCount - originStopIndex;
+                int pick = rng.Next(0, choiceCount);
+                return pick == choiceCount - 1 ? 0 : originStopIndex + 1 + pick;
+            }
+
+            return 0;
         }
     }
 }

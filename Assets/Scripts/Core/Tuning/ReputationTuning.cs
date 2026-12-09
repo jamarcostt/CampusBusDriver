@@ -37,6 +37,12 @@ namespace CampusBusDriver.Core.Tuning
         /// <summary>Penalización fija por abandonar el turno (REP-10).</summary>
         public double AbandonPenalty { get; }
 
+        /// <summary>Puntos máximos de bonificación por tiempo sobrante al completar la ruta.</summary>
+        public double MaxTimeBonusPoints { get; }
+
+        /// <summary>Ratio mínimo de tiempo restante para obtener el 100 % de la bonificación temporal.</summary>
+        public double FullBonusRemainingRatio { get; }
+
         /// <summary>
         /// Crea la configuración de reputación validando los rangos.
         /// </summary>
@@ -50,7 +56,9 @@ namespace CampusBusDriver.Core.Tuning
             double initialReputation,
             double minReputation,
             double maxReputation,
-            double abandonPenalty)
+            double abandonPenalty,
+            double maxTimeBonusPoints = 3.0,
+            double fullBonusRemainingRatio = 0.25)
         {
             if (shortfallPenaltyPoints < 0)
             {
@@ -77,6 +85,16 @@ namespace CampusBusDriver.Core.Tuning
                 throw new ArgumentException("La penalización por abandono no puede ser negativa.", nameof(abandonPenalty));
             }
 
+            if (maxTimeBonusPoints < 0)
+            {
+                throw new ArgumentException("La bonificación máxima por tiempo no puede ser negativa.", nameof(maxTimeBonusPoints));
+            }
+
+            if (fullBonusRemainingRatio < 0)
+            {
+                throw new ArgumentException("El ratio de tiempo para bonus completo no puede ser negativo.", nameof(fullBonusRemainingRatio));
+            }
+
             if (minReputation > initialReputation || initialReputation > maxReputation)
             {
                 throw new ArgumentException("La reputación inicial debe estar entre la mínima y la máxima.");
@@ -97,19 +115,23 @@ namespace CampusBusDriver.Core.Tuning
             MinReputation = minReputation;
             MaxReputation = maxReputation;
             AbandonPenalty = abandonPenalty;
+            MaxTimeBonusPoints = maxTimeBonusPoints;
+            FullBonusRemainingRatio = fullBonusRemainingRatio;
         }
 
         /// <summary>Valores por defecto definidos en la especificación.</summary>
         public static ReputationTuning Default => new ReputationTuning(
-            shortfallPenaltyPoints: 10.0,
-            objectiveMetBaseBonus: 3.0,
+            shortfallPenaltyPoints: 7.0,
+            objectiveMetBaseBonus: 6.0,
             extraBonusPerExtraRatio: 12.0,
-            maxExtraRatio: 1.0 / 3.0,
-            minShiftDelta: -15.0,
+            maxExtraRatio: 0.50,
+            minShiftDelta: -12.0,
             maxShiftDelta: 12.0,
             initialReputation: 50.0,
             minReputation: 0.0,
             maxReputation: 100.0,
-            abandonPenalty: 5.0);
+            abandonPenalty: 5.0,
+            maxTimeBonusPoints: 3.0,
+            fullBonusRemainingRatio: 0.25);
     }
 }

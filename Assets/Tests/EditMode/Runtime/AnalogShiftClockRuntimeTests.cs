@@ -192,8 +192,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
             Assert.That(
                 session.GameplayTuning.Shift.GameMinutesPerRealSecond,
-                Is.EqualTo(0.25).Within(1e-6),
-                "La tasa por defecto debe ser 0.25 min de juego por segundo real.");
+                Is.EqualTo(0.15).Within(1e-6),
+                "La tasa por defecto debe ser 0.15 min de juego por segundo real.");
 
             var hudGo = new GameObject("HUD");
             _createdObjects.Add(hudGo);
@@ -206,29 +206,29 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             hud.SetHudVisualReferences(null, null, null, null, remainingText, null, null, null);
             hud.SetAnalogClockReference(widget);
 
-            // Estado inicial (09:00, 0%)
+            // Estado inicial (15:00, 0%)
             Assert.That(hud.AnalogShiftClock, Is.SameAs(widget));
             Assert.That(widget.RemainingSectorImage.fillAmount, Is.EqualTo(0.25f).Within(1e-4f));
             Assert.That(widget.ElapsedSectorImage.fillAmount, Is.EqualTo(0.0f).Within(1e-4f));
-            AssertAngleMod360(widget.HandTransform.localEulerAngles.z, -270f, "Hand inicial");
+            AssertAngleMod360(widget.HandTransform.localEulerAngles.z, -90f, "Hand inicial");
 
-            // 360 s reales * 0.25 = 90 min de juego (10:30, 50% del turno)
-            session.Clock.Advance(360.0);
+            // 600 s reales * 0.15 = 90 min de juego (16:30, 50% del turno)
+            session.Clock.Advance(600.0);
 
-            Assert.That(clockText.text, Is.EqualTo("10:30"));
+            Assert.That(clockText.text, Is.EqualTo("16:30"));
             Assert.That(remainingText.text, Is.EqualTo("Restan 1 h 30 min"));
             Assert.That(widget.RemainingSectorImage.fillAmount, Is.EqualTo(0.25f).Within(1e-4f));
             Assert.That(widget.ElapsedSectorImage.fillAmount, Is.EqualTo(0.125f).Within(1e-4f));
-            AssertAngleMod360(widget.HandTransform.localEulerAngles.z, -315f, "Hand 50%");
+            AssertAngleMod360(widget.HandTransform.localEulerAngles.z, -135f, "Hand 50%");
 
-            // Otros 360 s reales = 180 min de juego acumulados (12:00, 100% del turno)
-            session.Clock.Advance(360.0);
+            // Otros 600 s reales = 180 min de juego acumulados (18:00, 100% del turno)
+            session.Clock.Advance(600.0);
 
-            Assert.That(clockText.text, Is.EqualTo("12:00"));
+            Assert.That(clockText.text, Is.EqualTo("18:00"));
             Assert.That(remainingText.text, Is.EqualTo("Restan 0 min"));
             Assert.That(widget.RemainingSectorImage.fillAmount, Is.EqualTo(0.25f).Within(1e-4f));
             Assert.That(widget.ElapsedSectorImage.fillAmount, Is.EqualTo(0.25f).Within(1e-4f));
-            AssertAngleMod360(widget.HandTransform.localEulerAngles.z, 0f, "Hand 100%");
+            AssertAngleMod360(widget.HandTransform.localEulerAngles.z, -180f, "Hand 100%");
         }
 
         [Test]
@@ -320,9 +320,9 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(widget.AnimationRoot.localScale.x, Is.EqualTo(1.0f).Within(1e-4f));
             AssertAngleMod360(widget.AnimationRoot.localEulerAngles.z, 0f, "Inicial AnimationRoot");
 
-            // +240 s reales = +60 min juego -> 10:00 (HourlyPulse)
-            session.Clock.Advance(240.0);
-            Assert.That(clockText.text, Is.EqualTo("10:00"));
+            // +400 s reales = +60 min juego -> 16:00 (HourlyPulse)
+            session.Clock.Advance(400.0);
+            Assert.That(clockText.text, Is.EqualTo("16:00"));
             Assert.That(widget.CurrentEffectState.ActiveEffect, Is.EqualTo(AnalogClockEffectKind.HourlyPulse));
 
             widget.AdvanceEffect(AnalogClockFeedbackTracker.DefaultPulseDurationSeconds * 0.5f);
@@ -332,9 +332,9 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(widget.CurrentEffectState.ActiveEffect, Is.EqualTo(AnalogClockEffectKind.None));
             Assert.That(widget.AnimationRoot.localScale.x, Is.EqualTo(1.0f).Within(1e-4f), "HourlyPulse debe volver a escala 1.0f al terminar.");
 
-            // +240 s reales = +120 min juego -> 11:00, queda 1 hora (FinalHourWiggle)
-            session.Clock.Advance(240.0);
-            Assert.That(clockText.text, Is.EqualTo("11:00"));
+            // +400 s reales = +120 min juego -> 17:00, queda 1 hora (FinalHourWiggle)
+            session.Clock.Advance(400.0);
+            Assert.That(clockText.text, Is.EqualTo("17:00"));
             Assert.That(widget.CurrentEffectState.ActiveEffect, Is.EqualTo(AnalogClockEffectKind.FinalHourWiggle));
 
             widget.AdvanceEffect(0.05f);

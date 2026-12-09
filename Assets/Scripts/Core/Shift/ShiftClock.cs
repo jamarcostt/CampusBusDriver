@@ -125,6 +125,22 @@ namespace CampusBusDriver.Core.Shift
         }
 
         /// <summary>
+        /// Finaliza anticipadamente la jornada en curso conservando el tiempo transcurrido y restante.
+        /// </summary>
+        public void CompleteEarly()
+        {
+            if (_state != ShiftClockState.Running)
+            {
+                return;
+            }
+
+            _state = ShiftClockState.Finished;
+            ShiftClockSnapshot snapshot = Snapshot;
+            Updated?.Invoke(snapshot);
+            ShiftEnded?.Invoke(snapshot);
+        }
+
+        /// <summary>
         /// Devuelve el reloj al estado inicial sin disparar eventos.
         /// </summary>
         public void Reset()

@@ -171,9 +171,10 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             var (session, _, _) = CreateSimulationRig(dailyEventId: "FREE_TRANSIT", seed: 42);
             session.StartShift();
 
-            // Dos atropellos llevan el estrés a 80 (zona roja) y generan incidentes reales.
+            // Tres atropellos llevan el estrés a 90 (zona roja) y generan incidentes reales.
             session.RecordPedestrianRunOver("Atropello de prueba 1");
             session.RecordPedestrianRunOver("Atropello de prueba 2");
+            session.RecordPedestrianRunOver("Atropello de prueba 3");
             Assert.That(session.CurrentStressZone, Is.EqualTo(StressThresholdZone.Red));
 
             // Acumular 4 segundos reales en zona roja.

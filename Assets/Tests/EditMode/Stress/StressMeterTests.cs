@@ -42,6 +42,7 @@ namespace CampusBusDriver.Tests.EditMode.Stress
             meter.ApplyPedestrianRunOver();
             meter.ApplyPedestrianRunOver();
             meter.ApplyPedestrianRunOver();
+            meter.ApplyPedestrianRunOver();
             Assert.That(meter.Value, Is.EqualTo(100.0).Within(Tolerance));
             Assert.That(meter.Normalized, Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(meter.Zone, Is.EqualTo(StressThresholdZone.Red));
@@ -77,16 +78,16 @@ namespace CampusBusDriver.Tests.EditMode.Stress
             var meter = new StressMeter(StressTuning.Default);
 
             meter.ApplyHorn();
-            Assert.That(meter.Value, Is.EqualTo(5.0).Within(Tolerance));
+            Assert.That(meter.Value, Is.EqualTo(4.0).Within(Tolerance));
 
             meter.ApplyCollision();
-            Assert.That(meter.Value, Is.EqualTo(20.0).Within(Tolerance));
+            Assert.That(meter.Value, Is.EqualTo(14.0).Within(Tolerance));
 
             meter.ApplyPedestrianRunOver();
-            Assert.That(meter.Value, Is.EqualTo(60.0).Within(Tolerance));
+            Assert.That(meter.Value, Is.EqualTo(44.0).Within(Tolerance));
 
             meter.Advance(2.0, isSpeeding: true);
-            Assert.That(meter.Value, Is.EqualTo(63.0).Within(Tolerance));
+            Assert.That(meter.Value, Is.EqualTo(45.6).Within(Tolerance));
         }
 
         [Test]
@@ -94,30 +95,30 @@ namespace CampusBusDriver.Tests.EditMode.Stress
         {
             var level1 = new StressMeter(StressTuning.Default, comfortLevel: 1);
             level1.ApplyHorn();
-            Assert.That(level1.Value, Is.EqualTo(4.5).Within(Tolerance));
+            Assert.That(level1.Value, Is.EqualTo(3.6).Within(Tolerance));
             level1.ApplyCollision();
-            Assert.That(level1.Value, Is.EqualTo(18.0).Within(Tolerance));
+            Assert.That(level1.Value, Is.EqualTo(12.6).Within(Tolerance));
             level1.ApplyPedestrianRunOver();
-            Assert.That(level1.Value, Is.EqualTo(54.0).Within(Tolerance));
+            Assert.That(level1.Value, Is.EqualTo(39.6).Within(Tolerance));
             level1.Advance(2.0, isSpeeding: true);
-            Assert.That(level1.Value, Is.EqualTo(56.7).Within(Tolerance));
+            Assert.That(level1.Value, Is.EqualTo(41.04).Within(Tolerance));
 
             var level5 = new StressMeter(StressTuning.Default, comfortLevel: 5);
             level5.ApplyHorn();
-            Assert.That(level5.Value, Is.EqualTo(2.5).Within(Tolerance));
+            Assert.That(level5.Value, Is.EqualTo(2.0).Within(Tolerance));
             level5.ApplyCollision();
-            Assert.That(level5.Value, Is.EqualTo(10.0).Within(Tolerance));
+            Assert.That(level5.Value, Is.EqualTo(7.0).Within(Tolerance));
             level5.ApplyPedestrianRunOver();
-            Assert.That(level5.Value, Is.EqualTo(30.0).Within(Tolerance));
+            Assert.That(level5.Value, Is.EqualTo(22.0).Within(Tolerance));
             level5.Advance(2.0, isSpeeding: true);
-            Assert.That(level5.Value, Is.EqualTo(31.5).Within(Tolerance));
+            Assert.That(level5.Value, Is.EqualTo(22.8).Within(Tolerance));
 
             // Las bajadas no deben verse afectadas por la mejora de Comodidad.
             level5.ApplyGoodStop();
-            Assert.That(level5.Value, Is.EqualTo(23.5).Within(Tolerance));
+            Assert.That(level5.Value, Is.EqualTo(12.8).Within(Tolerance));
 
             level5.Advance(4.0, isSpeeding: false);
-            Assert.That(level5.Value, Is.EqualTo(21.5).Within(Tolerance));
+            Assert.That(level5.Value, Is.EqualTo(10.4).Within(Tolerance));
         }
 
         [Test]
@@ -126,12 +127,12 @@ namespace CampusBusDriver.Tests.EditMode.Stress
             var belowZero = new StressMeter(StressTuning.Default, comfortLevel: -3);
             Assert.That(belowZero.ComfortLevel, Is.EqualTo(0));
             belowZero.ApplyHorn();
-            Assert.That(belowZero.Value, Is.EqualTo(5.0).Within(Tolerance));
+            Assert.That(belowZero.Value, Is.EqualTo(4.0).Within(Tolerance));
 
             var aboveMax = new StressMeter(StressTuning.Default, comfortLevel: 99);
             Assert.That(aboveMax.ComfortLevel, Is.EqualTo(5));
             aboveMax.ApplyHorn();
-            Assert.That(aboveMax.Value, Is.EqualTo(2.5).Within(Tolerance));
+            Assert.That(aboveMax.Value, Is.EqualTo(2.0).Within(Tolerance));
         }
 
         [Test]
@@ -140,19 +141,19 @@ namespace CampusBusDriver.Tests.EditMode.Stress
             var meter = new StressMeter(StressTuning.Default);
 
             meter.ApplyCollision();
-            Assert.That(meter.Value, Is.EqualTo(15.0).Within(Tolerance));
+            Assert.That(meter.Value, Is.EqualTo(10.0).Within(Tolerance));
 
             // El paso inmediato tras una subida no aplica bajada por tiempo limpio.
             meter.Advance(2.0, isSpeeding: false);
-            Assert.That(meter.Value, Is.EqualTo(15.0).Within(Tolerance));
+            Assert.That(meter.Value, Is.EqualTo(10.0).Within(Tolerance));
 
-            // El siguiente paso limpio si reduce -0.5/s.
+            // El siguiente paso limpio si reduce -0.6/s.
             meter.Advance(4.0, isSpeeding: false);
-            Assert.That(meter.Value, Is.EqualTo(13.0).Within(Tolerance));
+            Assert.That(meter.Value, Is.EqualTo(7.6).Within(Tolerance));
 
-            // Parada bien hecha reduce -8.
+            // Parada bien hecha reduce -10.
             meter.ApplyGoodStop();
-            Assert.That(meter.Value, Is.EqualTo(5.0).Within(Tolerance));
+            Assert.That(meter.Value, Is.EqualTo(0.0).Within(Tolerance));
         }
 
         [Test]
@@ -166,7 +167,7 @@ namespace CampusBusDriver.Tests.EditMode.Stress
             Assert.That(meter.Value, Is.EqualTo(100.0).Within(Tolerance));
 
             meter.Advance(2.0, isSpeeding: false);
-            Assert.That(meter.Value, Is.EqualTo(99.0).Within(Tolerance));
+            Assert.That(meter.Value, Is.EqualTo(98.8).Within(Tolerance));
         }
 
         [Test]
@@ -174,7 +175,7 @@ namespace CampusBusDriver.Tests.EditMode.Stress
         {
             var meter = new StressMeter(StressTuning.Default);
 
-            meter.ApplyIncrease(75.0);
+            meter.ApplyIncrease(79.0);
             meter.Advance(3.0, isSpeeding: false);
             Assert.That(meter.RedZoneSeconds, Is.EqualTo(0.0).Within(Tolerance));
 

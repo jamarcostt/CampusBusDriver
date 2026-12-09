@@ -17,6 +17,9 @@ namespace CampusBusDriver.Core.Reputation
         /// <summary>Componente del evento diario (REP-08).</summary>
         public double DailyEventComponent { get; }
 
+        /// <summary>Componente de bonificación por tiempo sobrante.</summary>
+        public double TimeBonusComponent { get; }
+
         /// <summary>Cambio bruto antes de aplicar límites.</summary>
         public double RawDelta { get; }
 
@@ -30,7 +33,7 @@ namespace CampusBusDriver.Core.Reputation
         public double NewReputation { get; }
 
         /// <summary>
-        /// Crea el resultado de la evaluación con componentes de estrés y evento diario nulos.
+        /// Crea el resultado de la evaluación con componentes de estrés, evento diario y tiempo nulos.
         /// </summary>
         public ReputationEvaluation(
             double passengerComponent,
@@ -44,6 +47,7 @@ namespace CampusBusDriver.Core.Reputation
                 incidentComponent,
                 0.0,
                 0.0,
+                0.0,
                 rawDelta,
                 clampedDelta,
                 previousReputation,
@@ -52,7 +56,7 @@ namespace CampusBusDriver.Core.Reputation
         }
 
         /// <summary>
-        /// Crea el resultado completo de la evaluación con los cuatro componentes.
+        /// Crea el resultado de la evaluación con los cuatro componentes clásicos y bonificación temporal nula.
         /// </summary>
         public ReputationEvaluation(
             double passengerComponent,
@@ -63,11 +67,38 @@ namespace CampusBusDriver.Core.Reputation
             double clampedDelta,
             double previousReputation,
             double newReputation)
+            : this(
+                passengerComponent,
+                incidentComponent,
+                stressComponent,
+                dailyEventComponent,
+                0.0,
+                rawDelta,
+                clampedDelta,
+                previousReputation,
+                newReputation)
+        {
+        }
+
+        /// <summary>
+        /// Crea el resultado completo de la evaluación con todos los componentes.
+        /// </summary>
+        public ReputationEvaluation(
+            double passengerComponent,
+            double incidentComponent,
+            double stressComponent,
+            double dailyEventComponent,
+            double timeBonusComponent,
+            double rawDelta,
+            double clampedDelta,
+            double previousReputation,
+            double newReputation)
         {
             PassengerComponent = passengerComponent;
             IncidentComponent = incidentComponent;
             StressComponent = stressComponent;
             DailyEventComponent = dailyEventComponent;
+            TimeBonusComponent = timeBonusComponent;
             RawDelta = rawDelta;
             ClampedDelta = clampedDelta;
             PreviousReputation = previousReputation;

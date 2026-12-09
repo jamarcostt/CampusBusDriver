@@ -379,14 +379,18 @@ namespace CampusBusDriver.Runtime.UI
                 {
                     DailyEventDefinition dailyEvent = _sessionController != null ? _sessionController.ActiveDailyEvent : null;
                     string eventLabel = dailyEvent != null ? $" ({dailyEvent.Title})" : string.Empty;
+                    string timeBonusLine = evaluation.TimeBonusComponent > 0.0
+                        ? string.Format(CultureInfo.InvariantCulture, "\n+{0:0.0} rep (tiempo sobrante)", evaluation.TimeBonusComponent)
+                        : string.Empty;
                     string breakdown = string.Format(
                         CultureInfo.InvariantCulture,
-                        "\nPasajeros: {0:+0.0;-0.0;+0.0} pts\nIncidentes: {1:+0.0;-0.0;+0.0} pts\nEstrés: {2:+0.0;-0.0;+0.0} pts\nEvento del día{3}: {4:+0.0;-0.0;+0.0} pts",
+                        "\nPasajeros: {0:+0.0;-0.0;+0.0} pts\nIncidentes: {1:+0.0;-0.0;+0.0} pts\nEstrés: {2:+0.0;-0.0;+0.0} pts\nEvento del día{3}: {4:+0.0;-0.0;+0.0} pts{5}",
                         evaluation.PassengerComponent,
                         evaluation.IncidentComponent,
                         evaluation.StressComponent,
                         eventLabel,
-                        evaluation.DailyEventComponent);
+                        evaluation.DailyEventComponent,
+                        timeBonusLine);
 
                     _reputationText.text = baseReputation + breakdown;
                 }
@@ -498,11 +502,20 @@ namespace CampusBusDriver.Runtime.UI
             if (_reputationVariationText != null)
             {
                 string sign = evaluation.ClampedDelta >= 0 ? "+" : string.Empty;
-                _reputationVariationText.text = string.Format(
+                string variationText = string.Format(
                     CultureInfo.InvariantCulture,
                     "Variación {0}{1:F1}",
                     sign,
                     evaluation.ClampedDelta);
+                if (!abandoned && evaluation.TimeBonusComponent > 0.0)
+                {
+                    variationText += string.Format(
+                        CultureInfo.InvariantCulture,
+                        "\n+{0:0.0} rep (tiempo sobrante)",
+                        evaluation.TimeBonusComponent);
+                }
+
+                _reputationVariationText.text = variationText;
             }
 
             double finalStress = _sessionController != null ? _sessionController.CurrentStress : 0.0;
@@ -560,6 +573,14 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_sessionController != null)
             {
+                string scheduleRange = _sessionController.ActiveSchedule.FormatRange24h();
+                if (!string.IsNullOrEmpty(scheduleRange))
+                {
+                    subtitle = string.IsNullOrEmpty(subtitle)
+                        ? scheduleRange
+                        : subtitle + " · " + scheduleRange;
+                }
+
                 DailyEventDefinition dailyEvent = _sessionController.ActiveDailyEvent;
                 if (dailyEvent != null && dailyEvent.Id != DailyEventDefinition.None.Id)
                 {

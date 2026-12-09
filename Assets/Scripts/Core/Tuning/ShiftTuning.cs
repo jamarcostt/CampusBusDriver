@@ -27,6 +27,18 @@ namespace CampusBusDriver.Core.Tuning
         public double ShiftDurationGameMinutes =>
             ShiftEnd.TotalMinutes - ShiftStart.TotalMinutes;
 
+        /// <summary>Hora mínima de inicio para horarios variables (24h).</summary>
+        public int VariableStartMinHour { get; }
+
+        /// <summary>Hora máxima de inicio para horarios variables (24h).</summary>
+        public int VariableStartMaxHour { get; }
+
+        /// <summary>Paso en minutos entre franjas de inicio variables.</summary>
+        public int VariableStartStepMinutes { get; }
+
+        /// <summary>Duración estándar de la jornada en minutos de juego para horarios variables.</summary>
+        public int DurationGameMinutes { get; }
+
         /// <summary>
         /// Crea la configuración de jornada validando horario y parámetros temporales.
         /// </summary>
@@ -35,7 +47,11 @@ namespace CampusBusDriver.Core.Tuning
             GameTime shiftEnd,
             double gameMinutesPerRealSecond,
             double speedingLimitKmh,
-            double speedingEpisodeSeconds)
+            double speedingEpisodeSeconds,
+            int variableStartMinHour = 9,
+            int variableStartMaxHour = 19,
+            int variableStartStepMinutes = 30,
+            int durationGameMinutes = 180)
         {
             if (shiftEnd <= shiftStart)
             {
@@ -57,19 +73,42 @@ namespace CampusBusDriver.Core.Tuning
                 throw new ArgumentException("La duración del episodio debe ser mayor que cero.", nameof(speedingEpisodeSeconds));
             }
 
+            if (variableStartMinHour < 0 || variableStartMaxHour < variableStartMinHour)
+            {
+                throw new ArgumentException("El rango de horas variables es inválido.", nameof(variableStartMaxHour));
+            }
+
+            if (variableStartStepMinutes <= 0)
+            {
+                throw new ArgumentException("El paso de inicio variable debe ser mayor que cero.", nameof(variableStartStepMinutes));
+            }
+
+            if (durationGameMinutes <= 0)
+            {
+                throw new ArgumentException("La duración de la jornada debe ser mayor que cero.", nameof(durationGameMinutes));
+            }
+
             ShiftStart = shiftStart;
             ShiftEnd = shiftEnd;
             GameMinutesPerRealSecond = gameMinutesPerRealSecond;
             SpeedingLimitKmh = speedingLimitKmh;
             SpeedingEpisodeSeconds = speedingEpisodeSeconds;
+            VariableStartMinHour = variableStartMinHour;
+            VariableStartMaxHour = variableStartMaxHour;
+            VariableStartStepMinutes = variableStartStepMinutes;
+            DurationGameMinutes = durationGameMinutes;
         }
 
         /// <summary>Valores por defecto definidos en la especificación.</summary>
         public static ShiftTuning Default => new ShiftTuning(
             shiftStart: new GameTime(9, 0),
             shiftEnd: new GameTime(12, 0),
-            gameMinutesPerRealSecond: 0.25,
+            gameMinutesPerRealSecond: 0.15,
             speedingLimitKmh: 90.0,
-            speedingEpisodeSeconds: 3.0);
+            speedingEpisodeSeconds: 6.0,
+            variableStartMinHour: 9,
+            variableStartMaxHour: 19,
+            variableStartStepMinutes: 30,
+            durationGameMinutes: 180);
     }
 }

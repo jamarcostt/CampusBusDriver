@@ -393,5 +393,53 @@ namespace CampusBusDriver.Tests.EditMode.Passengers
             Assert.That(ledger.OnBoardCount, Is.EqualTo(2)); // Los 2 nuevos a bordo con destino 2
             Assert.That(ledger.OnBoardForStop(2), Is.EqualTo(2));
         }
+
+        [Test]
+        public void AlightWithIncludeOverdue_DropsSkippedStopPassengersAtNextStop()
+        {
+            var plan = Plan(1, 0, 5,
+                new PassengerDestination(0, 1),
+                new PassengerDestination(0, 2),
+                new PassengerDestination(0, 3));
+            var ledger = new PassengerLedger(plan, Capacity(40));
+
+            ledger.Board(0, doorsOpen: true);
+            Assert.That(ledger.OnBoardCount, Is.EqualTo(3));
+
+            // Se salta la parada 1; al llegar a parada 2 con includeOverdue=true bajan tanto destino 1 como destino 2.
+            Assert.That(ledger.CountAlightingAt(2, includeOverdue: true), Is.EqualTo(2));
+            AlightingResult result = ledger.Alight(2, includeOverdue: true);
+
+            Assert.That(result.AlightedCount, Is.EqualTo(2));
+            Assert.That(result.RemainingOnBoard, Is.EqualTo(1));
+            Assert.That(ledger.OnBoardForStop(1), Is.EqualTo(0));
+            Assert.That(ledger.OnBoardForStop(2), Is.EqualTo(0));
+            Assert.That(ledger.OnBoardForStop(3), Is.EqualTo(1));
+            Assert.That(ledger.TotalTransported, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void ReturnClosureAtLC01_AlightsAllRemainingPassengers()
+        {
+            var plan = Plan(1, 0, 22,
+                new PassengerDestination(12, 0),
+                new PassengerDestination(15, 18),
+                new PassengerDestination(20, 21));
+            var ledger = new PassengerLedger(plan, Capacity(40));
+
+            ledger.Board(12, doorsOpen: true);
+            ledger.Board(15, doorsOpen: true);
+            ledger.Board(20, doorsOpen: true);
+            Assert.That(ledger.OnBoardCount, Is.EqualTo(3));
+
+            // Cierre en cabecera LC-01 (stopIndex=0, isReturnClosure=true) baja a todos los que queden a bordo.
+            Assert.That(ledger.CountAlightingAt(0, includeOverdue: true, isReturnClosure: true), Is.EqualTo(3));
+            AlightingResult result = ledger.Alight(0, includeOverdue: true, isReturnClosure: true);
+
+            Assert.That(result.AlightedCount, Is.EqualTo(3));
+            Assert.That(result.RemainingOnBoard, Is.EqualTo(0));
+            Assert.That(ledger.OnBoardCount, Is.EqualTo(0));
+            Assert.That(ledger.TotalTransported, Is.EqualTo(3));
+        }
     }
 }
