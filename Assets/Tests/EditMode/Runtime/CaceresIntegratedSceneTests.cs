@@ -7,7 +7,9 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Traffic;
 using CampusBusDriver.Core.Traffic.Simulation;
+using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Environment;
 using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
@@ -1077,6 +1079,84 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                     cameraFollow.SmoothSpeed,
                     Is.GreaterThan(0f),
                     "CameraFollow._smoothSpeed debe ser > 0f en CaceresCampusIntegrated.");
+            }
+            finally
+            {
+                CloseIfOpened(scene, openedByTest);
+            }
+        }
+
+        [Test]
+        public void IntegratedScene_HasSpeedLimiterHudStopRequestPilotClockTag_AndTrafficNetworkLinked()
+        {
+            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            try
+            {
+                ShiftSessionController session = FindInScene<ShiftSessionController>(scene);
+                Assert.That(session, Is.Not.Null, "Falta ShiftSessionController en CaceresCampusIntegrated.");
+
+                SerializedObject sessionSo = new SerializedObject(session);
+                SerializedProperty trafficNetProp = sessionSo.FindProperty("_trafficNetworkAsset");
+                Assert.That(trafficNetProp, Is.Not.Null, "No se encontró _trafficNetworkAsset en ShiftSessionController.");
+                Assert.That(trafficNetProp.objectReferenceValue, Is.Not.Null,
+                    "ShiftSessionController._trafficNetworkAsset debe estar enlazado en CaceresCampusIntegrated.");
+
+                GameObject canvas = FindObjectInScene(scene, "Canvas_HUD");
+                Assert.That(canvas, Is.Not.Null, "Falta Canvas_HUD en CaceresCampusIntegrated.");
+
+                Assert.That(FindDescendantByName(canvas, "Indicator_SpeedLimiter"), Is.Not.Null,
+                    "Falta 'Indicator_SpeedLimiter' en Canvas_HUD.");
+                Assert.That(FindDescendantByName(canvas, "Panel_ClockScheduleTag"), Is.Not.Null,
+                    "Falta 'Panel_ClockScheduleTag' en Canvas_HUD.");
+                Assert.That(FindDescendantByName(canvas, "Text_StopRequestedPilot"), Is.Not.Null,
+                    "Falta 'Text_StopRequestedPilot' en Canvas_HUD.");
+                Assert.That(FindDescendantByName(canvas, "Img_NextStopBorder"), Is.Not.Null,
+                    "Falta 'Img_NextStopBorder' en Canvas_HUD.");
+            }
+            finally
+            {
+                CloseIfOpened(scene, openedByTest);
+            }
+        }
+
+        [Test]
+        public void IntegratedScene_ContainsDayNightLightingAndBusHeadlights_ConfiguredWithoutSpotShadows()
+        {
+            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            try
+            {
+                DayNightLightingController lightingController = FindInScene<DayNightLightingController>(scene);
+                Assert.That(lightingController, Is.Not.Null, "Falta DayNightLightingController en CaceresCampusIntegrated.");
+
+                ShiftSessionController sessionController = FindInScene<ShiftSessionController>(scene);
+                Assert.That(sessionController, Is.Not.Null, "Falta ShiftSessionController en CaceresCampusIntegrated.");
+
+                GameObject busGo = FindObjectInScene(scene, "CampusBus");
+                Assert.That(busGo, Is.Not.Null, "Falta 'CampusBus' en CaceresCampusIntegrated.");
+
+                BusHeadlightsController headlights = busGo.GetComponent<BusHeadlightsController>();
+                Assert.That(headlights, Is.Not.Null, "'CampusBus' debe tener componente BusHeadlightsController.");
+                Assert.That(headlights.LeftSpotLight, Is.Not.Null, "BusHeadlightsController.LeftSpotLight debe estar asignado.");
+                Assert.That(headlights.RightSpotLight, Is.Not.Null, "BusHeadlightsController.RightSpotLight debe estar asignado.");
+                Assert.That(headlights.LeftSpotLight.type, Is.EqualTo(LightType.Spot));
+                Assert.That(headlights.RightSpotLight.type, Is.EqualTo(LightType.Spot));
+                Assert.That(headlights.LeftSpotLight.shadows, Is.EqualTo(LightShadows.None), "LeftSpotLight debe tener LightShadows.None.");
+                Assert.That(headlights.RightSpotLight.shadows, Is.EqualTo(LightShadows.None), "RightSpotLight debe tener LightShadows.None.");
+                Assert.That(headlights.LeftSpotLight.enabled, Is.False, "LeftSpotLight debe estar apagado por defecto en la escena.");
+                Assert.That(headlights.RightSpotLight.enabled, Is.False, "RightSpotLight debe estar apagado por defecto en la escena.");
+
+                var lightingSo = new SerializedObject(lightingController);
+                Assert.That(lightingSo.FindProperty("_sessionController").objectReferenceValue, Is.EqualTo(sessionController),
+                    "DayNightLightingController._sessionController debe estar enlazado al ShiftSessionController de la escena.");
+                Light sunLight = lightingSo.FindProperty("_sunLight").objectReferenceValue as Light;
+                Assert.That(sunLight, Is.Not.Null, "DayNightLightingController._sunLight debe estar enlazado.");
+                Assert.That(sunLight.type, Is.EqualTo(LightType.Directional), "DayNightLightingController._sunLight debe ser Directional.");
+                Assert.That(lightingSo.FindProperty("_skyboxTemplateMaterial").objectReferenceValue, Is.Not.Null,
+                    "DayNightLightingController._skyboxTemplateMaterial debe estar enlazado.");
+                Assert.That(lightingSo.FindProperty("_globalVolume").objectReferenceValue, Is.Not.Null,
+                    "DayNightLightingController._globalVolume debe estar enlazado.");
+                Assert.That(lightingSo.FindProperty("_busHeadlights").objectReferenceValue, Is.EqualTo(headlights),
+                    "DayNightLightingController._busHeadlights debe apuntar al BusHeadlightsController de CampusBus.");
             }
             finally
             {
