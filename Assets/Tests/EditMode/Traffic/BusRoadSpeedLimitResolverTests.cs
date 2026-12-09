@@ -82,7 +82,7 @@ namespace CampusBusDriver.Tests.EditMode.Traffic
 
             Assert.That(sample.MatchedRoadLane, Is.True);
             Assert.That(sample.BaseLimitKmh, Is.EqualTo(50f));
-            Assert.That(sample.EffectiveLimitKmh, Is.EqualTo(50f));
+            Assert.That(sample.EffectiveLimitKmh, Is.EqualTo(55f));
         }
 
         [Test]
@@ -162,7 +162,7 @@ namespace CampusBusDriver.Tests.EditMode.Traffic
 
             Assert.That(withPrev.MatchedRoadLane, Is.False);
             Assert.That(withPrev.BaseLimitKmh, Is.EqualTo(70f));
-            Assert.That(withPrev.EffectiveLimitKmh, Is.EqualTo(70f));
+            Assert.That(withPrev.EffectiveLimitKmh, Is.EqualTo(75f));
 
             // Sin previousBaseLimitKmh válido (<= 0), usa fallbackSpeedLimitKmh del constructor
             RoadSpeedLimitSample withoutPrev = resolver.Resolve(
@@ -175,32 +175,108 @@ namespace CampusBusDriver.Tests.EditMode.Traffic
 
             Assert.That(withoutPrev.MatchedRoadLane, Is.False);
             Assert.That(withoutPrev.BaseLimitKmh, Is.EqualTo(50f));
-            Assert.That(withoutPrev.EffectiveLimitKmh, Is.EqualTo(50f));
+            Assert.That(withoutPrev.EffectiveLimitKmh, Is.EqualTo(55f));
         }
 
         [Test]
-        public void Resolve_AppliesDailyEventSpeedOffset_AndClampsToMinEffective30Kmh()
+        public void Resolve_AppliesDefaultBusSpeedBonus5Kmh_AcrossRoadLimits()
         {
-            TrafficLaneDefinition lane50 = CreateLane("Lane_50", 50f, (0f, 0f, 0f, 1f));
-            TrafficLaneDefinition lane35 = CreateLane("Lane_35", 35f, (100f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane20 = CreateLane("Lane_20", 20f, (-200f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane25 = CreateLane("Lane_25", 25f, (-100f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane30 = CreateLane("Lane_30", 30f, (0f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane40 = CreateLane("Lane_40", 40f, (100f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane50 = CreateLane("Lane_50", 50f, (200f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane70 = CreateLane("Lane_70", 70f, (250f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane80 = CreateLane("Lane_80", 80f, (300f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane90 = CreateLane("Lane_90", 90f, (400f, 0f, 0f, 1f));
 
-            var resolver = new BusRoadSpeedLimitResolver(new[] { lane50, lane35 }, fallbackSpeedLimitKmh: 50f);
+            var resolver = new BusRoadSpeedLimitResolver(
+                new[] { lane20, lane25, lane30, lane40, lane50, lane70, lane80, lane90 },
+                fallbackSpeedLimitKmh: 50f);
 
-            // 50 - 10 = 40 km/h
-            RoadSpeedLimitSample offset10 = resolver.Resolve(0f, 0f, 0f, 1f, dailyEventSpeedOffsetKmh: -10f, previousBaseLimitKmh: 50f);
-            Assert.That(offset10.BaseLimitKmh, Is.EqualTo(50f));
-            Assert.That(offset10.EffectiveLimitKmh, Is.EqualTo(40f));
+            var cases = new (float x, float expectedRoadEffective, float expectedBusEffective)[]
+            {
+                (-200f, 30f, 35f),
+                (-100f, 30f, 35f),
+                (0f, 30f, 35f),
+                (100f, 40f, 45f),
+                (200f, 50f, 55f),
+                (250f, 70f, 75f),
+                (300f, 80f, 85f),
+                (400f, 90f, 95f)
+            };
 
-            // 50 - 15 = 35 km/h
-            RoadSpeedLimitSample offset15 = resolver.Resolve(0f, 0f, 0f, 1f, dailyEventSpeedOffsetKmh: -15f, previousBaseLimitKmh: 50f);
-            Assert.That(offset15.BaseLimitKmh, Is.EqualTo(50f));
-            Assert.That(offset15.EffectiveLimitKmh, Is.EqualTo(35f));
+            foreach (var c in cases)
+            {
+                RoadSpeedLimitSample sample = resolver.Resolve(c.x, 0f, 0f, 1f, 0f, 50f);
+                Assert.That(sample.EffectiveRoadLimitKmh, Is.EqualTo(c.expectedRoadEffective), $"EffectiveRoadLimitKmh para x={c.x}");
+                Assert.That(sample.EffectiveLimitKmh, Is.EqualTo(c.expectedBusEffective), $"EffectiveLimitKmh para x={c.x}");
+            }
+        }
 
-            // 35 - 15 = 20 -> suelo mínimo MinEffectiveSpeedLimitKmh = 30 km/h
-            RoadSpeedLimitSample clampedFloor = resolver.Resolve(100f, 0f, 0f, 1f, dailyEventSpeedOffsetKmh: -15f, previousBaseLimitKmh: 50f);
-            Assert.That(clampedFloor.BaseLimitKmh, Is.EqualTo(35f));
-            Assert.That(clampedFloor.EffectiveLimitKmh, Is.EqualTo(BusRoadSpeedLimitResolver.MinEffectiveSpeedLimitKmh));
-            Assert.That(clampedFloor.EffectiveLimitKmh, Is.EqualTo(30f));
+        [Test]
+        public void Resolve_AppliesDailyEventSpeedOffset_WithClampBeforeBusBonus5Kmh()
+        {
+            TrafficLaneDefinition lane30 = CreateLane("Lane_30", 30f, (0f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane40 = CreateLane("Lane_40", 40f, (100f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane50 = CreateLane("Lane_50", 50f, (200f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane80 = CreateLane("Lane_80", 80f, (300f, 0f, 0f, 1f));
+            TrafficLaneDefinition lane90 = CreateLane("Lane_90", 90f, (400f, 0f, 0f, 1f));
+
+            var resolver = new BusRoadSpeedLimitResolver(
+                new[] { lane30, lane40, lane50, lane80, lane90 },
+                fallbackSpeedLimitKmh: 50f);
+
+            // ROAD_WORKS (-10): 30->35, 40->35, 50->45, 80->75
+            var roadWorksCases = new (float x, float expectedBase, float expectedRoadEffective, float expectedBusEffective)[]
+            {
+                (0f, 30f, 30f, 35f),
+                (100f, 40f, 30f, 35f),
+                (200f, 50f, 40f, 45f),
+                (300f, 80f, 70f, 75f)
+            };
+
+            foreach (var c in roadWorksCases)
+            {
+                RoadSpeedLimitSample sample = resolver.Resolve(c.x, 0f, 0f, 1f, dailyEventSpeedOffsetKmh: -10f, previousBaseLimitKmh: 50f);
+                Assert.That(sample.BaseLimitKmh, Is.EqualTo(c.expectedBase));
+                Assert.That(sample.EffectiveRoadLimitKmh, Is.EqualTo(c.expectedRoadEffective));
+                Assert.That(sample.EffectiveLimitKmh, Is.EqualTo(c.expectedBusEffective));
+            }
+
+            // RAINY_DAY (-15): 30->35, 40->35, 50->40, 90->80
+            var rainyCases = new (float x, float expectedBase, float expectedRoadEffective, float expectedBusEffective)[]
+            {
+                (0f, 30f, 30f, 35f),
+                (100f, 40f, 30f, 35f),
+                (200f, 50f, 35f, 40f),
+                (400f, 90f, 75f, 80f)
+            };
+
+            foreach (var c in rainyCases)
+            {
+                RoadSpeedLimitSample sample = resolver.Resolve(c.x, 0f, 0f, 1f, dailyEventSpeedOffsetKmh: -15f, previousBaseLimitKmh: 50f);
+                Assert.That(sample.BaseLimitKmh, Is.EqualTo(c.expectedBase));
+                Assert.That(sample.EffectiveRoadLimitKmh, Is.EqualTo(c.expectedRoadEffective));
+                Assert.That(sample.EffectiveLimitKmh, Is.EqualTo(c.expectedBusEffective));
+            }
+        }
+
+        [Test]
+        public void ComputeEffectiveBusLimitKmh_AndSampleEffectiveRoadLimit_MatchClampBeforeBonusContract()
+        {
+            Assert.That(BusRoadSpeedLimitResolver.ComputeEffectiveBusLimitKmh(20f, 0f), Is.EqualTo(35f));
+            Assert.That(BusRoadSpeedLimitResolver.ComputeEffectiveBusLimitKmh(25f, 0f), Is.EqualTo(35f));
+            Assert.That(BusRoadSpeedLimitResolver.ComputeEffectiveBusLimitKmh(30f, -10f), Is.EqualTo(35f));
+            Assert.That(BusRoadSpeedLimitResolver.ComputeEffectiveBusLimitKmh(40f, -15f), Is.EqualTo(35f));
+            Assert.That(BusRoadSpeedLimitResolver.ComputeEffectiveBusLimitKmh(50f, -15f), Is.EqualTo(40f));
+            Assert.That(BusRoadSpeedLimitResolver.ComputeEffectiveBusLimitKmh(90f, -15f), Is.EqualTo(80f));
+
+            var sample = new RoadSpeedLimitSample(40f, 30f, 35f, matchedRoadLane: true);
+            Assert.That(sample.BaseLimitKmh, Is.EqualTo(40f));
+            Assert.That(sample.EffectiveRoadLimitKmh, Is.EqualTo(30f));
+            Assert.That(sample.EffectiveLimitKmh, Is.EqualTo(35f));
+            Assert.That(sample.MatchedRoadLane, Is.True);
         }
     }
 }

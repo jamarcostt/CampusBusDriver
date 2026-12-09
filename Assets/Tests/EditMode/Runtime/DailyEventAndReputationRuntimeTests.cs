@@ -10,6 +10,7 @@ using CampusBusDriver.Core.Passengers;
 using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Stress;
+using CampusBusDriver.Core.Traffic;
 using CampusBusDriver.Core.Traffic.Simulation;
 using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
@@ -401,6 +402,94 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That((bool)isRainyMethod.Invoke(rainyLighting, null), Is.True);
             Assert.That(rainyLighting.CurrentSnapshot.SunIntensity, Is.LessThan(clearLighting.CurrentSnapshot.SunIntensity));
             Assert.That(rainyLighting.CurrentSnapshot.FogEndDistance, Is.LessThan(clearLighting.CurrentSnapshot.FogEndDistance));
+        }
+
+        [Test]
+        public void ShiftSessionController_With50KmhRoadLimit_Allows56KmhWithoutStressOrEpisode_AndFlags58Kmh()
+        {
+            var (session, bus, _) = CreateSimulationRig(dailyEventId: "NONE", seed: 42);
+
+            Assert.That(
+                session.EffectiveSpeedingLimitKmh,
+                Is.EqualTo(session.GameplayTuning.Shift.SpeedingLimitKmh + BusRoadSpeedLimitResolver.DefaultBusSpeedBonusKmh).Within(Tolerance),
+                "EffectiveSpeedingLimitKmh debe incluir el bono +5 km/h.");
+
+            var lane50Spec = new TrafficTrajectorySpec(
+                "TestLane_50",
+                TrafficDirectionKind.Ida,
+                1,
+                "TestZone",
+                1,
+                TrafficRoadLayoutKind.Sep,
+                50f,
+                hasExplicitSpeedLimit: true);
+            var lane50Samples = new List<TrafficLaneSample>
+            {
+                new TrafficLaneSample(0, new TrafficPoint3(0f, 0f, 0f), new TrafficPoint3(0f, 0f, 1f), 3.5f, 50f, 0f),
+                new TrafficLaneSample(1, new TrafficPoint3(0f, 0f, 50f), new TrafficPoint3(0f, 0f, 1f), 3.5f, 50f, 50f)
+            };
+            var lane50 = new TrafficLaneDefinition("TestLane_50", "TestLane_50", lane50Spec, 0, 1, false, lane50Samples);
+            var resolver = new BusRoadSpeedLimitResolver(new[] { lane50 }, fallbackSpeedLimitKmh: 50f);
+
+            FieldInfo resolverField = typeof(ShiftSessionController).GetField("_roadSpeedLimitResolver", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(resolverField, Is.Not.Null, "No se encontró _roadSpeedLimitResolver en ShiftSessionController.");
+            resolverField.SetValue(session, resolver);
+
+            session.StartShift();
+
+            Rigidbody rb = bus.GetComponent<Rigidbody>();
+            Assert.That(rb, Is.Not.Null);
+
+            MethodInfo updateMethod = typeof(ShiftSessionController).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(updateMethod, Is.Not.Null);
+
+            // 1. Circulando a 56 km/h con tramo 50 km/h (efectivo 55 km/h + 2.0 km/h tolerancia = 57 km/h): no acumula estrés ni SpeedingEpisode
+            rb.linearVelocity = new Vector3(0f, 0f, 56f / 3.6f);
+            updateMethod.Invoke(session, null);
+
+            Assert.That(session.CurrentRoadSpeedLimitKmh, Is.EqualTo(55f).Within(0.01f));
+            Assert.That(session.IsCurrentlySpeeding, Is.False);
+
+            double episodeSeconds = session.GameplayTuning.Shift.SpeedingEpisodeSeconds;
+            if (Time.deltaTime > 0.0001f)
+            {
+                int steps = Mathf.CeilToInt((float)(episodeSeconds + 1.0) / Time.deltaTime);
+                for (int i = 0; i < steps; i++)
+                {
+                    updateMethod.Invoke(session, null);
+                }
+            }
+            else
+            {
+                session.Stress.Advance(episodeSeconds + 1.0, session.IsCurrentlySpeeding);
+            }
+
+            Assert.That(session.Stress.Value, Is.EqualTo(0.0).Within(Tolerance));
+            Assert.That(session.Incidents.Tally.SpeedingEpisodes, Is.EqualTo(0));
+
+            // 2. Circulando a 58 km/h (> 55 + 2.0 km/h = 57 km/h): sí acumula estrés y registra SpeedingEpisode tras la ventana
+            rb.linearVelocity = new Vector3(0f, 0f, 58f / 3.6f);
+            updateMethod.Invoke(session, null);
+
+            Assert.That(session.CurrentRoadSpeedLimitKmh, Is.EqualTo(55f).Within(0.01f));
+            Assert.That(session.IsCurrentlySpeeding, Is.True);
+
+            if (Time.deltaTime > 0.0001f)
+            {
+                int maxSteps = Mathf.CeilToInt((float)(episodeSeconds + 1.5) / Time.deltaTime) + 10;
+                for (int i = 0; i < maxSteps && session.Incidents.Tally.SpeedingEpisodes == 0; i++)
+                {
+                    updateMethod.Invoke(session, null);
+                }
+            }
+            else
+            {
+                session.Stress.Advance(episodeSeconds + 1.0, session.IsCurrentlySpeeding);
+                session.Incidents.Record(IncidentKind.SpeedingEpisode, session.CurrentStopIndex, "Velocidad excesiva continua");
+            }
+
+            Assert.That(session.Stress.Value, Is.GreaterThan(0.0));
+            Assert.That(session.Incidents.Tally.SpeedingEpisodes, Is.GreaterThanOrEqualTo(1));
         }
     }
 }

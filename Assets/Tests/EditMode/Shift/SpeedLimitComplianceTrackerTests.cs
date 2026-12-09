@@ -7,19 +7,20 @@ namespace CampusBusDriver.Tests.EditMode.Shift
     public class SpeedLimitComplianceTrackerTests
     {
         [Test]
-        public void Evaluate_AppliesFiveKmhToleranceMargin()
+        public void Evaluate_AppliesTwoKmhToleranceMargin()
         {
             var tracker = new SpeedLimitComplianceTracker();
 
-            Assert.That(tracker.ToleranceKmh, Is.EqualTo(5.0));
+            Assert.That(SpeedLimitComplianceTracker.DefaultToleranceKmh, Is.EqualTo(2.0));
+            Assert.That(tracker.ToleranceKmh, Is.EqualTo(2.0));
             Assert.That(tracker.DropGraceSeconds, Is.EqualTo(3.5));
 
-            // 55.0 km/h en zona de 50 km/h está dentro del margen +5 km/h
-            Assert.That(tracker.Evaluate(55.0, 50.0, 0.1), Is.False);
+            // 52.0 km/h en zona de 50 km/h está dentro del margen +2 km/h
+            Assert.That(tracker.Evaluate(52.0, 50.0, 0.1), Is.False);
             Assert.That(tracker.IsExceedingLimit, Is.False);
 
-            // 55.5 km/h en zona de 50 km/h supera el margen y marca exceso
-            Assert.That(tracker.Evaluate(55.5, 50.0, 0.1), Is.True);
+            // 52.5 km/h en zona de 50 km/h supera el margen y marca exceso
+            Assert.That(tracker.Evaluate(52.5, 50.0, 0.1), Is.True);
             Assert.That(tracker.IsExceedingLimit, Is.True);
         }
 
@@ -57,8 +58,8 @@ namespace CampusBusDriver.Tests.EditMode.Shift
             Assert.That(tracker.Evaluate(78.0, 40.0, 0.5), Is.False);
             Assert.That(tracker.IsInGraceWindow, Is.True);
 
-            // El conductor reduce a 44.0 km/h (<= 40 + 5 = 45.0 km/h) antes de terminar la gracia -> cancelación anticipada
-            Assert.That(tracker.Evaluate(44.0, 40.0, 0.5), Is.False);
+            // El conductor reduce a 41.5 km/h (<= 40 + 2 = 42.0 km/h) antes de terminar la gracia -> cancelación anticipada
+            Assert.That(tracker.Evaluate(41.5, 40.0, 0.5), Is.False);
             Assert.That(tracker.IsInGraceWindow, Is.False);
 
             // Si vuelve a acelerar a 50.0 km/h en zona de 40 km/h, ya no hay gracia y marca exceso de inmediato

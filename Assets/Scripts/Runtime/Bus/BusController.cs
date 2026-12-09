@@ -3,6 +3,7 @@ using CampusBusDriver.Core.Powertrain;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Progression;
+using CampusBusDriver.Runtime.Session;
 
 namespace CampusBusDriver.Runtime.Bus
 {
@@ -104,6 +105,7 @@ namespace CampusBusDriver.Runtime.Bus
         private AudioSource _skidSource;
         private AudioSource _handbrakeSource;
         private BusInputReader _subscribedInputReader;
+        private ShiftSessionController _subscribedSessionController;
         private float _smoothedEngineLoad;
         private int _lastAudioGear;
         private float _shiftDipTimer;
@@ -214,7 +216,7 @@ namespace CampusBusDriver.Runtime.Bus
         public bool SpeedLimiterEnabled { get; set; } = true;
 
         /// <summary>Velocidad objetivo del limitador en km/h.</summary>
-        public float SpeedLimiterTargetKmh { get; set; } = 90f;
+        public float SpeedLimiterTargetKmh { get; set; } = 95f;
 
         /// <summary>Último par motor calculado en ApplyDriveAndBraking (útil para telemetría y tests EditMode).</summary>
         public float LastAppliedMotorTorque { get; private set; }
@@ -234,6 +236,11 @@ namespace CampusBusDriver.Runtime.Bus
         {
             UnsubscribeHornInput();
             StopEngineAudio();
+        }
+
+        private void OnDestroy()
+        {
+            UnsubscribeHornInput();
         }
 
         private void Update()
@@ -377,9 +384,9 @@ namespace CampusBusDriver.Runtime.Bus
 
             // Limitador electrónico de velocidad en avance (sin afectar marcha atrás)
             bool limiterActiveForForward = SpeedLimiterEnabled && SpeedLimiterTargetKmh > 0f && forwardSpeedKmh > 0f;
-            if (limiterActiveForForward && forwardSpeedKmh >= SpeedLimiterTargetKmh - 2.5f)
+            if (limiterActiveForForward && forwardSpeedKmh >= SpeedLimiterTargetKmh - 1.0f)
             {
-                float throttleScale = Mathf.Clamp01((SpeedLimiterTargetKmh - forwardSpeedKmh) / 2.5f);
+                float throttleScale = Mathf.Clamp01((SpeedLimiterTargetKmh - forwardSpeedKmh) / 1.0f);
                 throttle *= throttleScale;
             }
 
@@ -622,6 +629,20 @@ namespace CampusBusDriver.Runtime.Bus
 
         private void SubscribeHornInput()
         {
+            ShiftSessionController session = FindAnyObjectByType<ShiftSessionController>();
+            if (session != null)
+            {
+                if (_subscribedSessionController == session)
+                {
+                    return;
+                }
+
+                UnsubscribeHornInput();
+                session.OnHornTriggered += HandleHornTriggered;
+                _subscribedSessionController = session;
+                return;
+            }
+
             if (_inputReader == null || _subscribedInputReader == _inputReader)
             {
                 return;
@@ -634,13 +655,17 @@ namespace CampusBusDriver.Runtime.Bus
 
         private void UnsubscribeHornInput()
         {
-            if (_subscribedInputReader == null)
+            if (_subscribedSessionController != null)
             {
-                return;
+                _subscribedSessionController.OnHornTriggered -= HandleHornTriggered;
+                _subscribedSessionController = null;
             }
 
-            _subscribedInputReader.OnHornTriggered -= HandleHornTriggered;
-            _subscribedInputReader = null;
+            if (_subscribedInputReader != null)
+            {
+                _subscribedInputReader.OnHornTriggered -= HandleHornTriggered;
+                _subscribedInputReader = null;
+            }
         }
 
         private void HandleHornTriggered()
