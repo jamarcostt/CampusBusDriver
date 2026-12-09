@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using CampusBusDriver.Core.Events;
+using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Tuning;
 
 namespace CampusBusDriver.Core.Progression
@@ -52,6 +53,12 @@ namespace CampusBusDriver.Core.Progression
         /// <summary>Etiqueta legible del horario asignado o estado de disponibilidad según INT-08.</summary>
         public string AssignedHoursLabel { get; }
 
+        /// <summary>Horario asignado cuando es visible (mes actual y día laborable); nulo en caso contrario.</summary>
+        public ShiftSchedule? AssignedSchedule { get; }
+
+        /// <summary>Etiqueta compacta del horario ("HH:mm-HH:mm", "Oculto" o "DESC").</summary>
+        public string CompactHoursLabel { get; }
+
         /// <summary>
         /// Crea una celda diaria inmutable del calendario anual.
         /// </summary>
@@ -68,7 +75,9 @@ namespace CampusBusDriver.Core.Progression
             bool isCompleted,
             bool isCurrent,
             bool isScheduleVisible,
-            string assignedHoursLabel)
+            string assignedHoursLabel,
+            ShiftSchedule? assignedSchedule = null,
+            string compactHoursLabel = null)
         {
             MonthIndex = monthIndex;
             WeekIndex = weekIndex;
@@ -83,6 +92,8 @@ namespace CampusBusDriver.Core.Progression
             IsCurrent = isCurrent;
             IsScheduleVisible = isScheduleVisible;
             AssignedHoursLabel = assignedHoursLabel ?? string.Empty;
+            AssignedSchedule = assignedSchedule;
+            CompactHoursLabel = compactHoursLabel ?? string.Empty;
         }
     }
 
@@ -150,6 +161,12 @@ namespace CampusBusDriver.Core.Progression
 
         /// <summary>Número de jornadas laborales por semana (lunes a viernes).</summary>
         public const int WorkdaysPerWeek = CareerCalendarConfig.DefaultDaysPerWeek;
+
+        /// <summary>Etiqueta compacta mostrada para jornadas laborales fuera del mes actual.</summary>
+        public const string OutOfMonthCompactLabel = "Oculto";
+
+        /// <summary>Etiqueta compacta mostrada para los días de descanso de fin de semana.</summary>
+        public const string WeekendCompactLabel = "DESC";
 
         /// <summary>Etiqueta mostrada para jornadas laborales fuera del mes actual.</summary>
         public const string OutOfMonthScheduleLabel = "Solo mes en curso";
@@ -264,7 +281,8 @@ namespace CampusBusDriver.Core.Progression
             int baseSeed,
             int monthIndex,
             ShiftTuning? shiftTuning = null,
-            IDailyEventCatalog catalog = null)
+            IDailyEventCatalog catalog = null,
+            bool useVariableSchedule = true)
         {
             ValidateMonthIndex(monthIndex);
 
@@ -277,7 +295,6 @@ namespace CampusBusDriver.Core.Progression
 
             ShiftTuning effectiveTuning = shiftTuning ?? ShiftTuning.Default;
             IDailyEventCatalog effectiveCatalog = catalog ?? DefaultEventCatalog;
-            string shiftHoursLabel = $"{effectiveTuning.ShiftStart} - {effectiveTuning.ShiftEnd}";
             CareerCalendarConfig annualConfig = CareerCalendarConfig.Default;
 
             var cells = new AnnualDayCell[weekCount * DaysPerCalendarWeek];
@@ -302,7 +319,24 @@ namespace CampusBusDriver.Core.Progression
                         bool isCompleted = shiftNumber <= calendar.TotalShiftsCompleted;
                         bool isCurrent = !calendar.IsSeasonCompleted && shiftNumber == calendar.CurrentShiftNumber;
                         bool isScheduleVisible = isCurrentMonth;
-                        string assignedHoursLabel = isScheduleVisible ? shiftHoursLabel : OutOfMonthScheduleLabel;
+
+                        ShiftSchedule? assignedSchedule = null;
+                        string assignedHoursLabel;
+                        string compactHoursLabel;
+                        if (isScheduleVisible)
+                        {
+                            ShiftSchedule schedule = useVariableSchedule
+                                ? ShiftSchedule.SelectVariableScheduleForDay(daySeed, effectiveTuning)
+                                : ShiftSchedule.FromTuning(effectiveTuning);
+                            assignedSchedule = schedule;
+                            assignedHoursLabel = schedule.FormatRange24h();
+                            compactHoursLabel = schedule.FormatCompactRange24h();
+                        }
+                        else
+                        {
+                            assignedHoursLabel = OutOfMonthScheduleLabel;
+                            compactHoursLabel = OutOfMonthCompactLabel;
+                        }
 
                         cells[cellIndex] = new AnnualDayCell(
                             monthIndex: monthIndex,
@@ -317,7 +351,9 @@ namespace CampusBusDriver.Core.Progression
                             isCompleted: isCompleted,
                             isCurrent: isCurrent,
                             isScheduleVisible: isScheduleVisible,
-                            assignedHoursLabel: assignedHoursLabel);
+                            assignedHoursLabel: assignedHoursLabel,
+                            assignedSchedule: assignedSchedule,
+                            compactHoursLabel: compactHoursLabel);
                     }
                     else
                     {
@@ -334,7 +370,9 @@ namespace CampusBusDriver.Core.Progression
                             isCompleted: false,
                             isCurrent: false,
                             isScheduleVisible: false,
-                            assignedHoursLabel: WeekendScheduleLabel);
+                            assignedHoursLabel: WeekendScheduleLabel,
+                            assignedSchedule: null,
+                            compactHoursLabel: WeekendCompactLabel);
                     }
                 }
             }
