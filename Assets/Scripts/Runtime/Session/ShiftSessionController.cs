@@ -122,8 +122,15 @@ namespace CampusBusDriver.Runtime.Session
         [Tooltip("Volumen base del grito tras el atropello.")]
         [SerializeField] [Range(0f, 1f)] private float _screamVolume = 0.38f;
 
+        [Tooltip("Música en bucle durante el turno.")]
+        [SerializeField] private AudioClip _shiftMusicClip;
+
+        [Tooltip("Volumen base de la música durante el turno.")]
+        [SerializeField] [Range(0f, 1f)] private float _shiftMusicVolume = 0.32f;
+
         private AudioSource _runOverAudioSource;
         private AudioSource _screamAudioSource;
+        private AudioSource _shiftMusicSource;
 
         private GameplayTuning _gameplayTuning;
         private CareerState _boundCareer;
@@ -591,7 +598,39 @@ namespace CampusBusDriver.Runtime.Session
             if (_shiftClock != null && _shiftClock.State == ShiftClockState.NotStarted)
             {
                 _shiftClock.Start();
+                StartShiftMusic();
                 OnShiftStarted?.Invoke(_shiftClock.Snapshot);
+            }
+        }
+
+        private void StartShiftMusic()
+        {
+            if (!Application.isPlaying || _shiftMusicClip == null)
+            {
+                return;
+            }
+
+            if (_shiftMusicSource == null)
+            {
+                _shiftMusicSource = gameObject.AddComponent<AudioSource>();
+                _shiftMusicSource.playOnAwake = false;
+                _shiftMusicSource.loop = true;
+                _shiftMusicSource.spatialBlend = 0f;
+            }
+
+            _shiftMusicSource.clip = _shiftMusicClip;
+            _shiftMusicSource.volume = _shiftMusicVolume * CareerManager.ActiveMusicVolume;
+            if (!_shiftMusicSource.isPlaying)
+            {
+                _shiftMusicSource.Play();
+            }
+        }
+
+        private void StopShiftMusic()
+        {
+            if (_shiftMusicSource != null && _shiftMusicSource.isPlaying)
+            {
+                _shiftMusicSource.Stop();
             }
         }
 
@@ -921,6 +960,12 @@ namespace CampusBusDriver.Runtime.Session
 
         private void Update()
         {
+            if (_shiftMusicSource != null && _shiftMusicSource.isPlaying)
+            {
+                float pauseDuck = Time.timeScale <= 0.001f ? 0.4f : 1f;
+                _shiftMusicSource.volume = _shiftMusicVolume * CareerManager.ActiveMusicVolume * pauseDuck;
+            }
+
             if (!IsShiftActive)
             {
                 return;
@@ -1108,6 +1153,7 @@ namespace CampusBusDriver.Runtime.Session
                 }
             }
 
+            StopShiftMusic();
             OnShiftFinished?.Invoke(FinalEvaluation);
         }
 

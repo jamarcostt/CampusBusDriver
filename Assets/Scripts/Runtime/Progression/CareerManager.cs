@@ -46,6 +46,11 @@ namespace CampusBusDriver.Runtime.Progression
             ? Mathf.Clamp01(_runtimeInstance._settings.SfxVolume)
             : 1f;
 
+        /// <summary>Multiplicador efectivo de volumen de música vigente en tiempo de ejecución.</summary>
+        public static float ActiveMusicVolume => _runtimeInstance != null && _runtimeInstance._settings != null
+            ? Mathf.Clamp01(_runtimeInstance._settings.MusicVolume)
+            : 0.8f;
+
         /// <summary>Repositorio de persistencia activo.</summary>
         public ISaveGameRepository Repository => _repository;
 

@@ -51790,6 +51790,8 @@ MonoBehaviour:
   _cameraSensitivityValueText: {fileID: 1524641293}
   _qualityLevelValueText: {fileID: 2112345286}
   _settingsSavedFeedbackText: {fileID: 1747112974}
+  _menuMusicClip: {fileID: 8300000, guid: 6a91d615a28374bdf8fa0f38c5c8dfce, type: 3}
+  _menuMusicVolume: 0.35
 --- !u!114 &690076523
 MonoBehaviour:
   m_ObjectHideFlags: 0

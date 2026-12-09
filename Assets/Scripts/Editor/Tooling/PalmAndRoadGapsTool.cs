@@ -606,7 +606,9 @@ namespace CampusBusDriver.Editor.Tooling
             AudioClip pauseOpenClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Free UI Click Sound Effects Pack/AUDIO/Pop/SFX_UI_Click_Organic_Pop_Thin_Generic_2.wav");
             AudioClip clockAlarmClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/UI/reloj-alarma.mp3");
             AudioClip clockTickTockClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/UI/reloj-tic-tac.mp3");
-            if (clickClip == null || pauseOpenClip == null || clockAlarmClip == null || clockTickTockClip == null)
+            AudioClip menuMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Cyberleaf Music - Casual Soldiers/CasualSoldiers_INGAME.wav");
+            AudioClip shiftMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Racing Music Pack/Fast is fast.wav");
+            if (clickClip == null || pauseOpenClip == null || clockAlarmClip == null || clockTickTockClip == null || menuMusicClip == null || shiftMusicClip == null)
             {
                 return "{\"status\":\"error\",\"message\":\"No se encontro alguno de los clips de UI.\"}";
             }
@@ -649,10 +651,12 @@ namespace CampusBusDriver.Editor.Tooling
                     if (tp != null && tp.objectReferenceValue == null)
                     {
                         tp.objectReferenceValue = theme;
-                        mSo.ApplyModifiedPropertiesWithoutUndo();
-                        EditorUtility.SetDirty(m);
-                        dirty = true;
                     }
+                    mSo.FindProperty("_menuMusicClip").objectReferenceValue = menuMusicClip;
+                    mSo.FindProperty("_menuMusicVolume").floatValue = 0.35f;
+                    mSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(m);
+                    dirty = true;
                 }
 
                 var pauses = UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.UI.PauseMenuController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -692,6 +696,17 @@ namespace CampusBusDriver.Editor.Tooling
 
                     hSo.ApplyModifiedPropertiesWithoutUndo();
                     EditorUtility.SetDirty(hud);
+                    dirty = true;
+                }
+
+                var sessions = UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.Session.ShiftSessionController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                foreach (var session in sessions)
+                {
+                    SerializedObject sSo = new SerializedObject(session);
+                    sSo.FindProperty("_shiftMusicClip").objectReferenceValue = shiftMusicClip;
+                    sSo.FindProperty("_shiftMusicVolume").floatValue = 0.32f;
+                    sSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(session);
                     dirty = true;
                 }
 

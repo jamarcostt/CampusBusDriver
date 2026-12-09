@@ -271681,6 +271681,8 @@ MonoBehaviour:
   _femaleScreamClip: {fileID: 8300000, guid: 77ac3bed33f6a354a93bc1225e4f9f40, type: 3}
   _runOverVolume: 0.45
   _screamVolume: 0.38
+  _shiftMusicClip: {fileID: 8300000, guid: 82bf2334c19b8492497cf2953404f3ff, type: 3}
+  _shiftMusicVolume: 0.32
 --- !u!4 &928733398
 Transform:
   m_ObjectHideFlags: 0
