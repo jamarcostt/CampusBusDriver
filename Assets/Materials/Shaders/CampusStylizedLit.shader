@@ -74,6 +74,7 @@ Shader "CampusBusDriver/StylizedFlatLit"
 
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile _ _FORWARD_PLUS
             #pragma multi_compile _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
@@ -156,14 +157,19 @@ Shader "CampusBusDriver/StylizedFlatLit"
                 half3 litColor = EvaluateToonLight(mainLight, normalWS, viewDirWS, albedo);
 
                 #if defined(_ADDITIONAL_LIGHTS)
-                uint additionalCount = GetAdditionalLightsCount();
-                for (uint i = 0u; i < additionalCount; i++)
-                {
-                    Light addLight = GetAdditionalLight(i, input.positionWS);
-                    half addNdotL = saturate(dot(normalWS, addLight.direction));
-                    half addAtten = addLight.distanceAttenuation * addLight.shadowAttenuation;
-                    litColor += albedo * addLight.color * (addNdotL * addAtten * 0.65h);
-                }
+                InputData inputData = (InputData)0;
+                inputData.positionWS = input.positionWS;
+                inputData.normalWS = normalWS;
+                inputData.viewDirectionWS = viewDirWS;
+                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.positionCS);
+
+                uint pixelLightCount = GetAdditionalLightsCount();
+                LIGHT_LOOP_BEGIN(pixelLightCount)
+                    Light additionalLight = GetAdditionalLight(lightIndex, input.positionWS, half4(1, 1, 1, 1));
+                    half addNdotL = saturate(dot(normalWS, additionalLight.direction));
+                    half addAtten = additionalLight.distanceAttenuation * additionalLight.shadowAttenuation;
+                    litColor += albedo * additionalLight.color * (addNdotL * addAtten * 0.65h);
+                LIGHT_LOOP_END
                 #endif
 
                 half3 ambient = input.vertexSH * albedo;
