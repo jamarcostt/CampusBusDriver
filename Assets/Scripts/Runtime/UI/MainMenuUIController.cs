@@ -13,6 +13,7 @@ using CampusBusDriver.Core.Persistence;
 using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Core.Route;
+using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.UI.Components;
@@ -148,6 +149,12 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private TMP_Text _hubPeriodPillText;
         [SerializeField] private TMP_Text _nextShiftSummaryText;
         [SerializeField] private TMP_Text _nextShiftEventText;
+
+        [Header("Hub Next Shift Modifiers")]
+        [SerializeField] private RectTransform _nextShiftModifiersContainer;
+        [SerializeField] private GameObject[] _nextShiftModifierRows;
+        [SerializeField] private Image[] _nextShiftModifierIcons;
+        [SerializeField] private TMP_Text[] _nextShiftModifierLabels;
         [SerializeField] private TMP_Text _equippedBusSummaryText;
         [SerializeField] private Image _hubPaintSwatchImage;
         [SerializeField] private Image _hubPaintSwatchSecondaryImage;
@@ -1553,6 +1560,7 @@ namespace CampusBusDriver.Runtime.UI
                 WriteText(_hubPeriodPillText, "Enero · Año 1");
                 WriteText(_nextShiftSummaryText, "09:00 - 12:00 · 6 paradas");
                 WriteText(_nextShiftEventText, "Sin perfil activo");
+                RefreshNextShiftModifiers(DailyEventDefinition.None, theme);
                 WriteText(_equippedBusSummaryText, "Verde Campus · Sin Accesorio");
                 WriteText(_hubUpgradeTotalText, "MEJORAS 0 / 30");
                 WriteText(_hubUpgradeCardSubtitleText, "Tienda · 0/30 instaladas");
@@ -1632,13 +1640,19 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_nextShiftSummaryText != null)
             {
-                string nextShiftText = cal.IsSeasonCompleted
-                    ? "Temporada anual completada (260/260)"
-                    : string.Format(
-                        CultureInfo.InvariantCulture,
-                        "{0} - {1}",
-                        shiftTuning.ShiftStart,
-                        shiftTuning.ShiftEnd);
+                string nextShiftText;
+                if (cal.IsSeasonCompleted)
+                {
+                    nextShiftText = "Temporada anual completada (260/260)";
+                }
+                else
+                {
+                    ShiftSchedule todaySchedule = ShiftSchedule.SelectVariableScheduleForDay(
+                        cal.GetDaySeed(career.BaseSeed),
+                        shiftTuning);
+                    nextShiftText = todaySchedule.FormatRange24h();
+                }
+
                 _nextShiftSummaryText.text = nextShiftText;
             }
 
@@ -1655,6 +1669,8 @@ namespace CampusBusDriver.Runtime.UI
                     ? theme.AlertRed
                     : theme.OchreAccent;
             }
+
+            RefreshNextShiftModifiers(cal.IsSeasonCompleted ? DailyEventDefinition.None : todayEvent, theme);
 
             WriteText(_equippedBusSummaryText, $"{paintName} · {accName}");
 
@@ -1775,8 +1791,6 @@ namespace CampusBusDriver.Runtime.UI
                 _selectedCalendarDayIndex = Mathf.Clamp(cal.DayOfWeekIndex - 1, 0, CalendarDisplayDays - 1);
             }
 
-            string compactHours = FormatCompactShiftHours(shiftTuning);
-
             for (int i = 0; i < CalendarDisplayDays; i++)
             {
                 bool hasWorkingDay = i < week.Count;
@@ -1800,7 +1814,7 @@ namespace CampusBusDriver.Runtime.UI
                         StringComparison.Ordinal);
 
                     shiftLabel = $"J.{day.ShiftNumber}";
-                    hoursLabel = compactHours;
+                    hoursLabel = ShiftSchedule.SelectVariableScheduleForDay(day.DaySeed, shiftTuning).FormatCompactRange24h();
 
                     if (day.IsCurrent)
                     {
@@ -2073,7 +2087,6 @@ namespace CampusBusDriver.Runtime.UI
 
             ShiftTuning shiftTuning = career.Tuning != null ? career.Tuning.Shift : ShiftTuning.Default;
             AnnualMonthView monthView = AnnualCalendarSchedule.BuildMonth(cal, career.BaseSeed, monthToRender, shiftTuning);
-            string compactHours = FormatCompactShiftHours(shiftTuning);
 
             WriteText(
                 _annualCalendarTitleText,
@@ -2244,9 +2257,7 @@ namespace CampusBusDriver.Runtime.UI
 
                 if (_annualDayHoursTexts != null && i < _annualDayHoursTexts.Length && _annualDayHoursTexts[i] != null)
                 {
-                    _annualDayHoursTexts[i].text = !cell.IsWorkday
-                        ? "DESC"
-                        : (cell.IsScheduleVisible ? compactHours : "Oculto");
+                    _annualDayHoursTexts[i].text = cell.CompactHoursLabel;
                     _annualDayHoursTexts[i].color = textColor;
                 }
 
@@ -2305,9 +2316,100 @@ namespace CampusBusDriver.Runtime.UI
             }
         }
 
+        private bool _annualDetailBasePositionsCached;
+        private Vector2 _annualDetailScheduleIconBasePos;
+        private Vector2 _annualDetailScheduleTextBasePos;
+        private Vector2 _annualDetailEventTextBasePos;
+        private float _annualDetailWeekendDeltaY;
+        private TMP_Text _annualModifiersHeadingText;
+
+        private void EnsureAnnualDetailBasePositionsCached()
+        {
+            if (_annualDetailBasePositionsCached)
+            {
+                return;
+            }
+
+            if (_annualDetailScheduleIcon == null && _annualDetailScheduleText == null && _annualDetailEventText == null)
+            {
+                return;
+            }
+
+            if (_annualModifiersHeadingText == null)
+            {
+                Transform searchRoot = _annualDetailScheduleText != null
+                    ? _annualDetailScheduleText.transform.parent
+                    : (_annualModifiersContainer != null ? _annualModifiersContainer.transform.parent : null);
+                if (searchRoot != null)
+                {
+                    TMP_Text[] texts = searchRoot.GetComponentsInChildren<TMP_Text>(includeInactive: true);
+                    for (int i = 0; i < texts.Length; i++)
+                    {
+                        if (texts[i] != null && string.Equals(texts[i].name, "Text_AnnualModifiersHeading", StringComparison.Ordinal))
+                        {
+                            _annualModifiersHeadingText = texts[i];
+                            break;
+                        }
+                    }
+                }
+            }
+
+            _annualDetailScheduleIconBasePos = _annualDetailScheduleIcon != null
+                ? _annualDetailScheduleIcon.rectTransform.anchoredPosition
+                : Vector2.zero;
+            _annualDetailScheduleTextBasePos = _annualDetailScheduleText != null
+                ? _annualDetailScheduleText.rectTransform.anchoredPosition
+                : Vector2.zero;
+            _annualDetailEventTextBasePos = _annualDetailEventText != null
+                ? _annualDetailEventText.rectTransform.anchoredPosition
+                : Vector2.zero;
+            _annualDetailWeekendDeltaY = _annualDetailJornadaText != null && _annualDetailScheduleText != null
+                ? _annualDetailJornadaText.rectTransform.anchoredPosition.y - _annualDetailScheduleTextBasePos.y
+                : 62f;
+
+            _annualDetailBasePositionsCached = true;
+        }
+
+        private void ApplyAnnualDetailLayout(bool isWorkday)
+        {
+            EnsureAnnualDetailBasePositionsCached();
+
+            if (_annualDetailJornadaText != null)
+            {
+                _annualDetailJornadaText.gameObject.SetActive(isWorkday);
+            }
+
+            if (_annualModifiersHeadingText != null)
+            {
+                _annualModifiersHeadingText.gameObject.SetActive(isWorkday);
+            }
+
+            if (!_annualDetailBasePositionsCached)
+            {
+                return;
+            }
+
+            Vector2 offset = isWorkday ? Vector2.zero : new Vector2(0f, _annualDetailWeekendDeltaY);
+            if (_annualDetailScheduleIcon != null)
+            {
+                _annualDetailScheduleIcon.rectTransform.anchoredPosition = _annualDetailScheduleIconBasePos + offset;
+            }
+
+            if (_annualDetailScheduleText != null)
+            {
+                _annualDetailScheduleText.rectTransform.anchoredPosition = _annualDetailScheduleTextBasePos + offset;
+            }
+
+            if (_annualDetailEventText != null)
+            {
+                _annualDetailEventText.rectTransform.anchoredPosition = _annualDetailEventTextBasePos + offset;
+            }
+        }
+
         private void RefreshAnnualDetailStrip(CalendarPosition cal, AnnualMonthView monthView, AnnualDayCell cell)
         {
             CampusUiThemeAsset theme = Theme;
+            ApplyAnnualDetailLayout(cell.IsWorkday);
 
             if (cell.IsWorkday)
             {
@@ -2471,19 +2573,9 @@ namespace CampusBusDriver.Runtime.UI
             }
         }
 
-        private void RefreshAnnualModifiers(DailyEventDefinition ev, CampusUiThemeAsset theme)
+        private List<AnnualModifierItem> BuildEventModifierItems(DailyEventDefinition ev, CampusUiThemeAsset theme)
         {
-            if (_annualModifiersContainer != null)
-            {
-                _annualModifiersContainer.SetActive(true);
-            }
-
-            if (_annualModifierRows == null || _annualModifierRows.Length == 0)
-            {
-                return;
-            }
-
-            var items = new List<AnnualModifierItem>(4);
+            var items = new List<AnnualModifierItem>(5);
             CultureInfo esEs = CultureInfo.GetCultureInfo("es-ES");
 
             if (ev != null)
@@ -2523,12 +2615,98 @@ namespace CampusBusDriver.Runtime.UI
                         "Actividad peatonal",
                         string.Format(esEs, "x{0:0.##}", ev.PedestrianActivityMultiplier)));
                 }
+
+                if (Math.Abs(ev.TrafficDensityMultiplier - 1.0) > 0.001)
+                {
+                    items.Add(new AnnualModifierItem(
+                        _eventIconTrafficCone,
+                        ev.TrafficDensityMultiplier > 1.0 ? theme.AlertRed : theme.BusGreenSoft,
+                        "Densidad de tráfico",
+                        string.Format(esEs, "x{0:0.##}", ev.TrafficDensityMultiplier)));
+                }
             }
 
             if (items.Count == 0)
             {
                 items.Add(new AnnualModifierItem(null, Color.white, "Sin modificaciones especiales", string.Empty));
             }
+
+            return items;
+        }
+
+        private void RefreshNextShiftModifiers(DailyEventDefinition ev, CampusUiThemeAsset theme)
+        {
+            if (_nextShiftModifiersContainer != null)
+            {
+                _nextShiftModifiersContainer.gameObject.SetActive(true);
+            }
+
+            if (_nextShiftModifierRows == null || _nextShiftModifierRows.Length == 0)
+            {
+                return;
+            }
+
+            List<AnnualModifierItem> items = BuildEventModifierItems(ev, theme);
+
+            for (int i = 0; i < _nextShiftModifierRows.Length; i++)
+            {
+                GameObject row = _nextShiftModifierRows[i];
+                if (i >= items.Count)
+                {
+                    if (row != null)
+                    {
+                        row.SetActive(false);
+                    }
+                    continue;
+                }
+
+                if (row != null)
+                {
+                    row.SetActive(true);
+                }
+
+                AnnualModifierItem item = items[i];
+                bool hasIcon = item.Icon != null;
+
+                if (_nextShiftModifierIcons != null && i < _nextShiftModifierIcons.Length && _nextShiftModifierIcons[i] != null)
+                {
+                    Image icon = _nextShiftModifierIcons[i];
+                    if (hasIcon)
+                    {
+                        icon.enabled = true;
+                        icon.sprite = item.Icon;
+                        icon.color = item.IconColor;
+                    }
+                    else
+                    {
+                        icon.enabled = false;
+                    }
+                }
+
+                if (_nextShiftModifierLabels != null && i < _nextShiftModifierLabels.Length && _nextShiftModifierLabels[i] != null)
+                {
+                    TMP_Text label = _nextShiftModifierLabels[i];
+                    WriteText(label, item.Label);
+                    Vector2 labelPos = label.rectTransform.anchoredPosition;
+                    labelPos.x = hasIcon ? 34f : 0f;
+                    label.rectTransform.anchoredPosition = labelPos;
+                }
+            }
+        }
+
+        private void RefreshAnnualModifiers(DailyEventDefinition ev, CampusUiThemeAsset theme)
+        {
+            if (_annualModifiersContainer != null)
+            {
+                _annualModifiersContainer.SetActive(true);
+            }
+
+            if (_annualModifierRows == null || _annualModifierRows.Length == 0)
+            {
+                return;
+            }
+
+            List<AnnualModifierItem> items = BuildEventModifierItems(ev, theme);
 
             for (int i = 0; i < _annualModifierRows.Length; i++)
             {

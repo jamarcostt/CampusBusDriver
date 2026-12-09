@@ -609,7 +609,7 @@ namespace CampusBusDriver.Runtime.Session
             }
             else if (_useVariableShiftSchedule)
             {
-                activeSchedule = ShiftSchedule.SelectVariableSchedule(_daySeed ^ 0x5A3C1, _gameplayTuning.Shift);
+                activeSchedule = ShiftSchedule.SelectVariableScheduleForDay(_daySeed, _gameplayTuning.Shift);
             }
             else
             {
@@ -720,6 +720,7 @@ namespace CampusBusDriver.Runtime.Session
 
             if (_busController != null)
             {
+                ResolveCurrentRoadSpeedLimit();
                 _busController.SpeedLimiterEnabled = true;
                 _busController.SpeedLimiterTargetKmh = CurrentRoadSpeedLimitKmh;
             }
@@ -1178,21 +1179,7 @@ namespace CampusBusDriver.Runtime.Session
             IsCurrentlySpeeding = false;
             if (_busController != null && _gameplayTuning != null)
             {
-                if (_roadSpeedLimitResolver != null)
-                {
-                    Vector3 busPos = _busController.transform.position;
-                    Vector3 busFwd = _busController.transform.forward;
-                    RoadSpeedLimitSample limitSample = _roadSpeedLimitResolver.Resolve(
-                        busPos.x,
-                        busPos.z,
-                        busFwd.x,
-                        busFwd.z,
-                        (float)ActiveDailyEvent.SpeedLimitOffsetKmh,
-                        _currentBaseRoadSpeedLimitKmh);
-                    _currentBaseRoadSpeedLimitKmh = limitSample.BaseLimitKmh;
-                    CurrentRoadSpeedLimitKmh = limitSample.EffectiveLimitKmh;
-                    _busController.SpeedLimiterTargetKmh = CurrentRoadSpeedLimitKmh;
-                }
+                ResolveCurrentRoadSpeedLimit();
 
                 double speedKmh = _busController.CurrentSpeedKmh;
                 bool isSpeeding = _speedLimitTracker != null
@@ -1864,6 +1851,27 @@ namespace CampusBusDriver.Runtime.Session
         {
             _useVariableShiftSchedule = useVariableSchedule;
             _overrideShiftStartMinutes = overrideStartMinutes;
+        }
+
+        private void ResolveCurrentRoadSpeedLimit()
+        {
+            if (_busController == null || _roadSpeedLimitResolver == null)
+            {
+                return;
+            }
+
+            Vector3 busPos = _busController.transform.position;
+            Vector3 busFwd = _busController.transform.forward;
+            RoadSpeedLimitSample limitSample = _roadSpeedLimitResolver.Resolve(
+                busPos.x,
+                busPos.z,
+                busFwd.x,
+                busFwd.z,
+                (float)ActiveDailyEvent.SpeedLimitOffsetKmh,
+                _currentBaseRoadSpeedLimitKmh);
+            _currentBaseRoadSpeedLimitKmh = limitSample.BaseLimitKmh;
+            CurrentRoadSpeedLimitKmh = limitSample.EffectiveLimitKmh;
+            _busController.SpeedLimiterTargetKmh = CurrentRoadSpeedLimitKmh;
         }
 
         /// <summary>
