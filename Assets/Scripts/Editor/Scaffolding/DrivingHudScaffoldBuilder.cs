@@ -1247,7 +1247,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                 "Card_ShiftSummaryTicket",
                 new Vector2(1000f, 700f),
                 theme,
-                out _);
+                out _,
+                includeTopStripe: false);
 
             // Cabecera: titulo grande y sello girado de estado.
             TextMeshProUGUI summaryTitleText = CreateThemedLabel(
@@ -1748,7 +1749,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                 "Card_PauseTicket",
                 new Vector2(480f, 678f),
                 theme,
-                out _);
+                out _,
+                includeTopStripe: false);
 
             CreateThemedLabel(
                 pauseTicket.transform,
@@ -2642,6 +2644,7 @@ namespace CampusBusDriver.Editor.Scaffolding
 
             BuildHelpObjectiveCard(contentRt, resolved);
             BuildHelpMechanicsCard(contentRt, resolved);
+            BuildHelpControlsCard(contentRt, resolved);
             BuildHelpIndicatorsCard(contentRt, resolved);
 
             // Pie de modo inicio de jornada (Toggle + Comenzar Jornada)
@@ -2943,6 +2946,72 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(258f, 132f),
                 FontStyles.Normal,
                 TextWrappingModes.Normal);
+        }
+
+        /// <summary>
+        /// Garantiza de forma idempotente la presencia y orden de <c>Card_HelpControls</c>
+        /// dentro del contenido con scroll del modal de ayuda.
+        /// </summary>
+        public static GameObject EnsureHelpControlsCardInContent(
+            Transform helpScrollContent,
+            CampusUiThemeAsset theme)
+        {
+            if (helpScrollContent == null)
+            {
+                return null;
+            }
+
+            CampusUiThemeAsset resolved = CampusUiThemeAsset.Resolve(theme);
+
+            for (int i = helpScrollContent.childCount - 1; i >= 0; i--)
+            {
+                Transform child = helpScrollContent.GetChild(i);
+                if (child != null && child.name == "Card_HelpControls")
+                {
+                    UnityEngine.Object.DestroyImmediate(child.gameObject);
+                }
+            }
+
+            GameObject card = BuildHelpControlsCard(helpScrollContent, resolved);
+
+            Transform mechanicsCard = helpScrollContent.Find("Card_HelpMechanics");
+            Transform indicatorsCard = helpScrollContent.Find("Card_HelpIndicators");
+            if (mechanicsCard != null)
+            {
+                card.transform.SetSiblingIndex(mechanicsCard.GetSiblingIndex() + 1);
+            }
+            else if (indicatorsCard != null)
+            {
+                card.transform.SetSiblingIndex(indicatorsCard.GetSiblingIndex());
+            }
+
+            return card;
+        }
+
+        private static GameObject BuildHelpControlsCard(Transform parent, CampusUiThemeAsset theme)
+        {
+            GameObject card = CreatePlainPaperHelpCard(parent, "Card_HelpControls", 430f, theme);
+
+            CreateThemedLabel(
+                card.transform,
+                "Text_ControlsHeader",
+                "CONTROLES",
+                theme,
+                TextRole.SectionHeader,
+                LabelTone.DeepInk,
+                24f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(24f, -20f),
+                new Vector2(560f, 34f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            Sprite keycapSkin = theme.CardSkin != null ? theme.CardSkin : theme.PillSkin;
+            CampusUiScaffoldKit.CreateControlsDiagram(card.transform, theme, keycapSkin);
+            return card;
         }
 
         private static void BuildHelpIndicatorsCard(Transform parent, CampusUiThemeAsset theme)

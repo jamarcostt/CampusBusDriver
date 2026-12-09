@@ -662,6 +662,9 @@ namespace CampusBusDriver.Editor.Tooling
             GameObject settingsCardGo = UnityEngine.Object.Instantiate(cardTicketTf.gameObject, pausePanelTf, false);
             settingsCardGo.name = "Card_PauseSettings";
             settingsCardGo.SetActive(false);
+            Transform clonedTopStripe = settingsCardGo.transform.Find("TopStripe");
+            if (clonedTopStripe != null)
+                UnityEngine.Object.DestroyImmediate(clonedTopStripe.gameObject);
             var settingsCardRt = settingsCardGo.GetComponent<RectTransform>();
             if (settingsCardRt != null)
             {
