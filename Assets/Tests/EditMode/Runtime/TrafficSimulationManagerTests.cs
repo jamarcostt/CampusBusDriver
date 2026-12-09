@@ -680,5 +680,245 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 UnityEngine.Object.DestroyImmediate(networkAsset);
             }
         }
+
+        [Test]
+        public void HandleBusHornAt_DynamicRange_ReachesFarTargetAt80KmhOnly()
+        {
+            GameObject prefabGo = AssetDatabase.LoadAssetAtPath<GameObject>(SedanPrefabPath);
+            Assert.That(prefabGo, Is.Not.Null, $"Debe existir '{SedanPrefabPath}'.");
+            TrafficVehicleAgent sedanPrefab = prefabGo.GetComponent<TrafficVehicleAgent>();
+            Assert.That(sedanPrefab, Is.Not.Null);
+
+            var spec = new TrafficTrajectorySpec("Ida_01_Av_2c_Sep_50kmh", TrafficDirectionKind.Ida, 1, "Av", 2, TrafficRoadLayoutKind.Sep, 50f, true);
+            var l0Samples = new List<TrafficLaneSample>();
+            var l1Samples = new List<TrafficLaneSample>();
+            for (int i = 0; i <= 20; i++)
+            {
+                float z = i * 10f;
+                l0Samples.Add(new TrafficLaneSample(i, new TrafficPoint3(0f, 0f, z), new TrafficPoint3(0f, 0f, 1f), 3.5f, 50f, z));
+                l1Samples.Add(new TrafficLaneSample(i, new TrafficPoint3(3.5f, 0f, z), new TrafficPoint3(0f, 0f, 1f), 3.5f, 50f, z));
+            }
+
+            var l0 = new TrafficLaneDefinition("Ida_01_Av_2c_Sep_50kmh_L0", spec.RawName, spec, 0, 2, false, l0Samples);
+            var l1 = new TrafficLaneDefinition("Ida_01_Av_2c_Sep_50kmh_L1", spec.RawName, spec, 1, 2, false, l1Samples);
+            var graph = new TrafficNetworkGraph(new[] { l0, l1 }, Array.Empty<TrafficLaneTransition>(), Array.Empty<TrafficValidationDiagnostic>());
+            TrafficNetworkAsset networkAsset = ScriptableObject.CreateInstance<TrafficNetworkAsset>();
+            networkAsset.ApplyFromCoreGraph(graph);
+
+            GameObject anchorGo = new GameObject("TestNetworkAnchor_HornRange");
+            GameObject busGo = new GameObject("TestBus_HornRange");
+            GameObject poolGo = new GameObject("TestTrafficPool_HornRange");
+            GameObject managerGo = new GameObject("TestTrafficManager_HornRange");
+            GameObject crosswalkGo = new GameObject("TestCrosswalkZone_HornRange");
+
+            try
+            {
+                TrafficNetworkSceneAnchor anchor = anchorGo.AddComponent<TrafficNetworkSceneAnchor>();
+                anchor.SetNetworkAsset(networkAsset);
+                anchor.GetOrBuildGraph();
+
+                busGo.transform.position = new Vector3(0f, 0f, 0f);
+                busGo.transform.rotation = Quaternion.identity;
+                BusController busController = busGo.AddComponent<BusController>();
+
+                TrafficSimulationManager manager = managerGo.AddComponent<TrafficSimulationManager>();
+                manager.ConfigureForTest(
+                    networkAnchor: anchor,
+                    busController: busController,
+                    mainCamera: null,
+                    sedanPrefab: sedanPrefab,
+                    poolContainer: poolGo.transform,
+                    poolCapacity: 4,
+                    maxActiveVehicles: 2,
+                    targetActiveVehicles: 1,
+                    initialPrepopulateCount: 1,
+                    useFixedSeed: true,
+                    randomSeed: 2030);
+
+                manager.InitializeSimulation();
+                TrafficVehicleAgent farCar = manager.ActiveAgents[0];
+                farCar.ActivateFromPool(1, new TrafficSpawnCandidate(
+                    l0.LaneId, 55f, new TrafficPoint3(0f, 0f, 55f), new TrafficPoint3(0f, 0f, 1f),
+                    10f, TrafficSpawnOriginKind.MainRoad, 0, 1f, 0f));
+
+                crosswalkGo.transform.position = new Vector3(0f, 0f, 55f);
+                crosswalkGo.transform.rotation = Quaternion.identity;
+                CrosswalkZone crosswalk = crosswalkGo.AddComponent<CrosswalkZone>();
+                crosswalk.Configure(
+                    startCurbPoint: new Vector3(-2.5f, 0f, 0f),
+                    endCurbPoint: new Vector3(2.5f, 0f, 0f),
+                    useLocalOffsets: true,
+                    pedestrianCount: 1,
+                    startAtOppositeCurb: false);
+                crosswalk.ConfigureWaves(false);
+                crosswalk.SpawnPedestrians();
+                manager.RegisterCrosswalkZonesForTest(new[] { crosswalk });
+
+                CrossingPedestrianController farPed = crosswalk.SpawnedPedestrians[0];
+                farPed.Configure(null, new Vector3(-2.5f, 0f, 55f), new Vector3(2.5f, 0f, 55f));
+                for (int i = 0; i < 200 && farPed.CurrentPhase != PedestrianCrossingPhase.Crossing; i++)
+                {
+                    farPed.AdvanceStep(0.05f);
+                }
+                Assert.That(farPed.CurrentPhase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+
+                // A 0 km/h (alcance max 22 m), un objetivo a 55 m NO es alcanzado
+                manager.HandleBusHornAt(Vector3.zero, Vector3.forward, 0f);
+                Assert.That(farCar.State.HornUrgeRemainingSeconds, Is.EqualTo(0f).Within(0.001f));
+                Assert.That(farPed.IsHurrying, Is.False);
+
+                // A 80 km/h (~22.22 m/s, alcance 75 m), ambos objetivos a 55 m SI son alcanzados
+                manager.HandleBusHornAt(Vector3.zero, Vector3.forward, 80f / 3.6f);
+                Assert.That(farCar.State.HornUrgeRemainingSeconds, Is.GreaterThan(0f));
+                Assert.That(farPed.IsHurrying, Is.True);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(crosswalkGo);
+                UnityEngine.Object.DestroyImmediate(managerGo);
+                UnityEngine.Object.DestroyImmediate(poolGo);
+                UnityEngine.Object.DestroyImmediate(busGo);
+                UnityEngine.Object.DestroyImmediate(anchorGo);
+                UnityEngine.Object.DestroyImmediate(networkAsset);
+            }
+        }
+
+        [Test]
+        public void HandleBusHornAt_CombinedPedestrianAndVehicle_PedestrianHurriesWhileCarWaitsThenProceeds()
+        {
+            GameObject prefabGo = AssetDatabase.LoadAssetAtPath<GameObject>(SedanPrefabPath);
+            Assert.That(prefabGo, Is.Not.Null, $"Debe existir '{SedanPrefabPath}'.");
+            TrafficVehicleAgent sedanPrefab = prefabGo.GetComponent<TrafficVehicleAgent>();
+            Assert.That(sedanPrefab, Is.Not.Null);
+
+            var spec = new TrafficTrajectorySpec("Ida_01_Av_2c_Sep_50kmh", TrafficDirectionKind.Ida, 1, "Av", 2, TrafficRoadLayoutKind.Sep, 50f, true);
+            var l0Samples = new List<TrafficLaneSample>();
+            var l1Samples = new List<TrafficLaneSample>();
+            for (int i = 0; i <= 20; i++)
+            {
+                float z = i * 10f;
+                l0Samples.Add(new TrafficLaneSample(i, new TrafficPoint3(0f, 0f, z), new TrafficPoint3(0f, 0f, 1f), 3.5f, 50f, z));
+                l1Samples.Add(new TrafficLaneSample(i, new TrafficPoint3(3.5f, 0f, z), new TrafficPoint3(0f, 0f, 1f), 3.5f, 50f, z));
+            }
+
+            var l0 = new TrafficLaneDefinition("Ida_01_Av_2c_Sep_50kmh_L0", spec.RawName, spec, 0, 2, false, l0Samples);
+            var l1 = new TrafficLaneDefinition("Ida_01_Av_2c_Sep_50kmh_L1", spec.RawName, spec, 1, 2, false, l1Samples);
+            var graph = new TrafficNetworkGraph(new[] { l0, l1 }, Array.Empty<TrafficLaneTransition>(), Array.Empty<TrafficValidationDiagnostic>());
+            TrafficNetworkAsset networkAsset = ScriptableObject.CreateInstance<TrafficNetworkAsset>();
+            networkAsset.ApplyFromCoreGraph(graph);
+
+            GameObject anchorGo = new GameObject("TestNetworkAnchor_HornCombo");
+            GameObject busGo = new GameObject("TestBus_HornCombo");
+            GameObject poolGo = new GameObject("TestTrafficPool_HornCombo");
+            GameObject managerGo = new GameObject("TestTrafficManager_HornCombo");
+            GameObject crosswalkGo = new GameObject("TestCrosswalkZone_HornCombo");
+
+            try
+            {
+                TrafficNetworkSceneAnchor anchor = anchorGo.AddComponent<TrafficNetworkSceneAnchor>();
+                anchor.SetNetworkAsset(networkAsset);
+                anchor.GetOrBuildGraph();
+
+                busGo.transform.position = new Vector3(0f, 0f, 15f);
+                busGo.transform.rotation = Quaternion.identity;
+                BusController busController = busGo.AddComponent<BusController>();
+
+                TrafficSimulationManager manager = managerGo.AddComponent<TrafficSimulationManager>();
+                manager.ConfigureForTest(
+                    networkAnchor: anchor,
+                    busController: busController,
+                    mainCamera: null,
+                    sedanPrefab: sedanPrefab,
+                    poolContainer: poolGo.transform,
+                    poolCapacity: 4,
+                    maxActiveVehicles: 2,
+                    targetActiveVehicles: 1,
+                    initialPrepopulateCount: 1,
+                    useFixedSeed: true,
+                    randomSeed: 2031);
+
+                manager.InitializeSimulation();
+                TrafficVehicleAgent carL0 = manager.ActiveAgents[0];
+                carL0.ActivateFromPool(1, new TrafficSpawnCandidate(
+                    l0.LaneId, 30f, new TrafficPoint3(0f, 0f, 30f), new TrafficPoint3(0f, 0f, 1f),
+                    11f, TrafficSpawnOriginKind.MainRoad, 0, 1f, 0f));
+
+                crosswalkGo.transform.position = new Vector3(1.75f, 0f, 55f);
+                crosswalkGo.transform.rotation = Quaternion.identity;
+                CrosswalkZone crosswalk = crosswalkGo.AddComponent<CrosswalkZone>();
+                crosswalk.Configure(
+                    startCurbPoint: new Vector3(-3.75f, 0f, 0f),
+                    endCurbPoint: new Vector3(3.75f, 0f, 0f),
+                    useLocalOffsets: true,
+                    pedestrianCount: 1,
+                    startAtOppositeCurb: false);
+                crosswalk.ConfigureWaves(false);
+                crosswalk.SpawnPedestrians();
+                manager.RegisterCrosswalkZonesForTest(new[] { crosswalk });
+
+                CrossingPedestrianController ped = crosswalk.SpawnedPedestrians[0];
+                ped.Configure(null, new Vector3(-2.0f, 0f, 55f), new Vector3(5.5f, 0f, 55f));
+                for (int i = 0; i < 200 && ped.CurrentPhase != PedestrianCrossingPhase.Crossing; i++)
+                {
+                    ped.AdvanceStep(0.05f);
+                }
+                Assert.That(ped.CurrentPhase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+
+                // Suena el claxon: el peatón recibe IsHurrying y el coche recibe HornUrge
+                manager.HandleBusHornAt(new Vector3(0f, 0f, 15f), Vector3.forward, 15f);
+                Assert.That(ped.IsHurrying, Is.True);
+                Assert.That(carL0.State.HornUrgeRemainingSeconds, Is.GreaterThan(0f));
+
+                // Mientras el peatón sigue sobre L0 (x < 2.2 m), el coche frena y no invade al peatón ni cambia de carril ignorándolo
+                bool carBraked = false;
+                for (int step = 0; step < 30; step++)
+                {
+                    ped.AdvanceStep(0.05f);
+                    manager.StepSimulationManual(0.05f);
+
+                    if (carL0.State.CachedCommand.BrakeLightsOn || carL0.State.CurrentSpeedMps < 10.0f)
+                    {
+                        carBraked = true;
+                    }
+
+                    if (ped.transform.position.x < 1.8f)
+                    {
+                        Assert.That(carL0.State.Position.Z, Is.LessThan(53f),
+                            "El coche no debe invadir el paso mientras el peatón sigue en su carril.");
+                    }
+                }
+                Assert.That(carBraked, Is.True, "El coche debe frenar ante el peatón pese a tener HornUrge.");
+
+                // Cuando el peatón despeja L0 (cruza hacia L1/bordillo opuesto), el coche acelera o cambia de carril
+                for (int step = 0; step < 50 && ped.transform.position.x < 3.0f; step++)
+                {
+                    ped.AdvanceStep(0.05f);
+                    manager.StepSimulationManual(0.05f);
+                }
+
+                float speedAtClear = carL0.State.CurrentSpeedMps;
+                bool acceleratedOrChanged = false;
+                for (int step = 0; step < 30; step++)
+                {
+                    ped.AdvanceStep(0.05f);
+                    manager.StepSimulationManual(0.05f);
+                    if (carL0.State.Mode == TrafficAgentMode.ChangingLane || carL0.State.CurrentSpeedMps > speedAtClear + 1.5f)
+                    {
+                        acceleratedOrChanged = true;
+                    }
+                }
+
+                Assert.That(acceleratedOrChanged, Is.True, "Al despejar el peatón el carril L0, el coche con HornUrge debe acelerar o cambiar de carril.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(crosswalkGo);
+                UnityEngine.Object.DestroyImmediate(managerGo);
+                UnityEngine.Object.DestroyImmediate(poolGo);
+                UnityEngine.Object.DestroyImmediate(busGo);
+                UnityEngine.Object.DestroyImmediate(anchorGo);
+                UnityEngine.Object.DestroyImmediate(networkAsset);
+            }
+        }
     }
 }

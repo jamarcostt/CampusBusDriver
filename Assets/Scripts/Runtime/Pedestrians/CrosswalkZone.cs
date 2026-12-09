@@ -116,6 +116,61 @@ namespace CampusBusDriver.Runtime.Pedestrians
         public bool IsWaveActive => _waveModel != null && _waveModel.IsWaveActive;
 
         /// <summary>
+        /// Notifica el toque de claxon del autobús a los peatones activos de la zona dentro del radio omnidireccional
+        /// o del cono frontal de alcance.
+        /// </summary>
+        public int NotifyHorn(Vector3 busPosition, Vector3 busForwardXZ, float effectiveRangeMeters)
+        {
+            Vector2 fwdXZ = new Vector2(busForwardXZ.x, busForwardXZ.z);
+            if (fwdXZ.sqrMagnitude < 1e-6f)
+            {
+                fwdXZ = new Vector2(0f, 1f);
+            }
+            else
+            {
+                fwdXZ.Normalize();
+            }
+
+            float rangeSq = effectiveRangeMeters > 0f ? effectiveRangeMeters * effectiveRangeMeters : 0f;
+            int notifiedCount = 0;
+
+            for (int i = 0; i < _spawnedPedestrians.Count; i++)
+            {
+                CrossingPedestrianController ped = _spawnedPedestrians[i];
+                if (ped == null || !ped.gameObject.activeInHierarchy || ped.IsCompleted)
+                {
+                    continue;
+                }
+
+                Vector3 pedPos = ped.transform.position;
+                float dx = pedPos.x - busPosition.x;
+                float dz = pedPos.z - busPosition.z;
+                float distSq = (dx * dx) + (dz * dz);
+
+                bool inRange = distSq <= 100f;
+                if (!inRange && rangeSq > 0f && distSq <= rangeSq)
+                {
+                    float dist = Mathf.Sqrt(distSq);
+                    if (dist > 1e-4f)
+                    {
+                        Vector2 toPedDirXZ = new Vector2(dx / dist, dz / dist);
+                        if (Vector2.Dot(fwdXZ, toPedDirXZ) >= 0.35f)
+                        {
+                            inRange = true;
+                        }
+                    }
+                }
+
+                if (inRange && ped.NotifyHorn())
+                {
+                    notifiedCount++;
+                }
+            }
+
+            return notifiedCount;
+        }
+
+        /// <summary>
         /// Configura los parámetros del paso de cebra desde código o builders de escena.
         /// </summary>
         public void Configure(

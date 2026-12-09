@@ -280,5 +280,55 @@ namespace CampusBusDriver.Tests.EditMode.Pedestrians
             Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Completed));
             Assert.That(model.IsCompleted, Is.True);
         }
+
+        [Test]
+        public void TriggerHornHurry_DuringCrossing_SetsIsHurryingMultipliesSpeedBy23AndResetsAtCurb()
+        {
+            PedestrianTuning tuning = PedestrianTuning.Default;
+            var model = new PedestrianCrossingModel(tuning, crossingLengthMeters: 7.0);
+
+            model.Advance(tuning.WaitAtCurbSeconds);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.IsHurrying, Is.False);
+
+            double progressBefore = model.Progress01;
+            Assert.That(model.TriggerHornHurry(), Is.True);
+            Assert.That(model.IsHurrying, Is.True);
+
+            // 1.4 m/s * 2.3 * 1.0 s = 3.22 m en 7.0 m => +0.46 de progreso
+            model.Advance(1.0);
+            double expectedDelta = (tuning.CrossingSpeedMetersPerSecond * 2.3 * 1.0) / 7.0;
+            Assert.That(model.Progress01 - progressBefore, Is.EqualTo(expectedDelta).Within(Tolerance));
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.IsHurrying, Is.True);
+
+            // Al llegar al bordillo opuesto debe resetear IsHurrying
+            model.Advance(2.0);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.WaitingAtCurb));
+            Assert.That(model.IsHurrying, Is.False);
+        }
+
+        [Test]
+        public void TriggerHornHurry_DuringWaitingAtCurb_PostponesCrossingByAtLeast18Seconds()
+        {
+            PedestrianTuning tuning = PedestrianTuning.Default;
+            var model = new PedestrianCrossingModel(tuning, crossingLengthMeters: 7.0);
+
+            // Avanzamos casi todo el tiempo de espera en bordillo
+            model.Advance(tuning.WaitAtCurbSeconds - 0.2);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.WaitingAtCurb));
+            Assert.That(model.PhaseRemainingSeconds, Is.EqualTo(0.2).Within(Tolerance));
+
+            Assert.That(model.TriggerHornHurry(), Is.True);
+            Assert.That(model.IsHurrying, Is.False);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.WaitingAtCurb));
+            Assert.That(model.PhaseRemainingSeconds, Is.GreaterThanOrEqualTo(1.8 - Tolerance));
+
+            // Tras 1.7 s sigue esperando en bordillo; tras completar 1.8 s inicia el cruce
+            model.Advance(1.7);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.WaitingAtCurb));
+            model.Advance(0.11);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+        }
     }
 }

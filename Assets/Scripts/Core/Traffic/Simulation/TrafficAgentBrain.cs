@@ -98,8 +98,15 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 tuning.ComfortDecelerationMps2,
                 tuning.MinRoundaboutSpeedLimitKmh);
 
-            float speedFactor = Clamp(state.SpeedFactor, tuning.MinSpeedFactor, tuning.MaxSpeedFactor);
+            bool hasHornUrge = state.HornUrgeRemainingSeconds > 0f;
+            float speedFactor = hasHornUrge
+                ? tuning.MaxSpeedFactor
+                : Clamp(state.SpeedFactor, tuning.MinSpeedFactor, tuning.MaxSpeedFactor);
             float desiredSpeedMps = anticipatedLimitMps * speedFactor * tuning.EventSpeedScale;
+            if (hasHornUrge)
+            {
+                desiredSpeedMps += tuning.HornUrgeSpeedBonusKmh / 3.6f;
+            }
 
             float maxCurvature = _pathEvaluator.EstimateMaxCurvatureAhead(state, 3f, 21f, 3f);
             if (maxCurvature > 1e-4f)
@@ -126,10 +133,15 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 ? occupancy.FindLeaderAhead(state, 80f, tuning.VehicleLengthMeters, tuning)
                 : TrafficLeaderQueryResult.None;
 
-            // Pre-posicionamiento en bifurcación 2c o evaluación de adelantamiento (solo Near/Medium)
+            // Pre-posicionamiento en bifurcación 2c o evaluación de adelantamiento / cesión por claxon (solo Near/Medium)
             if (runTactical && lod != TrafficLodTier.Far && state.Mode == TrafficAgentMode.Driving)
             {
-                if (!TryStartBifurcationPreposition(state, occupancy, tuning, rng))
+                bool startedHornYield = hasHornUrge &&
+                                        state.ActiveTransition == null &&
+                                        !(leader.HasLeader && leader.IsPedestrian) &&
+                                        TryStartHornYieldLaneChange(state, leader, occupancy, tuning);
+
+                if (!startedHornYield && !TryStartBifurcationPreposition(state, occupancy, tuning, rng))
                 {
                     EvaluateOvertake(state, leader, desiredSpeedMps, occupancy, tuning, dt);
                 }
@@ -188,6 +200,11 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 }
             }
 
+            if (state.HornUrgeRemainingSeconds > 0f && !(leader.HasLeader && leader.IsPedestrian) && !shouldYield)
+            {
+                state.HornUrgeRemainingSeconds = Math.Max(0f, state.HornUrgeRemainingSeconds - dt);
+            }
+
             // Techo de velocidad por ceda el paso únicamente sobre desiredSpeedMps (sin bloque yieldDecel)
             float b = tuning.ComfortDecelerationMps2;
             float remainingYieldDist = float.MaxValue;
@@ -222,13 +239,20 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             // Modelo IDM
             float v = Math.Max(0f, state.CurrentSpeedMps);
             float v0 = Math.Max(1.0f, desiredSpeedMps);
-            float a = tuning.ComfortAccelerationMps2;
+            float effectiveFreeAccel = hasHornUrge
+                ? tuning.ComfortAccelerationMps2 * tuning.HornUrgeAccelerationMultiplier
+                : tuning.ComfortAccelerationMps2;
+            float a = effectiveFreeAccel;
 
             float freeAccel;
             if (v <= v0)
             {
                 float vRatio = v / v0;
                 freeAccel = a * (1f - vRatio * vRatio * vRatio * vRatio);
+                if (hasHornUrge && v < v0 - 0.15f)
+                {
+                    freeAccel = Math.Max(freeAccel, effectiveFreeAccel * 0.45f);
+                }
             }
             else
             {
@@ -269,7 +293,7 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 }
             }
 
-            idmAccel = Clamp(idmAccel, -tuning.MaxEmergencyDecelerationMps2, tuning.ComfortAccelerationMps2);
+            idmAccel = Clamp(idmAccel, -tuning.MaxEmergencyDecelerationMps2, effectiveFreeAccel);
             float targetSpeedMps = Clamp(v + idmAccel * dt, 0f, v0 * 1.05f);
             if (shouldYield && state.YieldIgnoreCooldownSeconds <= 0f && distToYieldPoint > 0f)
             {
@@ -780,6 +804,59 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             return false;
         }
 
+        private bool TryStartHornYieldLaneChange(
+            TrafficVehicleState state,
+            TrafficLeaderQueryResult leader,
+            TrafficOccupancyIndex occupancy,
+            TrafficSimulationTuning tuning)
+        {
+            if (occupancy == null || state.ActiveTransition != null || (leader.HasLeader && leader.IsPedestrian))
+            {
+                return false;
+            }
+
+            if (!_pathEvaluator.TryGetLane(state.CurrentLaneId, out TrafficLaneDefinition currentLane) ||
+                currentLane.IsClosedLoop)
+            {
+                return false;
+            }
+
+            float distToEnd = Math.Max(0f, currentLane.TotalLengthMeters - state.DistanceAlongLaneMeters);
+            if (distToEnd < tuning.MinDistanceBeforeTransitionToStartOvertakeMeters)
+            {
+                return false;
+            }
+
+            if (TryStartLaneChangeToOffset(state, occupancy, tuning, 1))
+            {
+                return true;
+            }
+
+            return TryStartLaneChangeToOffset(state, occupancy, tuning, -1);
+        }
+
+        private bool TryStartLaneChangeToOffset(
+            TrafficVehicleState state,
+            TrafficOccupancyIndex occupancy,
+            TrafficSimulationTuning tuning,
+            int laneOffset)
+        {
+            if (_pathEvaluator.TryGetAdjacentLane(state.CurrentLaneId, laneOffset, out TrafficLaneDefinition targetLane) &&
+                _pathEvaluator.TryProjectPointToLane(targetLane, state.Position, out float targetDist, out _, out _) &&
+                occupancy.IsAdjacentLaneClearForLaneChange(state, targetLane, targetDist, tuning))
+            {
+                state.Mode = TrafficAgentMode.ChangingLane;
+                state.LaneChangeFromLaneId = state.CurrentLaneId;
+                state.LaneChangeTargetLaneId = targetLane.LaneId;
+                state.LaneChangeProgress = 0f;
+                state.SlowLeaderTimerSeconds = 0f;
+                state.PlannedTransition = null;
+                return true;
+            }
+
+            return false;
+        }
+
         private void EvaluateOvertake(
             TrafficVehicleState state,
             TrafficLeaderQueryResult leader,
@@ -1115,6 +1192,14 @@ namespace CampusBusDriver.Core.Traffic.Simulation
         {
             if (state.Mode == TrafficAgentMode.ChangingLane)
             {
+                if (_pathEvaluator.TryGetLane(state.LaneChangeFromLaneId, out TrafficLaneDefinition fromLane) &&
+                    _pathEvaluator.TryGetLane(state.LaneChangeTargetLaneId, out TrafficLaneDefinition targetLane))
+                {
+                    return targetLane.LaneIndex > fromLane.LaneIndex
+                        ? TrafficTurnSignal.Right
+                        : TrafficTurnSignal.Left;
+                }
+
                 return TrafficTurnSignal.Left;
             }
 
