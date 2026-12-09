@@ -1,9 +1,13 @@
 using System;
+using System.Globalization;
+using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using CampusBusDriver.Core.Persistence;
 using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
 
 namespace CampusBusDriver.Runtime.UI
@@ -45,15 +49,33 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Botón para abrir el panel de ayuda.")]
         [SerializeField] private Button _helpButton;
 
+        [Tooltip("Botón para abrir el panel de ajustes.")]
+        [SerializeField] private Button _settingsButton;
+
         [Tooltip("Botón para abandonar voluntariamente el turno.")]
         [SerializeField] private Button _abandonButton;
 
         [Tooltip("Controlador del panel de ayuda. Se resuelve automáticamente si es nulo.")]
         [SerializeField] private HelpPanelController _helpPanelController;
 
+        [Header("Settings Panel")]
+        [SerializeField] private GameObject _pauseCardRoot;
+        [SerializeField] private GameObject _settingsPanel;
+        [SerializeField] private Slider _masterVolumeSlider;
+        [SerializeField] private Slider _musicVolumeSlider;
+        [SerializeField] private Slider _sfxVolumeSlider;
+        [SerializeField] private TMP_Text _masterVolumeValueText;
+        [SerializeField] private TMP_Text _musicVolumeValueText;
+        [SerializeField] private TMP_Text _sfxVolumeValueText;
+        [SerializeField] private Button _settingsBackButton;
+        [SerializeField] private CareerManager _careerManager;
+
         [Header("Audio")]
         [Tooltip("Sonido reproducido al abrir el menú de pausa con ESC.")]
         [SerializeField] private AudioClip _pauseOpenClip;
+
+        private bool _isSettingsOpen;
+        private bool _isSyncingSettingsUi;
 
         /// <summary>Tema visual resuelto para el menú de pausa.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -123,6 +145,16 @@ namespace CampusBusDriver.Runtime.UI
             if (_pausePanel != null)
             {
                 _pausePanel.SetActive(false);
+            }
+
+            if (_settingsPanel != null)
+            {
+                _settingsPanel.SetActive(false);
+            }
+
+            if (_careerManager == null)
+            {
+                _careerManager = FindAnyObjectByType<CareerManager>();
             }
         }
 
@@ -233,6 +265,12 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
+            if (_isSettingsOpen)
+            {
+                CloseSettings();
+                return;
+            }
+
             if (IsPaused)
             {
                 Resume();
@@ -249,10 +287,21 @@ namespace CampusBusDriver.Runtime.UI
         public void Pause()
         {
             IsPaused = true;
+            _isSettingsOpen = false;
 
             if (_pausePanel != null)
             {
                 _pausePanel.SetActive(true);
+            }
+
+            if (_pauseCardRoot != null)
+            {
+                _pauseCardRoot.SetActive(true);
+            }
+
+            if (_settingsPanel != null)
+            {
+                _settingsPanel.SetActive(false);
             }
 
             if (_pauseOpenClip != null)
@@ -313,6 +362,17 @@ namespace CampusBusDriver.Runtime.UI
             if (_helpPanelController != null)
             {
                 _helpPanelController.ForceCloseSilently();
+            }
+
+            _isSettingsOpen = false;
+            if (_settingsPanel != null)
+            {
+                _settingsPanel.SetActive(false);
+            }
+
+            if (_pauseCardRoot != null)
+            {
+                _pauseCardRoot.SetActive(true);
             }
 
             IsPaused = false;
@@ -390,6 +450,128 @@ namespace CampusBusDriver.Runtime.UI
             }
         }
 
+        /// <summary>
+        /// Muestra el panel de ajustes de audio dentro del menú de pausa.
+        /// </summary>
+        public void OpenSettings()
+        {
+            if (_settingsPanel == null)
+            {
+                return;
+            }
+
+            _isSettingsOpen = true;
+            if (_pauseCardRoot != null)
+            {
+                _pauseCardRoot.SetActive(false);
+            }
+
+            _settingsPanel.SetActive(true);
+            SyncSettingsUi();
+        }
+
+        /// <summary>
+        /// Guarda los ajustes de audio y regresa al menú principal de pausa.
+        /// </summary>
+        public void CloseSettings()
+        {
+            ApplySettingsFromSliders();
+            _isSettingsOpen = false;
+
+            if (_settingsPanel != null)
+            {
+                _settingsPanel.SetActive(false);
+            }
+
+            if (IsPaused && _pauseCardRoot != null)
+            {
+                _pauseCardRoot.SetActive(true);
+            }
+        }
+
+        private void SyncSettingsUi()
+        {
+            if (_careerManager == null)
+            {
+                _careerManager = FindAnyObjectByType<CareerManager>();
+            }
+
+            SaveSettingsData current = _careerManager != null && _careerManager.Settings != null
+                ? _careerManager.Settings
+                : SaveSettingsData.CreateDefault();
+
+            _isSyncingSettingsUi = true;
+            try
+            {
+                SyncSlider(_masterVolumeSlider, current.MasterVolume, _masterVolumeValueText);
+                SyncSlider(_musicVolumeSlider, current.MusicVolume, _musicVolumeValueText);
+                SyncSlider(_sfxVolumeSlider, current.SfxVolume, _sfxVolumeValueText);
+            }
+            finally
+            {
+                _isSyncingSettingsUi = false;
+            }
+        }
+
+        private static void SyncSlider(Slider slider, float value, TMP_Text label)
+        {
+            float clamped = Mathf.Clamp(value, SaveSettingsValidator.MinVolume, SaveSettingsValidator.MaxVolume);
+            if (slider != null)
+            {
+                slider.minValue = SaveSettingsValidator.MinVolume;
+                slider.maxValue = SaveSettingsValidator.MaxVolume;
+                slider.SetValueWithoutNotify(clamped);
+            }
+
+            if (label != null)
+            {
+                label.text = string.Format(CultureInfo.InvariantCulture, "{0:P0}", clamped);
+            }
+        }
+
+        private void HandleSettingsSliderChanged(float _)
+        {
+            if (_isSyncingSettingsUi)
+            {
+                return;
+            }
+
+            ApplySettingsFromSliders();
+        }
+
+        private void ApplySettingsFromSliders()
+        {
+            if (_careerManager == null)
+            {
+                _careerManager = FindAnyObjectByType<CareerManager>();
+            }
+
+            SaveSettingsData baseSettings = _careerManager != null && _careerManager.Settings != null
+                ? _careerManager.Settings.Clone()
+                : SaveSettingsData.CreateDefault();
+
+            float master = _masterVolumeSlider != null ? _masterVolumeSlider.value : baseSettings.MasterVolume;
+            float music = _musicVolumeSlider != null ? _musicVolumeSlider.value : baseSettings.MusicVolume;
+            float sfx = _sfxVolumeSlider != null ? _sfxVolumeSlider.value : baseSettings.SfxVolume;
+
+            baseSettings.MasterVolume = Mathf.Clamp(master, SaveSettingsValidator.MinVolume, SaveSettingsValidator.MaxVolume);
+            baseSettings.MusicVolume = Mathf.Clamp(music, SaveSettingsValidator.MinVolume, SaveSettingsValidator.MaxVolume);
+            baseSettings.SfxVolume = Mathf.Clamp(sfx, SaveSettingsValidator.MinVolume, SaveSettingsValidator.MaxVolume);
+
+            if (_masterVolumeValueText != null) _masterVolumeValueText.text = string.Format(CultureInfo.InvariantCulture, "{0:P0}", baseSettings.MasterVolume);
+            if (_musicVolumeValueText != null) _musicVolumeValueText.text = string.Format(CultureInfo.InvariantCulture, "{0:P0}", baseSettings.MusicVolume);
+            if (_sfxVolumeValueText != null) _sfxVolumeValueText.text = string.Format(CultureInfo.InvariantCulture, "{0:P0}", baseSettings.SfxVolume);
+
+            if (_careerManager != null)
+            {
+                _careerManager.ApplyAndSaveSettings(baseSettings);
+            }
+            else
+            {
+                AudioListener.volume = baseSettings.MasterVolume;
+            }
+        }
+
         private void BindButtons()
         {
             if (_resumeButton != null)
@@ -401,6 +583,20 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _helpButton.onClick.AddListener(OpenHelp);
             }
+
+            if (_settingsButton != null)
+            {
+                _settingsButton.onClick.AddListener(OpenSettings);
+            }
+
+            if (_settingsBackButton != null)
+            {
+                _settingsBackButton.onClick.AddListener(CloseSettings);
+            }
+
+            if (_masterVolumeSlider != null) _masterVolumeSlider.onValueChanged.AddListener(HandleSettingsSliderChanged);
+            if (_musicVolumeSlider != null) _musicVolumeSlider.onValueChanged.AddListener(HandleSettingsSliderChanged);
+            if (_sfxVolumeSlider != null) _sfxVolumeSlider.onValueChanged.AddListener(HandleSettingsSliderChanged);
 
             if (_restartButton != null)
             {
@@ -430,6 +626,20 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _helpButton.onClick.RemoveListener(OpenHelp);
             }
+
+            if (_settingsButton != null)
+            {
+                _settingsButton.onClick.RemoveListener(OpenSettings);
+            }
+
+            if (_settingsBackButton != null)
+            {
+                _settingsBackButton.onClick.RemoveListener(CloseSettings);
+            }
+
+            if (_masterVolumeSlider != null) _masterVolumeSlider.onValueChanged.RemoveListener(HandleSettingsSliderChanged);
+            if (_musicVolumeSlider != null) _musicVolumeSlider.onValueChanged.RemoveListener(HandleSettingsSliderChanged);
+            if (_sfxVolumeSlider != null) _sfxVolumeSlider.onValueChanged.RemoveListener(HandleSettingsSliderChanged);
 
             if (_restartButton != null)
             {

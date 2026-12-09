@@ -534,6 +534,347 @@ namespace CampusBusDriver.Editor.Tooling
         private const string DiocesanoLogoTexPath = "Assets/Models/Environment/CD-DIOCESANO.jpg";
         private const string DiocesanoLogoMatPath = "Assets/Materials/Environment/Mat_Logo_Diocesano.mat";
 
+        public static string SetupPauseSettingsAndPopAudio(string argsJson = null)
+        {
+            var scene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Single);
+            var pm = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.UI.PauseMenuController>(FindObjectsInactive.Include);
+            if (pm == null) return "ERROR: PauseMenuController not found in scene.";
+            if (pm.PausePanel == null) return "ERROR: PauseMenuController.PausePanel is null.";
+
+            const string popClipPath = "Assets/Free UI Click Sound Effects Pack/AUDIO/Pop/SFX_UI_Click_Organic_Pop_Thin_Generic_2.wav";
+            var popClip = AssetDatabase.LoadAssetAtPath<AudioClip>(popClipPath);
+            if (popClip == null) return $"ERROR: AudioClip not found at {popClipPath}";
+
+            var theme = pm.Theme;
+
+            Transform pausePanelTf = pm.PausePanel.transform;
+            Transform cardTicketTf = pausePanelTf.Find("Card_PauseTicket");
+            if (cardTicketTf == null) return "ERROR: Card_PauseTicket not found under Panel_PauseMenu.";
+
+            Transform btnResumeTf = cardTicketTf.Find("Btn_Resume");
+            Transform btnHelpTf = cardTicketTf.Find("Btn_Help");
+            Transform btnRestartTf = cardTicketTf.Find("Btn_Restart");
+            Transform btnAbandonTf = cardTicketTf.Find("Btn_Abandon");
+            if (btnResumeTf == null || btnHelpTf == null || btnRestartTf == null || btnAbandonTf == null)
+                return "ERROR: Expected buttons (Btn_Resume, Btn_Help, Btn_Restart, Btn_Abandon) not found under Card_PauseTicket.";
+
+            // Preservar el icono de salida de Btn_Abandon si existe antes de reconstruirlo
+            Sprite abandonIconSprite = null;
+            Transform existingAbandonIcon = btnAbandonTf.Find("Icon");
+            if (existingAbandonIcon != null)
+            {
+                var iconImg = existingAbandonIcon.GetComponent<UnityEngine.UI.Image>();
+                if (iconImg != null) abandonIconSprite = iconImg.sprite;
+            }
+
+            // Limpiar instancias previas para idempotencia
+            Transform existingSettingsBtn = cardTicketTf.Find("Btn_Settings");
+            if (existingSettingsBtn != null) UnityEngine.Object.DestroyImmediate(existingSettingsBtn.gameObject);
+
+            Transform existingSettingsCard = pausePanelTf.Find("Card_PauseSettings");
+            if (existingSettingsCard != null) UnityEngine.Object.DestroyImmediate(existingSettingsCard.gameObject);
+
+            var cardTicketRt = cardTicketTf as RectTransform;
+            if (cardTicketRt != null)
+                cardTicketRt.sizeDelta = new Vector2(480f, 756f);
+
+            // 1. Btn_Help: borde y texto amarillo/ámbar (estilo original = LabelTone.Amber)
+            SetRectTopCenter(btnHelpTf as RectTransform, new Vector2(0f, -346f), new Vector2(416f, 62f));
+            ApplyPaperOutlineButtonStyle(btnHelpTf.gameObject, "INFORMACIÓN", CampusBusDriver.Runtime.UI.LabelTone.Amber, theme);
+            var btnHelpTmp = btnHelpTf.GetComponentInChildren<TMPro.TMP_Text>(true);
+            var btnHelpComp = btnHelpTf.GetComponent<UnityEngine.UI.Button>();
+
+            // 2. Btn_Settings: borde negro y texto negro (estilo de Btn_Restart original = LabelTone.OnPaper)
+            GameObject btnSettingsGo = UnityEngine.Object.Instantiate(btnRestartTf.gameObject, cardTicketTf, false);
+            btnSettingsGo.name = "Btn_Settings";
+            btnSettingsGo.transform.SetSiblingIndex(btnHelpTf.GetSiblingIndex() + 1);
+            SetRectTopCenter(btnSettingsGo.GetComponent<RectTransform>(), new Vector2(0f, -424f), new Vector2(416f, 62f));
+            ApplyPaperOutlineButtonStyle(btnSettingsGo, "AJUSTES", CampusBusDriver.Runtime.UI.LabelTone.OnPaper, theme);
+            var btnSettingsComp = btnSettingsGo.GetComponent<UnityEngine.UI.Button>();
+
+            // 3. Btn_Restart: borde rojo y texto rojo (estilo de Btn_Abandon original = LabelTone.Alert)
+            SetRectTopCenter(btnRestartTf as RectTransform, new Vector2(0f, -502f), new Vector2(416f, 62f));
+            ApplyPaperOutlineButtonStyle(btnRestartTf.gameObject, "REINICIAR TURNO", CampusBusDriver.Runtime.UI.LabelTone.Alert, theme);
+            var btnRestartComp = btnRestartTf.GetComponent<UnityEngine.UI.Button>();
+
+            // 4. Btn_Abandon: igual que Btn_Resume pero cambiando verde por rojo
+            int abandonSibling = btnAbandonTf.GetSiblingIndex();
+            UnityEngine.Object.DestroyImmediate(btnAbandonTf.gameObject);
+            GameObject btnAbandonGo = UnityEngine.Object.Instantiate(btnResumeTf.gameObject, cardTicketTf, false);
+            btnAbandonGo.name = "Btn_Abandon";
+            btnAbandonGo.transform.SetSiblingIndex(abandonSibling);
+            SetRectTopCenter(btnAbandonGo.GetComponent<RectTransform>(), new Vector2(0f, -580f), new Vector2(416f, 62f));
+
+            var abandonThemedBtn = btnAbandonGo.GetComponent<CampusBusDriver.Runtime.UI.Components.ThemedButton>();
+            if (abandonThemedBtn != null) UnityEngine.Object.DestroyImmediate(abandonThemedBtn);
+
+            var btnAbandonImg = btnAbandonGo.GetComponent<UnityEngine.UI.Image>();
+            if (btnAbandonImg != null) btnAbandonImg.color = Color.white;
+
+            var btnAbandonComp = btnAbandonGo.GetComponent<UnityEngine.UI.Button>();
+            if (btnAbandonComp != null)
+            {
+                btnAbandonComp.transition = UnityEngine.UI.Selectable.Transition.ColorTint;
+                Color red = theme.AlertRed;
+                var cb = btnAbandonComp.colors;
+                cb.normalColor = red;
+                cb.highlightedColor = Color.Lerp(red, Color.white, 0.14f);
+                cb.pressedColor = Color.Lerp(red, Color.black, 0.18f);
+                cb.selectedColor = red;
+                cb.disabledColor = new Color(red.r, red.g, red.b, 0.5f);
+                cb.colorMultiplier = 1f;
+                cb.fadeDuration = theme.HoverTransitionSeconds;
+                btnAbandonComp.colors = cb;
+            }
+
+            Transform abandonIconTf = btnAbandonGo.transform.Find("Icon");
+            if (abandonIconTf != null)
+            {
+                if (abandonIconSprite != null)
+                {
+                    var iconImg = abandonIconTf.GetComponent<UnityEngine.UI.Image>();
+                    if (iconImg != null)
+                    {
+                        iconImg.sprite = abandonIconSprite;
+                        iconImg.color = theme.TextOnDark;
+                    }
+                    var iconRt = abandonIconTf as RectTransform;
+                    if (iconRt != null) iconRt.anchoredPosition = new Vector2(-128f, 0f);
+                }
+                else
+                {
+                    UnityEngine.Object.DestroyImmediate(abandonIconTf.gameObject);
+                }
+            }
+
+            var btnAbandonTmp = btnAbandonGo.GetComponentInChildren<TMPro.TMP_Text>(true);
+            if (btnAbandonTmp != null)
+            {
+                btnAbandonTmp.text = "ABANDONAR TURNO";
+                btnAbandonTmp.color = theme.TextOnDark;
+            }
+
+            // 5. Card_PauseSettings con sliders idénticos al menú principal (CampusUiScaffoldKit.CreateSettingSliderRow)
+            var hintTmp = cardTicketTf.Find("Text_PauseHint")?.GetComponent<TMPro.TMP_Text>();
+            TMPro.TMP_FontAsset uiFont = btnHelpTmp != null ? btnHelpTmp.font : null;
+            Color titleColor = hintTmp != null ? hintTmp.color : theme.InkDark;
+
+            GameObject settingsCardGo = UnityEngine.Object.Instantiate(cardTicketTf.gameObject, pausePanelTf, false);
+            settingsCardGo.name = "Card_PauseSettings";
+            settingsCardGo.SetActive(false);
+            var settingsCardRt = settingsCardGo.GetComponent<RectTransform>();
+            if (settingsCardRt != null)
+            {
+                settingsCardRt.anchoredPosition = Vector2.zero;
+                settingsCardRt.sizeDelta = new Vector2(560f, 480f);
+            }
+
+            var toRemove = new List<GameObject>();
+            foreach (Transform child in settingsCardGo.transform)
+            {
+                if (child.GetComponent<UnityEngine.UI.Button>() != null ||
+                    child.GetComponentInChildren<TMPro.TMP_Text>(true) != null ||
+                    child.name == "Text_PauseHint")
+                {
+                    toRemove.Add(child.gameObject);
+                }
+            }
+            foreach (var go in toRemove)
+                UnityEngine.Object.DestroyImmediate(go);
+
+            CreatePauseText(settingsCardGo.transform, "Text_SettingsTitle", "AJUSTES",
+                new Vector2(0f, -44f), new Vector2(512f, 44f), 30f, TMPro.TextAlignmentOptions.Center, uiFont, titleColor);
+
+            CampusBusDriver.Editor.Scaffolding.CampusUiScaffoldKit.CreateSettingSliderRow(
+                settingsCardGo.transform,
+                "Row_MasterVolume",
+                "Volumen General",
+                0f, 1f, false,
+                new Vector2(24f, -108f),
+                new Vector2(512f, 64f),
+                theme,
+                out var masterSlider,
+                out var masterValueText);
+
+            CampusBusDriver.Editor.Scaffolding.CampusUiScaffoldKit.CreateSettingSliderRow(
+                settingsCardGo.transform,
+                "Row_MusicVolume",
+                "Volumen Música",
+                0f, 1f, false,
+                new Vector2(24f, -186f),
+                new Vector2(512f, 64f),
+                theme,
+                out var musicSlider,
+                out var musicValueText);
+
+            CampusBusDriver.Editor.Scaffolding.CampusUiScaffoldKit.CreateSettingSliderRow(
+                settingsCardGo.transform,
+                "Row_SfxVolume",
+                "Volumen Efectos",
+                0f, 1f, false,
+                new Vector2(24f, -264f),
+                new Vector2(512f, 64f),
+                theme,
+                out var sfxSlider,
+                out var sfxValueText);
+
+            GameObject btnBackGo = UnityEngine.Object.Instantiate(btnSettingsGo, settingsCardGo.transform, false);
+            btnBackGo.name = "Btn_SettingsBack";
+            SetRectTopCenter(btnBackGo.GetComponent<RectTransform>(), new Vector2(0f, -384f), new Vector2(416f, 62f));
+            ApplyPaperOutlineButtonStyle(btnBackGo, "VOLVER", CampusBusDriver.Runtime.UI.LabelTone.OnPaper, theme);
+            var btnBackComp = btnBackGo.GetComponent<UnityEngine.UI.Button>();
+
+            var careerManager = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.Progression.CareerManager>(FindObjectsInactive.Include);
+
+            SerializedObject so = new SerializedObject(pm);
+            so.FindProperty("_pauseOpenClip").objectReferenceValue = popClip;
+            so.FindProperty("_pauseCardRoot").objectReferenceValue = cardTicketTf.gameObject;
+            so.FindProperty("_helpButton").objectReferenceValue = btnHelpComp;
+            so.FindProperty("_settingsButton").objectReferenceValue = btnSettingsComp;
+            so.FindProperty("_restartButton").objectReferenceValue = btnRestartComp;
+            so.FindProperty("_abandonButton").objectReferenceValue = btnAbandonComp;
+            so.FindProperty("_settingsPanel").objectReferenceValue = settingsCardGo;
+            so.FindProperty("_masterVolumeSlider").objectReferenceValue = masterSlider;
+            so.FindProperty("_musicVolumeSlider").objectReferenceValue = musicSlider;
+            so.FindProperty("_sfxVolumeSlider").objectReferenceValue = sfxSlider;
+            so.FindProperty("_masterVolumeValueText").objectReferenceValue = masterValueText;
+            so.FindProperty("_musicVolumeValueText").objectReferenceValue = musicValueText;
+            so.FindProperty("_sfxVolumeValueText").objectReferenceValue = sfxValueText;
+            so.FindProperty("_settingsBackButton").objectReferenceValue = btnBackComp;
+            if (careerManager != null)
+                so.FindProperty("_careerManager").objectReferenceValue = careerManager;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            EditorUtility.SetDirty(pm);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+
+            return "OK: SetupPauseSettingsAndPopAudio applied and saved CaceresCampusIntegrated.unity.";
+        }
+
+        public static string AddSpeedLimiterHelpTutorialToScene(string argsJson = null)
+        {
+            var scene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Single);
+            var helpController = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.UI.HelpPanelController>(FindObjectsInactive.Include);
+            if (helpController == null) return "ERROR: HelpPanelController not found in scene.";
+
+            var cardIndicatorsGo = GameObject.Find("Card_HelpIndicators");
+            Transform cardIndicatorsTf = null;
+            if (cardIndicatorsGo != null)
+            {
+                cardIndicatorsTf = cardIndicatorsGo.transform;
+            }
+            else
+            {
+                foreach (var t in helpController.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "Card_HelpIndicators")
+                    {
+                        cardIndicatorsTf = t;
+                        break;
+                    }
+                }
+            }
+
+            if (cardIndicatorsTf == null) return "ERROR: Card_HelpIndicators not found under HelpPanelController.";
+
+            var pm = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.UI.PauseMenuController>(FindObjectsInactive.Include);
+            var theme = pm != null ? pm.Theme : CampusBusDriver.Runtime.UI.CampusUiThemeAsset.Resolve(null);
+
+            CampusBusDriver.Editor.Scaffolding.DrivingHudScaffoldBuilder.EnsureSpeedLimiterHelpRow(cardIndicatorsTf, theme);
+
+            EditorUtility.SetDirty(cardIndicatorsTf.gameObject);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+
+            return "OK: AddSpeedLimiterHelpTutorialToScene applied and saved CaceresCampusIntegrated.unity.";
+        }
+
+        private static void SetRectTopCenter(RectTransform rt, Vector2 anchoredPos, Vector2 size)
+        {
+            if (rt == null) return;
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+        }
+
+        private static void ApplyPaperOutlineButtonStyle(
+            GameObject btnGo, string labelText, CampusBusDriver.Runtime.UI.LabelTone tone, CampusBusDriver.Runtime.UI.CampusUiThemeAsset theme)
+        {
+            if (btnGo == null) return;
+            Color accent = theme.GetLabelColor(tone);
+            var themedBtn = btnGo.GetComponent<CampusBusDriver.Runtime.UI.Components.ThemedButton>();
+            if (themedBtn != null) UnityEngine.Object.DestroyImmediate(themedBtn);
+
+            Transform iconTf = btnGo.transform.Find("Icon");
+            if (iconTf != null) UnityEngine.Object.DestroyImmediate(iconTf.gameObject);
+
+            Sprite skin = theme.OutlineButtonSkin != null ? theme.OutlineButtonSkin : theme.ButtonSkin;
+            var img = btnGo.GetComponent<UnityEngine.UI.Image>();
+            if (img != null)
+            {
+                CampusBusDriver.Runtime.UI.CampusUiTheme.ApplyImageSkin(
+                    img, skin, Color.white, skin != null ? UnityEngine.UI.Image.Type.Sliced : UnityEngine.UI.Image.Type.Simple);
+            }
+
+            CampusBusDriver.Runtime.UI.CampusUiTheme.ApplyBorder(btnGo, accent, 2f);
+
+            var btn = btnGo.GetComponent<UnityEngine.UI.Button>();
+            if (btn != null)
+            {
+                btn.transition = UnityEngine.UI.Selectable.Transition.ColorTint;
+                var cb = btn.colors;
+                cb.normalColor = accent;
+                cb.highlightedColor = Color.Lerp(accent, Color.white, 0.22f);
+                cb.pressedColor = Color.Lerp(accent, Color.black, 0.20f);
+                cb.selectedColor = accent;
+                cb.disabledColor = theme.OffDutyGrey;
+                cb.colorMultiplier = 1f;
+                cb.fadeDuration = theme.HoverTransitionSeconds;
+                btn.colors = cb;
+            }
+
+            var themedLabel = btnGo.GetComponentInChildren<CampusBusDriver.Runtime.UI.Components.ThemedLabel>(true);
+            if (themedLabel != null)
+            {
+                themedLabel.Configure(theme, CampusBusDriver.Runtime.UI.TextRole.Label, tone);
+                EditorUtility.SetDirty(themedLabel);
+            }
+
+            var tmp = btnGo.GetComponentInChildren<TMPro.TMP_Text>(true);
+            if (tmp != null)
+            {
+                tmp.text = labelText;
+                tmp.color = accent;
+            }
+        }
+
+        private static TMPro.TextMeshProUGUI CreatePauseText(
+            Transform parent, string name, string text, Vector2 anchoredPos, Vector2 size,
+            float fontSize, TMPro.TextAlignmentOptions alignment, TMPro.TMP_FontAsset font, Color color)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(TMPro.TextMeshProUGUI));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+
+            var tmp = go.GetComponent<TMPro.TextMeshProUGUI>();
+            if (font != null) tmp.font = font;
+            tmp.text = text;
+            tmp.fontSize = fontSize;
+            tmp.fontStyle = TMPro.FontStyles.Bold;
+            tmp.alignment = alignment;
+            tmp.color = color;
+            tmp.raycastTarget = false;
+            return tmp;
+        }
+
         public static string CleanUnusedAudioPackAssets(string argsJson = null)
         {
             var roots = new List<string>();
