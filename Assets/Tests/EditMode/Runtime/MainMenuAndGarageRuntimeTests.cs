@@ -1743,5 +1743,59 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 Is.GreaterThanOrEqualTo(35),
                 "Los sellos EventStampWidget deben mantenerse en MainMenuScene.");
         }
+
+        [Test]
+        public void GarageBusShowcaseController_WithoutProfileAppliesCampusGreen_AndStartScreenLayoutMatchesSpec()
+        {
+            // 1. GarageBusShowcaseController sin perfil aplica PAINT_CAMPUS_GREEN (RGB(34, 122, 74))
+            var busGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            _createdObjects.Add(busGo);
+            var visualizer = busGo.AddComponent<BusCosmeticsVisualizer>();
+            visualizer.ConfigureVisuals(new Renderer[] { busGo.GetComponent<MeshRenderer>() });
+
+            var showcaseGo = new GameObject("ShowcaseNoProfileTest");
+            _createdObjects.Add(showcaseGo);
+            var showcase = showcaseGo.AddComponent<GarageBusShowcaseController>();
+            showcase.Configure(visualizer, busGo.transform, 18f);
+
+            showcase.BindCareer(null);
+            showcase.RefreshVisuals();
+
+            Assert.That(visualizer.AppliedPaintId, Is.EqualTo("PAINT_CAMPUS_GREEN"));
+            Assert.That(visualizer.AppliedPrimaryColor.r, Is.EqualTo(34f / 255f).Within(0.01f));
+            Assert.That(visualizer.AppliedPrimaryColor.g, Is.EqualTo(122f / 255f).Within(0.01f));
+            Assert.That(visualizer.AppliedPrimaryColor.b, Is.EqualTo(74f / 255f).Within(0.01f));
+
+            // 2. MainMenuScene.unity: Panel_StartScreen sin Text_StartSubtitle y posiciones de elementos
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+            GameObject startPanel = FindGameObjectInScene(mainMenuScene, "Panel_StartScreen");
+            Assert.That(startPanel, Is.Not.Null, "Falta Panel_StartScreen en MainMenuScene.");
+
+            bool hasSubtitleInStartPanel = false;
+            foreach (Transform t in startPanel.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name == "Text_StartSubtitle")
+                {
+                    hasSubtitleInStartPanel = true;
+                    break;
+                }
+            }
+            Assert.That(hasSubtitleInStartPanel, Is.False, "Panel_StartScreen no debe contener Text_StartSubtitle.");
+
+            AssertAnchoredPosition(mainMenuScene, "Text_StartTitle", new Vector2(120f, -100f));
+            AssertAnchoredPosition(mainMenuScene, "Text_StartTitleSecond", new Vector2(120f, -270f));
+            AssertAnchoredPosition(mainMenuScene, "Panel_StartLed", new Vector2(120f, -525f));
+            AssertAnchoredPosition(mainMenuScene, "Card_StartCta", new Vector2(120f, -705f));
+        }
+
+        private static void AssertAnchoredPosition(Scene scene, string objectName, Vector2 expected)
+        {
+            GameObject go = FindGameObjectInScene(scene, objectName);
+            Assert.That(go, Is.Not.Null, $"Falta '{objectName}' en MainMenuScene.");
+            RectTransform rect = go.GetComponent<RectTransform>();
+            Assert.That(rect, Is.Not.Null, $"'{objectName}' debe tener RectTransform.");
+            Assert.That(rect.anchoredPosition.x, Is.EqualTo(expected.x).Within(0.5f), $"Posición X inesperada en '{objectName}'.");
+            Assert.That(rect.anchoredPosition.y, Is.EqualTo(expected.y).Within(0.5f), $"Posición Y inesperada en '{objectName}'.");
+        }
     }
 }
