@@ -166,6 +166,13 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Volumen base de las locuciones de megafonía de próxima parada.")]
         [SerializeField] [Range(0f, 1f)] private float _nextStopAnnouncementVolume = 0.65f;
 
+        [Header("Shift Info Panel")]
+        [SerializeField] private GameObject _shiftInfoPanel;
+        [SerializeField] private TMP_Text _infoPassengersValueText;
+        [SerializeField] private TMP_Text _infoRemainingStopsValueText;
+        [SerializeField] private TMP_Text _infoReputationIndexValueText;
+        [SerializeField] private Image _infoReputationTrendIcon;
+
         private int _lastCompletedStopIndex = -1;
         private int _boardedThisStop;
         private int _alightedThisStop;
@@ -232,6 +239,13 @@ namespace CampusBusDriver.Runtime.UI
         private int _lastHornRemainingTenths = int.MinValue;
         private float _lastHornCooldownFill = -1f;
         private int _lastHornColorTier = -1;
+
+        private bool _hasLastShiftInfo;
+        private int _lastInfoPassengers = int.MinValue;
+        private int _lastInfoPassengerObjective = int.MinValue;
+        private int _lastInfoRemainingStops = int.MinValue;
+        private int _lastInfoTotalStops = int.MinValue;
+        private int _lastInfoReputationTenths = int.MinValue;
 
         /// <summary>Tema visual resuelto para el HUD.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -342,7 +356,14 @@ namespace CampusBusDriver.Runtime.UI
         {
             if (_sessionController == null || _busController == null || _doorController == null)
             {
+                bool hadSession = _sessionController != null;
                 ResolveReferences();
+                if (!hadSession && _sessionController != null)
+                {
+                    UnsubscribeEvents();
+                    InvalidateUiCache();
+                }
+
                 SubscribeEvents();
             }
 
@@ -356,6 +377,7 @@ namespace CampusBusDriver.Runtime.UI
             UpdateSpeedLimiter();
             UpdateStressFromSession();
             UpdateHornFromSession();
+            UpdateShiftInfoPanel();
             UpdateRepositionPrompt();
             if (_clockTickTockSource != null && _clockTickTockSource.isPlaying && Time.timeScale <= 0.001f)
             {
@@ -419,6 +441,13 @@ namespace CampusBusDriver.Runtime.UI
             _lastHornRemainingTenths = int.MinValue;
             _lastHornCooldownFill = -1f;
             _lastHornColorTier = -1;
+
+            _hasLastShiftInfo = false;
+            _lastInfoPassengers = int.MinValue;
+            _lastInfoPassengerObjective = int.MinValue;
+            _lastInfoRemainingStops = int.MinValue;
+            _lastInfoTotalStops = int.MinValue;
+            _lastInfoReputationTenths = int.MinValue;
         }
 
         /// <summary>
@@ -467,6 +496,7 @@ namespace CampusBusDriver.Runtime.UI
 
             UpdateStressFromSession();
             UpdateHornFromSession();
+            UpdateShiftInfoPanel();
         }
 
         /// <summary>
@@ -548,6 +578,7 @@ namespace CampusBusDriver.Runtime.UI
             UpdateSpeedLimiter();
             UpdateStressFromSession();
             UpdateHornFromSession();
+            UpdateShiftInfoPanel();
         }
 
         private void ResolveReferences()
@@ -565,6 +596,11 @@ namespace CampusBusDriver.Runtime.UI
             if (_doorController == null)
             {
                 _doorController = FindAnyObjectByType<BusDoorController>();
+            }
+
+            if (_speedLimiterValueText == null)
+            {
+                _speedLimiterValueText = transform.Find("Panel_StatusIndicators/Indicator_SpeedLimiter/Text_SpeedLimiterValue")?.GetComponent<TMP_Text>();
             }
         }
 
@@ -641,6 +677,7 @@ namespace CampusBusDriver.Runtime.UI
             UpdateOccupancy();
             UpdateStressFromSession();
             UpdateHornFromSession();
+            UpdateShiftInfoPanel();
         }
 
         private void HandleShiftFinished(ReputationEvaluation evaluation)
@@ -1264,7 +1301,7 @@ namespace CampusBusDriver.Runtime.UI
             bool limiterEnabled = _sessionController == null || _sessionController.IsSpeedLimiterEnabled;
             int limitKmh = _sessionController != null
                 ? Mathf.RoundToInt(_sessionController.CurrentRoadSpeedLimitKmh)
-                : 50;
+                : 55;
             bool isSpeeding = _sessionController != null && _sessionController.IsCurrentlySpeeding;
 
             CampusUiThemeAsset resolvedTheme = Theme;
@@ -1578,6 +1615,80 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _repositionPromptGroup.alpha = 0f;
                 _repositionPromptGroup.gameObject.SetActive(false);
+            }
+        }
+
+        private void UpdateShiftInfoPanel()
+        {
+            if (_shiftInfoPanel == null &&
+                _infoPassengersValueText == null &&
+                _infoRemainingStopsValueText == null &&
+                _infoReputationIndexValueText == null &&
+                _infoReputationTrendIcon == null)
+            {
+                return;
+            }
+
+            int passengers = _sessionController != null ? _sessionController.TotalPassengersTransported : 0;
+            int objective = _sessionController != null ? _sessionController.PassengerObjective : 0;
+            int remaining = _sessionController != null ? _sessionController.RemainingStopsCount : 0;
+            int totalStops = _sessionController != null ? _sessionController.TotalRouteStopsCount : 0;
+            double liveDelta = _sessionController != null ? _sessionController.LiveReputationDelta : 0.0;
+            int repTenths = Mathf.RoundToInt((float)(liveDelta * 10.0));
+
+            if (_hasLastShiftInfo &&
+                _lastInfoPassengers == passengers &&
+                _lastInfoPassengerObjective == objective &&
+                _lastInfoRemainingStops == remaining &&
+                _lastInfoTotalStops == totalStops &&
+                _lastInfoReputationTenths == repTenths)
+            {
+                return;
+            }
+
+            _hasLastShiftInfo = true;
+            _lastInfoPassengers = passengers;
+            _lastInfoPassengerObjective = objective;
+            _lastInfoRemainingStops = remaining;
+            _lastInfoTotalStops = totalStops;
+            _lastInfoReputationTenths = repTenths;
+
+            if (_infoPassengersValueText != null)
+            {
+                _infoPassengersValueText.text = $"Pasajeros: {passengers} / {objective}";
+            }
+
+            if (_infoRemainingStopsValueText != null)
+            {
+                _infoRemainingStopsValueText.text = $"Paradas restantes: {remaining}";
+            }
+
+            if (_infoReputationIndexValueText != null)
+            {
+                int absTenths = Mathf.Abs(repTenths);
+                int whole = absTenths / 10;
+                int frac = absTenths % 10;
+                _infoReputationIndexValueText.text = $"Índice de reputación: {whole}.{frac}";
+            }
+
+            if (_infoReputationTrendIcon != null)
+            {
+                _infoReputationTrendIcon.enabled = true;
+                if (repTenths > 0)
+                {
+                    _infoReputationTrendIcon.rectTransform.localRotation = Quaternion.identity;
+                    _infoReputationTrendIcon.color = _theme != null ? _theme.BusGreen : new Color(0.18f, 0.80f, 0.44f, 1f);
+                }
+                else if (repTenths < 0)
+                {
+                    _infoReputationTrendIcon.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 180f);
+                    _infoReputationTrendIcon.color = _theme != null ? _theme.AlertRed : new Color(0.91f, 0.30f, 0.24f, 1f);
+                }
+                else
+                {
+                    _infoReputationTrendIcon.rectTransform.localRotation = Quaternion.identity;
+                    _infoReputationTrendIcon.color = Color.white;
+                }
             }
         }
 
