@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace CampusBusDriver.Runtime.NPCs
@@ -9,10 +11,72 @@ namespace CampusBusDriver.Runtime.NPCs
     [DisallowMultipleComponent]
     public class LowPolyNpcVisual : MonoBehaviour
     {
+        private readonly struct TorsoMaterialKey : IEquatable<TorsoMaterialKey>
+        {
+            public readonly Shader Shader;
+            public readonly Color32 Color;
+
+            public TorsoMaterialKey(Shader shader, Color32 color)
+            {
+                Shader = shader;
+                Color = color;
+            }
+
+            public bool Equals(TorsoMaterialKey other)
+            {
+                return ReferenceEquals(Shader, other.Shader) &&
+                       Color.r == other.Color.r &&
+                       Color.g == other.Color.g &&
+                       Color.b == other.Color.b &&
+                       Color.a == other.Color.a;
+            }
+
+            public override bool Equals(object obj) => obj is TorsoMaterialKey other && Equals(other);
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int hash = Shader != null ? Shader.GetHashCode() : 0;
+                    hash = (hash * 397) ^ Color.r;
+                    hash = (hash * 397) ^ Color.g;
+                    hash = (hash * 397) ^ Color.b;
+                    hash = (hash * 397) ^ Color.a;
+                    return hash;
+                }
+            }
+        }
+
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly Dictionary<TorsoMaterialKey, Material> s_sharedTorsoMaterials = new Dictionary<TorsoMaterialKey, Material>(16);
         private static int s_cachedMainCameraFrame = -1;
         private static UnityEngine.Camera s_cachedMainCamera;
+        private static Shader s_fallbackTorsoShader;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticCaches()
+        {
+            foreach (Material mat in s_sharedTorsoMaterials.Values)
+            {
+                if (mat != null)
+                {
+                    if (Application.isPlaying)
+                    {
+                        Destroy(mat);
+                    }
+                    else
+                    {
+                        DestroyImmediate(mat);
+                    }
+                }
+            }
+
+            s_sharedTorsoMaterials.Clear();
+            s_cachedMainCameraFrame = -1;
+            s_cachedMainCamera = null;
+            s_fallbackTorsoShader = null;
+        }
 
         [Header("Visual Hierarchy")]
         [Tooltip("Pivote flotante del cuerpo situado sobre el suelo.")]
@@ -40,7 +104,6 @@ namespace CampusBusDriver.Runtime.NPCs
         [Header("Performance")]
         [SerializeField, Min(0f)] private float _animationCullDistanceMeters = 90f;
 
-        private MaterialPropertyBlock _propertyBlock;
         private float _bobTimer;
         private bool _isMoving;
         private bool _isKnockedDown;
@@ -81,7 +144,7 @@ namespace CampusBusDriver.Runtime.NPCs
         }
 
         /// <summary>
-        /// Aplica el color del torso mediante <see cref="MaterialPropertyBlock"/> sin instanciar nuevos materiales.
+        /// Aplica el color del torso mediante una paleta estática de materiales compartidos compatible con SRP Batcher.
         /// </summary>
         public void SetTorsoColor(Color color)
         {
@@ -90,15 +153,49 @@ namespace CampusBusDriver.Runtime.NPCs
                 return;
             }
 
-            if (_propertyBlock == null)
+            Material templateMat = _torsoRenderer.sharedMaterial;
+            Shader shader = templateMat != null ? templateMat.shader : GetFallbackTorsoShader();
+            if (shader == null)
             {
-                _propertyBlock = new MaterialPropertyBlock();
+                return;
             }
 
-            _torsoRenderer.GetPropertyBlock(_propertyBlock);
-            _propertyBlock.SetColor(BaseColorId, color);
-            _propertyBlock.SetColor(ColorId, color);
-            _torsoRenderer.SetPropertyBlock(_propertyBlock);
+            Color32 color32 = color;
+            var key = new TorsoMaterialKey(shader, color32);
+            if (!s_sharedTorsoMaterials.TryGetValue(key, out Material sharedMat) || sharedMat == null)
+            {
+                sharedMat = templateMat != null ? new Material(templateMat) : new Material(shader);
+                sharedMat.name = $"LowPolyNpcTorso_{color32.r:X2}{color32.g:X2}{color32.b:X2}";
+                sharedMat.hideFlags = HideFlags.DontSave;
+
+                Color resolvedColor = color32;
+                if (sharedMat.HasProperty(BaseColorId))
+                {
+                    sharedMat.SetColor(BaseColorId, resolvedColor);
+                }
+
+                if (sharedMat.HasProperty(ColorId))
+                {
+                    sharedMat.SetColor(ColorId, resolvedColor);
+                }
+
+                s_sharedTorsoMaterials[key] = sharedMat;
+            }
+
+            if (_torsoRenderer.sharedMaterial != sharedMat)
+            {
+                _torsoRenderer.sharedMaterial = sharedMat;
+            }
+        }
+
+        private static Shader GetFallbackTorsoShader()
+        {
+            if (s_fallbackTorsoShader == null)
+            {
+                s_fallbackTorsoShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            }
+
+            return s_fallbackTorsoShader;
         }
 
         /// <summary>

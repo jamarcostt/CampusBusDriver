@@ -179,12 +179,23 @@ namespace CampusBusDriver.Runtime.Pedestrians
 
             PedestrianTuning tuning = ResolveTuning(_sessionController);
             double crossingLength = Math.Max(0.1, Vector3.Distance(startPoint, endPoint));
-            _model = new PedestrianCrossingModel(
-                tuning,
-                crossingLength,
-                startAtOppositeCurb,
-                singleCrossing: true,
-                initialWaitAtCurbSeconds: waitAtCurbSeconds);
+            if (_model != null)
+            {
+                _model.ResetForSingleCrossing(
+                    tuning,
+                    crossingLength,
+                    startAtOppositeCurb,
+                    waitAtCurbSeconds);
+            }
+            else
+            {
+                _model = new PedestrianCrossingModel(
+                    tuning,
+                    crossingLength,
+                    startAtOppositeCurb,
+                    singleCrossing: true,
+                    initialWaitAtCurbSeconds: waitAtCurbSeconds);
+            }
             _isConfigured = true;
 
             gameObject.SetActive(true);
@@ -234,6 +245,11 @@ namespace CampusBusDriver.Runtime.Pedestrians
             if (_visual != null)
             {
                 _visual.WalkCycleSpeedMultiplier = IsHurrying ? 2.0f : 1.0f;
+            }
+
+            if (triggered)
+            {
+                SyncTransformAndVisual();
             }
 
             return triggered;

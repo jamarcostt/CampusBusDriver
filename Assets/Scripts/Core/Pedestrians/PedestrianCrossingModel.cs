@@ -8,9 +8,9 @@ namespace CampusBusDriver.Core.Pedestrians
     /// </summary>
     public sealed class PedestrianCrossingModel : IPedestrianCrossingModel
     {
-        private readonly PedestrianTuning _tuning;
-        private readonly double _crossingLengthMeters;
-        private readonly bool _singleCrossing;
+        private PedestrianTuning _tuning;
+        private double _crossingLengthMeters;
+        private bool _singleCrossing;
 
         private PedestrianCrossingPhase _phase;
         private double _progress01;
@@ -261,8 +261,24 @@ namespace CampusBusDriver.Core.Pedestrians
             switch (_phase)
             {
                 case PedestrianCrossingPhase.Crossing:
+                    bool previousMovingToEnd = _movingToEnd;
+                    if (_progress01 < 0.5)
+                    {
+                        _movingToEnd = false;
+                    }
+                    else if (_progress01 > 0.5)
+                    {
+                        _movingToEnd = true;
+                    }
+
                     _isHurrying = true;
                     _speedMultiplier = Math.Max(_speedMultiplier, speedMultiplier);
+
+                    if (_movingToEnd != previousMovingToEnd)
+                    {
+                        StateChanged?.Invoke(Snapshot);
+                    }
+
                     return true;
 
                 case PedestrianCrossingPhase.WaitingAtCurb:
@@ -283,6 +299,49 @@ namespace CampusBusDriver.Core.Pedestrians
             int previousRunOverCount = _runOverCount;
 
             InitializeState(startAtOppositeCurb, null);
+
+            if (_phase != previousPhase ||
+                _progress01 != previousProgress ||
+                _movingToEnd != previousMovingToEnd ||
+                _runOverCount != previousRunOverCount)
+            {
+                StateChanged?.Invoke(Snapshot);
+            }
+        }
+
+        /// <inheritdoc />
+        public void ResetForSingleCrossing(
+            PedestrianTuning tuning,
+            double crossingLengthMeters,
+            bool startAtOppositeCurb,
+            double waitAtCurbSeconds)
+        {
+            if (double.IsNaN(crossingLengthMeters) ||
+                double.IsInfinity(crossingLengthMeters) ||
+                crossingLengthMeters <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(crossingLengthMeters),
+                    "La longitud del cruce debe ser un número finito mayor que cero.");
+            }
+
+            if (double.IsNaN(waitAtCurbSeconds) ||
+                double.IsInfinity(waitAtCurbSeconds))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(waitAtCurbSeconds),
+                    "La espera inicial en el bordillo debe ser un número finito.");
+            }
+
+            PedestrianCrossingPhase previousPhase = _phase;
+            double previousProgress = _progress01;
+            bool previousMovingToEnd = _movingToEnd;
+            int previousRunOverCount = _runOverCount;
+
+            _tuning = tuning;
+            _crossingLengthMeters = crossingLengthMeters;
+            _singleCrossing = true;
+            InitializeState(startAtOppositeCurb, waitAtCurbSeconds);
 
             if (_phase != previousPhase ||
                 _progress01 != previousProgress ||

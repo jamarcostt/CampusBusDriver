@@ -228,7 +228,7 @@ namespace CampusBusDriver.Core.Traffic
             }
 
             float roadEffective = Math.Max(MinEffectiveSpeedLimitKmh, baseLimitKmh + dailyEventSpeedOffsetKmh);
-            float effective = ComputeEffectiveBusLimitKmh(baseLimitKmh, dailyEventSpeedOffsetKmh, _busSpeedBonusKmh);
+            float effective = roadEffective + _busSpeedBonusKmh;
             return new RoadSpeedLimitSample(baseLimitKmh, roadEffective, effective, matched);
         }
 

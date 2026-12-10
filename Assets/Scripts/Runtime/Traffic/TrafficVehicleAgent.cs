@@ -860,6 +860,12 @@ namespace CampusBusDriver.Runtime.Traffic
             float bestY = referenceSurfaceY;
             bool found = false;
 
+            bool hasRoadSurfaceLayer = TrafficLayerNames.TryGetLayer(TrafficLayerNames.RoadSurface, out int roadSurfaceLayer);
+            bool hasTrafficDrivingLayer = TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDriving, out int trafficDrivingLayer);
+            bool hasTrafficDisabledLayer = TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDisabled, out int trafficDisabledLayer);
+            bool hasBusLayer = TrafficLayerNames.TryGetLayer(TrafficLayerNames.Bus, out int busLayer);
+            bool hasPedestrianLayer = TrafficLayerNames.TryGetLayer(TrafficLayerNames.Pedestrian, out int pedestrianLayer);
+
             for (int i = 0; i < hitCount; i++)
             {
                 RaycastHit hit = _groundHits[i];
@@ -868,9 +874,23 @@ namespace CampusBusDriver.Runtime.Traffic
                 Collider col = hit.collider;
                 if (col == null || col.isTrigger) continue;
                 if (col.gameObject == gameObject || col.transform.IsChildOf(transform)) continue;
-                if (col.GetComponentInParent<TrafficVehicleAgent>() != null) continue;
-                if (col.GetComponentInParent<BusController>() != null) continue;
-                if (col.GetComponentInParent<CrossingPedestrianController>() != null) continue;
+
+                int colLayer = col.gameObject.layer;
+                if (!hasRoadSurfaceLayer || colLayer != roadSurfaceLayer)
+                {
+                    if ((hasTrafficDrivingLayer && colLayer == trafficDrivingLayer) ||
+                        (hasTrafficDisabledLayer && colLayer == trafficDisabledLayer) ||
+                        (hasBusLayer && colLayer == busLayer) ||
+                        (hasPedestrianLayer && colLayer == pedestrianLayer))
+                    {
+                        continue;
+                    }
+
+                    if (col.GetComponentInParent<TrafficVehicleAgent>() != null) continue;
+                    if (col.GetComponentInParent<BusController>() != null) continue;
+                    if (col.GetComponentInParent<CrossingPedestrianController>() != null) continue;
+                }
+
                 if (Mathf.Abs(hit.point.y - referenceSurfaceY) > 3.0f) continue;
 
                 float deltaToTargetY = Mathf.Abs(hit.point.y - compareY);

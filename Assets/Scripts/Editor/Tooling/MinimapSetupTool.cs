@@ -130,6 +130,9 @@ namespace CampusBusDriver.Editor.Tooling
             panelRt.anchoredPosition = new Vector2(24f, 24f);
             panelRt.sizeDelta = new Vector2(260f, 260f);
 
+            Canvas panelCanvas = panelGo.AddComponent<Canvas>();
+            panelCanvas.overrideSorting = false;
+
             Image frameImg = panelGo.AddComponent<Image>();
             frameImg.color = new Color(0.08f, 0.10f, 0.14f, 0.92f);
             frameImg.raycastTarget = false;
