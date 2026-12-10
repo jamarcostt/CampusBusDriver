@@ -134,11 +134,23 @@ namespace CampusBusDriver.Runtime.Session
         [Tooltip("Volumen base del grito tras el atropello.")]
         [SerializeField] [Range(0f, 1f)] private float _screamVolume = 0.38f;
 
-        [Tooltip("Música en bucle durante el turno.")]
+        [Tooltip("Música en bucle durante el turno diurno.")]
         [SerializeField] private AudioClip _shiftMusicClip;
+
+        [Tooltip("Música en bucle durante los turnos de tarde/noche (inicio >= 17:00).")]
+        [SerializeField] private AudioClip _eveningShiftMusicClip;
 
         [Tooltip("Volumen base de la música durante el turno.")]
         [SerializeField] [Range(0f, 1f)] private float _shiftMusicVolume = 0.32f;
+
+        [Tooltip("Volumen base de la música de tarde/noche.")]
+        [SerializeField] [Range(0f, 1f)] private float _eveningShiftMusicVolume = 0.32f;
+
+        [Tooltip("Multiplicador de velocidad (pitch) de la música durante la última hora del turno.")]
+        [SerializeField] [Range(1f, 1.5f)] private float _lastHourMusicPitch = 1.12f;
+
+        [Tooltip("Multiplicador de velocidad (pitch) de la música durante los últimos 10 minutos del turno.")]
+        [SerializeField] [Range(1f, 1.6f)] private float _last10MinMusicPitch = 1.24f;
 
         private AudioSource _runOverAudioSource;
         private AudioSource _screamAudioSource;
@@ -835,10 +847,23 @@ namespace CampusBusDriver.Runtime.Session
 
         private void StartShiftMusic()
         {
-            if (!Application.isPlaying || _shiftMusicClip == null)
+            if (!Application.isPlaying)
             {
                 return;
             }
+
+            bool isEveningOrNight = ActiveSchedule.Start.Hours >= 17;
+            AudioClip clipToPlay = isEveningOrNight && _eveningShiftMusicClip != null
+                ? _eveningShiftMusicClip
+                : _shiftMusicClip;
+            if (clipToPlay == null)
+            {
+                return;
+            }
+
+            float baseVolume = isEveningOrNight && _eveningShiftMusicClip != null
+                ? _eveningShiftMusicVolume
+                : _shiftMusicVolume;
 
             if (_shiftMusicSource == null)
             {
@@ -848,19 +873,33 @@ namespace CampusBusDriver.Runtime.Session
                 _shiftMusicSource.spatialBlend = 0f;
             }
 
-            _shiftMusicSource.clip = _shiftMusicClip;
-            _shiftMusicSource.volume = _shiftMusicVolume * CareerManager.ActiveMusicVolume;
+            _shiftMusicSource.clip = clipToPlay;
+            _shiftMusicSource.volume = baseVolume * CareerManager.ActiveMusicVolume;
+            _shiftMusicSource.pitch = 1f;
             if (!_shiftMusicSource.isPlaying)
             {
                 _shiftMusicSource.Play();
             }
         }
 
+        private float GetActiveShiftMusicBaseVolume()
+        {
+            bool isEveningOrNight = ActiveSchedule.Start.Hours >= 17;
+            return isEveningOrNight && _eveningShiftMusicClip != null
+                ? _eveningShiftMusicVolume
+                : _shiftMusicVolume;
+        }
+
         private void StopShiftMusic()
         {
-            if (_shiftMusicSource != null && _shiftMusicSource.isPlaying)
+            if (_shiftMusicSource != null)
             {
-                _shiftMusicSource.Stop();
+                if (_shiftMusicSource.isPlaying)
+                {
+                    _shiftMusicSource.Stop();
+                }
+
+                _shiftMusicSource.pitch = 1f;
             }
         }
 
@@ -1217,7 +1256,15 @@ namespace CampusBusDriver.Runtime.Session
             if (_shiftMusicSource != null && _shiftMusicSource.isPlaying)
             {
                 float pauseDuck = Time.timeScale <= 0.001f ? 0.4f : 1f;
-                _shiftMusicSource.volume = _shiftMusicVolume * CareerManager.ActiveMusicVolume * pauseDuck;
+                _shiftMusicSource.volume = GetActiveShiftMusicBaseVolume() * CareerManager.ActiveMusicVolume * pauseDuck;
+
+                double remainingMinutes = _shiftClock != null ? _shiftClock.Snapshot.RemainingGameMinutes : 0.0;
+                bool inLast10Min = IsShiftActive && remainingMinutes > 0.0 && remainingMinutes <= 10.0;
+                bool inLastHour = IsShiftActive && remainingMinutes > 0.0 && remainingMinutes <= 60.0;
+                float targetPitch = inLast10Min
+                    ? _last10MinMusicPitch
+                    : (inLastHour ? _lastHourMusicPitch : 1f);
+                _shiftMusicSource.pitch = Mathf.MoveTowards(_shiftMusicSource.pitch, targetPitch, Time.deltaTime * 0.25f);
             }
 
             if (!IsShiftActive)
