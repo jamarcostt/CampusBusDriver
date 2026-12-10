@@ -51,6 +51,11 @@ namespace CampusBusDriver.Runtime.UI
 
         public static int LastClosedFrame { get; private set; } = -1;
 
+        public static void ResetClosedFrameForTest()
+        {
+            LastClosedFrame = -1;
+        }
+
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
         public bool IsVisible => _stateMachine != null && _stateMachine.IsOpen;
         public bool ClosedThisFrame => _closedFrame == Time.frameCount;
@@ -108,6 +113,16 @@ namespace CampusBusDriver.Runtime.UI
                     _scrollRect.verticalNormalizedPosition = Mathf.Clamp01(
                         _scrollRect.verticalNormalizedPosition + (rightStickY * 1.15f * Time.unscaledDeltaTime));
                 }
+            }
+
+            if (InputDeviceModeTracker.IsGamepadActive)
+            {
+                Transform activeRoot = _helpPanel != null ? _helpPanel.transform : transform;
+                GamepadUiNavigationHelper.HandleDpadNavigationAssist(
+                    activeRoot,
+                    () => CurrentSnapshot.Mode == HelpPanelMode.ShiftStart
+                        ? GamepadUiNavigationHelper.SelectFirstInteractable(_startShiftButton, _dontShowAgainToggle)
+                        : GamepadUiNavigationHelper.SelectFirstInteractable(ResolvePauseFocusTarget(), _startShiftButton));
             }
         }
 
@@ -210,7 +225,7 @@ namespace CampusBusDriver.Runtime.UI
             ResetScrollToTop();
             if (InputDeviceModeTracker.IsGamepadActive)
             {
-                GamepadUiNavigationHelper.SelectFirstInteractable(_backButton, _startShiftButton);
+                GamepadUiNavigationHelper.SelectFirstInteractable(ResolvePauseFocusTarget(), _startShiftButton);
             }
         }
 
@@ -227,7 +242,7 @@ namespace CampusBusDriver.Runtime.UI
             ResetScrollToTop();
             if (InputDeviceModeTracker.IsGamepadActive)
             {
-                GamepadUiNavigationHelper.SelectFirstInteractable(_startShiftButton, _dontShowAgainToggle, _backButton);
+                GamepadUiNavigationHelper.SelectFirstInteractable(_startShiftButton, _dontShowAgainToggle);
             }
             return true;
         }
@@ -302,11 +317,11 @@ namespace CampusBusDriver.Runtime.UI
 
             if (CurrentSnapshot.Mode == HelpPanelMode.PauseMenu)
             {
-                GamepadUiNavigationHelper.SelectFirstInteractable(_backButton, _startShiftButton);
+                GamepadUiNavigationHelper.SelectFirstInteractable(ResolvePauseFocusTarget(), _startShiftButton);
             }
             else
             {
-                GamepadUiNavigationHelper.SelectFirstInteractable(_startShiftButton, _dontShowAgainToggle, _backButton);
+                GamepadUiNavigationHelper.SelectFirstInteractable(_startShiftButton, _dontShowAgainToggle);
             }
         }
 
@@ -443,7 +458,43 @@ namespace CampusBusDriver.Runtime.UI
                 _dontShowAgainToggle.onValueChanged.AddListener(HandleDontShowAgainChanged);
             }
 
+            SetNavigationNone(_backButton);
+            if (_scrollRect != null)
+            {
+                SetNavigationNone(_scrollRect.verticalScrollbar);
+            }
+
             _isBound = true;
+        }
+
+        private Selectable ResolvePauseFocusTarget()
+        {
+            ControlsTabSwitcher tabSwitcher = _helpPanel != null
+                ? _helpPanel.GetComponentInChildren<ControlsTabSwitcher>(true)
+                : GetComponentInChildren<ControlsTabSwitcher>(true);
+            if (tabSwitcher != null && tabSwitcher.ActiveTabButton != null)
+            {
+                return tabSwitcher.ActiveTabButton;
+            }
+
+            return _startShiftButton;
+        }
+
+        private static void SetNavigationNone(Selectable selectable)
+        {
+            if (selectable == null)
+            {
+                return;
+            }
+
+            Navigation nav = selectable.navigation;
+            if (nav.mode == Navigation.Mode.None)
+            {
+                return;
+            }
+
+            nav.mode = Navigation.Mode.None;
+            selectable.navigation = nav;
         }
 
         private void UnbindUi()

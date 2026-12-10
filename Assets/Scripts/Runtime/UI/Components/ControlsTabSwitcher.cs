@@ -45,6 +45,9 @@ namespace CampusBusDriver.Runtime.UI.Components
         /// <summary>Indica si la pestaña de mando está activa actualmente.</summary>
         public bool IsGamepadTabActive { get; private set; }
 
+        /// <summary>Botón correspondiente a la pestaña actualmente activa.</summary>
+        public Button ActiveTabButton => IsGamepadTabActive ? _gamepadTabButton : _keyboardTabButton;
+
         private void Awake()
         {
             BindListeners();

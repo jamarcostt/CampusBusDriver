@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using CampusBusDriver.Runtime.Input;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -97,9 +99,17 @@ namespace CampusBusDriver.Runtime.UI.Components
             eventSystem.SetSelectedGameObject(null);
         }
 
+        public static bool IsSelectableEligible(Selectable selectable)
+        {
+            return selectable != null &&
+                   selectable.gameObject.activeInHierarchy &&
+                   selectable.IsInteractable() &&
+                   selectable.navigation.mode != Navigation.Mode.None;
+        }
+
         private static bool TrySelect(Selectable candidate)
         {
-            if (candidate != null && candidate.gameObject.activeInHierarchy && candidate.IsInteractable())
+            if (IsSelectableEligible(candidate))
             {
                 EventSystem.current.SetSelectedGameObject(candidate.gameObject);
                 return true;
@@ -214,6 +224,146 @@ namespace CampusBusDriver.Runtime.UI.Components
         public static bool WasStartPressedThisFrame()
         {
             return Gamepad.current != null && Gamepad.current.startButton.wasPressedThisFrame;
+        }
+
+        public static bool TryGetDpadStepDirectionThisFrame(out MoveDirection direction)
+        {
+            Gamepad gamepad = Gamepad.current;
+            if (gamepad != null)
+            {
+                if (gamepad.dpad.up.wasPressedThisFrame)
+                {
+                    direction = MoveDirection.Up;
+                    return true;
+                }
+
+                if (gamepad.dpad.down.wasPressedThisFrame)
+                {
+                    direction = MoveDirection.Down;
+                    return true;
+                }
+
+                if (gamepad.dpad.left.wasPressedThisFrame)
+                {
+                    direction = MoveDirection.Left;
+                    return true;
+                }
+
+                if (gamepad.dpad.right.wasPressedThisFrame)
+                {
+                    direction = MoveDirection.Right;
+                    return true;
+                }
+            }
+
+            direction = MoveDirection.None;
+            return false;
+        }
+
+        public static void HandleDpadNavigationAssist(Transform activeRoot, Func<bool> selectDefaultFallback)
+        {
+            if (!InputDeviceModeTracker.IsGamepadActive ||
+                EventSystem.current == null ||
+                !TryGetDpadStepDirectionThisFrame(out MoveDirection dir))
+            {
+                return;
+            }
+
+            GameObject currentObj = EventSystem.current.currentSelectedGameObject;
+            if (currentObj == null || !currentObj.activeInHierarchy)
+            {
+                selectDefaultFallback?.Invoke();
+                return;
+            }
+
+            Selectable currentSelectable = currentObj.GetComponent<Selectable>();
+            if (currentSelectable != null)
+            {
+                Selectable directNeighbor = dir switch
+                {
+                    MoveDirection.Up => currentSelectable.FindSelectableOnUp(),
+                    MoveDirection.Down => currentSelectable.FindSelectableOnDown(),
+                    MoveDirection.Left => currentSelectable.FindSelectableOnLeft(),
+                    MoveDirection.Right => currentSelectable.FindSelectableOnRight(),
+                    _ => null
+                };
+
+                if (IsSelectableEligible(directNeighbor))
+                {
+                    return;
+                }
+            }
+
+            if (activeRoot == null)
+            {
+                return;
+            }
+
+            Vector2 dirVec = dir switch
+            {
+                MoveDirection.Up => Vector2.up,
+                MoveDirection.Down => Vector2.down,
+                MoveDirection.Left => Vector2.left,
+                MoveDirection.Right => Vector2.right,
+                _ => Vector2.zero
+            };
+
+            if (dirVec == Vector2.zero)
+            {
+                return;
+            }
+
+            Vector3 currentPos = currentObj.transform.position;
+            Selectable bestCandidate = null;
+            float bestScore = float.MaxValue;
+
+            s_selectableBuffer.Clear();
+            try
+            {
+                activeRoot.GetComponentsInChildren(false, s_selectableBuffer);
+                for (int i = 0; i < s_selectableBuffer.Count; i++)
+                {
+                    Selectable candidate = s_selectableBuffer[i];
+                    if (candidate == currentSelectable ||
+                        candidate == null ||
+                        candidate.gameObject == currentObj ||
+                        !IsSelectableEligible(candidate))
+                    {
+                        continue;
+                    }
+
+                    Vector2 delta = (Vector2)(candidate.transform.position - currentPos);
+                    float dist = delta.magnitude;
+                    if (dist <= 0.001f)
+                    {
+                        continue;
+                    }
+
+                    float axialDist = Vector2.Dot(delta, dirVec);
+                    float dot = axialDist / dist;
+                    if (dot <= 0.25f)
+                    {
+                        continue;
+                    }
+
+                    float perpDist = Mathf.Abs((delta.x * -dirVec.y) + (delta.y * dirVec.x));
+                    float score = (perpDist * 2.5f) + axialDist;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        bestCandidate = candidate;
+                    }
+                }
+            }
+            finally
+            {
+                s_selectableBuffer.Clear();
+            }
+
+            if (bestCandidate != null)
+            {
+                EventSystem.current.SetSelectedGameObject(bestCandidate.gameObject);
+            }
         }
     }
 }
