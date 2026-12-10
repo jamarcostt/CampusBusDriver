@@ -1,12 +1,17 @@
 using System;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
 {
@@ -33,6 +38,22 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             "Key_X"
         };
 
+        private static readonly string[] RequiredGamepadLabelNames =
+        {
+            "Label_LeftTrigger",
+            "Label_DpadUp",
+            "Label_DpadLeft",
+            "Label_DpadDown",
+            "Label_LeftStick",
+            "Label_RightStick",
+            "Label_Start",
+            "Label_RightTrigger",
+            "Label_FaceTop",
+            "Label_FaceRight",
+            "Label_FaceBottom",
+            "Label_FaceLeft"
+        };
+
         private static readonly string[] StatsKpiCardNames =
         {
             "KPI_SeasonProgress",
@@ -44,6 +65,83 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             "KPI_Incidents",
             "KPI_Abandoned"
         };
+
+        [TearDown]
+        public void TearDown()
+        {
+            InputDeviceModeTracker.ResetForTest();
+        }
+
+        [Test]
+        public void ControlsTabSwitcher_RespectsInputDeviceModeTracker_AndPreservesManualChanges()
+        {
+            InputDeviceModeTracker.EnsureInitialized();
+            InputDeviceModeTracker.SetModeForTest(InputDeviceMode.KeyboardMouse, notify: false);
+
+            GameObject root = new GameObject("ControlsTabSwitcherTestRoot", typeof(RectTransform));
+            MethodInfo onEnableMethod = typeof(ControlsTabSwitcher).GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo onDisableMethod = typeof(ControlsTabSwitcher).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic);
+            ControlsTabSwitcher switcher = null;
+            try
+            {
+                Button keyboardButton = new GameObject("Btn_TabKeyboard", typeof(RectTransform), typeof(Image), typeof(Button)).GetComponent<Button>();
+                Button gamepadButton = new GameObject("Btn_TabGamepad", typeof(RectTransform), typeof(Image), typeof(Button)).GetComponent<Button>();
+                GameObject keyboardDiagram = new GameObject("Diagram_Controls", typeof(RectTransform));
+                GameObject gamepadDiagram = new GameObject("Diagram_GamepadControls", typeof(RectTransform));
+
+                keyboardButton.transform.SetParent(root.transform, false);
+                gamepadButton.transform.SetParent(root.transform, false);
+                keyboardDiagram.transform.SetParent(root.transform, false);
+                gamepadDiagram.transform.SetParent(root.transform, false);
+
+                switcher = root.AddComponent<ControlsTabSwitcher>();
+                switcher.Configure(keyboardButton, gamepadButton, keyboardDiagram, gamepadDiagram, null);
+                onEnableMethod?.Invoke(switcher, null);
+
+                // Respeta estado inicial KeyboardMouse
+                Assert.That(switcher.IsGamepadTabActive, Is.False);
+                Assert.That(keyboardDiagram.activeSelf, Is.True);
+                Assert.That(gamepadDiagram.activeSelf, Is.False);
+
+                // Transicion a Gamepad via OnModeChanged
+                InputDeviceModeTracker.SetModeForTest(InputDeviceMode.Gamepad, notify: true);
+                Assert.That(switcher.IsGamepadTabActive, Is.True);
+                Assert.That(keyboardDiagram.activeSelf, Is.False);
+                Assert.That(gamepadDiagram.activeSelf, Is.True);
+
+                // Cambio manual posterior a Teclado debe mantenerse aunque IsGamepadActive siga en true
+                switcher.SelectKeyboardTab();
+                Assert.That(switcher.IsGamepadTabActive, Is.False);
+                Assert.That(keyboardDiagram.activeSelf, Is.True);
+                Assert.That(gamepadDiagram.activeSelf, Is.False);
+
+                // Llamada redundante sin cambio real de modo no sobrescribe la seleccion manual
+                InputDeviceModeTracker.SetModeForTest(InputDeviceMode.Gamepad, notify: true);
+                Assert.That(switcher.IsGamepadTabActive, Is.False);
+
+                // Transicion real a KeyboardMouse -> mantiene/actualiza a teclado
+                InputDeviceModeTracker.SetModeForTest(InputDeviceMode.KeyboardMouse, notify: true);
+                Assert.That(switcher.IsGamepadTabActive, Is.False);
+
+                // Cambio manual posterior a Mando debe mantenerse
+                switcher.SelectGamepadTab();
+                Assert.That(switcher.IsGamepadTabActive, Is.True);
+                Assert.That(keyboardDiagram.activeSelf, Is.False);
+                Assert.That(gamepadDiagram.activeSelf, Is.True);
+
+                // Nueva transicion real a Gamepad actualiza correctamente a mando
+                InputDeviceModeTracker.SetModeForTest(InputDeviceMode.Gamepad, notify: true);
+                Assert.That(switcher.IsGamepadTabActive, Is.True);
+            }
+            finally
+            {
+                if (switcher != null)
+                {
+                    onDisableMethod?.Invoke(switcher, null);
+                }
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
 
         [Test]
         public void MainMenuScene_SettingsControlsDiagram_IncludesSpeedLimiterKeyX_WithAllNineControls()
@@ -86,6 +184,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 AssertNoOverlap(diagramRt, keyHRt, keyXRt);
                 AssertNoOverlap(diagramRt, keyHRt, labelSpaceRt);
                 AssertNoOverlap(diagramRt, keyXRt, labelSpaceRt);
+
+                AssertControlsTabsAndGamepadDiagram(settingsControlsCard, "MainMenuScene/Card_SettingsControls");
 
                 MainMenuUIController menuController = FindInScene<MainMenuUIController>(scene);
                 if (menuController != null)
@@ -150,6 +250,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
                 GameObject labelXGo = FindDescendantByName(diagramControls, "Label_X");
                 Assert.That(labelXGo, Is.Not.Null, "Falta Label_X en Card_HelpControls/Diagram_Controls.");
+
+                AssertControlsTabsAndGamepadDiagram(controls.gameObject, "CaceresCampusIntegrated/Card_HelpControls");
 
                 GameObject refTrafico = FindObjectInScene(scene, "Ref_Trafico");
                 Assert.That(refTrafico, Is.Not.Null, "Falta Ref_Trafico en CaceresCampusIntegrated.");
@@ -221,6 +323,94 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 GameObject keyGo = FindDescendantByName(diagramControls, keyName);
                 Assert.That(keyGo, Is.Not.Null, $"Falta {keyName} dentro de Diagram_Controls.");
             }
+        }
+
+        private static void AssertControlsTabsAndGamepadDiagram(GameObject controlsCard, string contextLabel)
+        {
+            ControlsTabSwitcher switcher = controlsCard.GetComponent<ControlsTabSwitcher>();
+            Assert.That(switcher, Is.Not.Null, $"Falta ControlsTabSwitcher en {contextLabel}.");
+
+            Transform selector = controlsCard.transform.Find("Selector_ControlsTabs");
+            Assert.That(selector, Is.Not.Null, $"Falta Selector_ControlsTabs en {contextLabel}.");
+
+            Transform keyboardTabTf = selector.Find("Btn_TabKeyboard");
+            Transform gamepadTabTf = selector.Find("Btn_TabGamepad");
+            Assert.That(keyboardTabTf, Is.Not.Null, $"Falta Selector_ControlsTabs/Btn_TabKeyboard en {contextLabel}.");
+            Assert.That(gamepadTabTf, Is.Not.Null, $"Falta Selector_ControlsTabs/Btn_TabGamepad en {contextLabel}.");
+            Assert.That(keyboardTabTf.GetComponent<Button>(), Is.Not.Null, $"Btn_TabKeyboard debe tener Button en {contextLabel}.");
+            Assert.That(gamepadTabTf.GetComponent<Button>(), Is.Not.Null, $"Btn_TabGamepad debe tener Button en {contextLabel}.");
+
+            GameObject keyboardDiagram = FindChildOrDescendant(controlsCard, "Diagram_Controls");
+            GameObject gamepadDiagram = FindChildOrDescendant(controlsCard, "Diagram_GamepadControls");
+            Assert.That(keyboardDiagram, Is.Not.Null, $"Falta Diagram_Controls en {contextLabel}.");
+            Assert.That(gamepadDiagram, Is.Not.Null, $"Falta Diagram_GamepadControls en {contextLabel}.");
+
+            AssertAllNineControlsPresent(keyboardDiagram);
+
+            GameObject silhouetteGo = FindDescendantByName(gamepadDiagram, "Image_GamepadSilhouette")
+                ?? FindDescendantByName(gamepadDiagram, "Img_GamepadSilhouette");
+            Assert.That(silhouetteGo, Is.Not.Null, $"Falta Image_GamepadSilhouette en {contextLabel}/Diagram_GamepadControls.");
+            Image silhouetteImg = silhouetteGo.GetComponent<Image>();
+            Assert.That(silhouetteImg, Is.Not.Null, $"Image_GamepadSilhouette debe tener Image en {contextLabel}.");
+            Assert.That(silhouetteImg.sprite, Is.Not.Null, $"Image_GamepadSilhouette.sprite no debe ser null en {contextLabel}.");
+
+            for (int i = 0; i < RequiredGamepadLabelNames.Length; i++)
+            {
+                string labelName = RequiredGamepadLabelNames[i];
+                GameObject labelGo = FindDescendantByName(gamepadDiagram, labelName);
+                Assert.That(labelGo, Is.Not.Null, $"Falta {labelName} en {contextLabel}/Diagram_GamepadControls.");
+                TMP_Text tmp = labelGo.GetComponent<TMP_Text>();
+                Assert.That(tmp, Is.Not.Null, $"{labelName} debe tener TMP_Text en {contextLabel}.");
+                Assert.That(tmp.text, Is.Not.Empty, $"{labelName} no debe estar vacío en {contextLabel}.");
+            }
+
+            AssertGamepadLabelText(gamepadDiagram, "Label_DpadUp", "RECOLOCAR AUTOBÚS", contextLabel);
+            AssertGamepadLabelText(gamepadDiagram, "Label_LeftStick", "VOLANTE DEL BUS", contextLabel);
+            AssertGamepadLabelText(gamepadDiagram, "Label_RightStick", "CÁMARA", contextLabel);
+            AssertGamepadLabelText(gamepadDiagram, "Label_DpadDown", "ZOOM", contextLabel);
+            AssertGamepadLabelText(gamepadDiagram, "Label_Start", "MENÚ DE PAUSA (START)", contextLabel);
+
+            switcher.SelectGamepadTab();
+            Assert.That(switcher.IsGamepadTabActive, Is.True, $"SelectGamepadTab debe activar pestaña mando en {contextLabel}.");
+            Assert.That(keyboardDiagram.activeSelf, Is.False, $"Diagram_Controls debe ocultarse en pestaña mando ({contextLabel}).");
+            Assert.That(gamepadDiagram.activeSelf, Is.True, $"Diagram_GamepadControls debe mostrarse en pestaña mando ({contextLabel}).");
+
+            switcher.SelectKeyboardTab();
+            Assert.That(switcher.IsGamepadTabActive, Is.False, $"SelectKeyboardTab debe activar pestaña teclado en {contextLabel}.");
+            Assert.That(keyboardDiagram.activeSelf, Is.True, $"Diagram_Controls debe mostrarse en pestaña teclado ({contextLabel}).");
+            Assert.That(gamepadDiagram.activeSelf, Is.False, $"Diagram_GamepadControls debe ocultarse en pestaña teclado ({contextLabel}).");
+
+            var inputFixture = new InputTestFixture();
+            inputFixture.Setup();
+            try
+            {
+                InputDeviceModeTracker.ResetForTest(overrideGamepadPresent: false);
+                switcher.RefreshAutoSelection();
+                Assert.That(switcher.IsGamepadTabActive, Is.False, $"Sin mando conectado, RefreshAutoSelection debe seleccionar TECLADO ({contextLabel}).");
+                Assert.That(keyboardDiagram.activeSelf, Is.True);
+                Assert.That(gamepadDiagram.activeSelf, Is.False);
+
+                InputSystem.AddDevice<Gamepad>();
+                InputDeviceModeTracker.ResetForTest();
+                switcher.RefreshAutoSelection();
+                Assert.That(switcher.IsGamepadTabActive, Is.True, $"Con mando conectado, RefreshAutoSelection debe seleccionar MANDO ({contextLabel}).");
+                Assert.That(keyboardDiagram.activeSelf, Is.False);
+                Assert.That(gamepadDiagram.activeSelf, Is.True);
+            }
+            finally
+            {
+                inputFixture.TearDown();
+                InputDeviceModeTracker.ResetForTest();
+                switcher.SelectKeyboardTab();
+            }
+        }
+
+        private static void AssertGamepadLabelText(GameObject gamepadDiagram, string labelName, string expectedText, string contextLabel)
+        {
+            GameObject go = FindDescendantByName(gamepadDiagram, labelName);
+            TMP_Text tmp = go != null ? go.GetComponent<TMP_Text>() : null;
+            Assert.That(tmp, Is.Not.Null, $"Falta TMP_Text en {labelName} ({contextLabel}).");
+            Assert.That(tmp.text, Is.EqualTo(expectedText), $"Texto inesperado en {labelName} ({contextLabel}).");
         }
 
         private static RectTransform GetRequiredRectTransform(GameObject root, string targetName)

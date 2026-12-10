@@ -178,5 +178,61 @@ namespace CampusBusDriver.Tests.EditMode.Persistence
             Assert.That(source.MasterVolume, Is.EqualTo(2.0f));
             Assert.That(source.HideShiftStartHelp, Is.EqualTo(hideShiftStartHelp));
         }
+
+        [Test]
+        public void GamepadCameraSensitivity_DefaultIsOne()
+        {
+            SaveSettingsData defaults = SaveSettingsData.CreateDefault();
+            SaveSettingsData sanitizedNull = SaveSettingsValidator.Sanitize(null);
+
+            Assert.That(defaults.GamepadCameraSensitivity, Is.EqualTo(1.0f).Within(Tolerance));
+            Assert.That(sanitizedNull.GamepadCameraSensitivity, Is.EqualTo(1.0f).Within(Tolerance));
+        }
+
+        [TestCase(0f)]
+        [TestCase(-0.5f)]
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(float.NegativeInfinity)]
+        public void Sanitize_GamepadCameraSensitivity_NonPositiveOrNonFinite_FallbacksToDefault(float rawValue)
+        {
+            var source = new SaveSettingsData { GamepadCameraSensitivity = rawValue };
+
+            SaveSettingsData result = SaveSettingsValidator.Sanitize(source);
+
+            Assert.That(result.GamepadCameraSensitivity, Is.EqualTo(1.0f).Within(Tolerance));
+        }
+
+        [Test]
+        public void Sanitize_GamepadCameraSensitivity_ClampsToExpectedRange()
+        {
+            var tooLow = new SaveSettingsData { GamepadCameraSensitivity = 0.1f };
+            var tooHigh = new SaveSettingsData { GamepadCameraSensitivity = 5.0f };
+            var valid = new SaveSettingsData { GamepadCameraSensitivity = 1.75f };
+
+            Assert.That(
+                SaveSettingsValidator.Sanitize(tooLow).GamepadCameraSensitivity,
+                Is.EqualTo(SaveSettingsValidator.MinCameraSensitivity).Within(Tolerance));
+            Assert.That(
+                SaveSettingsValidator.Sanitize(tooHigh).GamepadCameraSensitivity,
+                Is.EqualTo(SaveSettingsValidator.MaxCameraSensitivity).Within(Tolerance));
+            Assert.That(
+                SaveSettingsValidator.Sanitize(valid).GamepadCameraSensitivity,
+                Is.EqualTo(1.75f).Within(Tolerance));
+        }
+
+        [Test]
+        public void Clone_PreservesGamepadCameraSensitivity()
+        {
+            var source = new SaveSettingsData
+            {
+                GamepadCameraSensitivity = 2.25f
+            };
+
+            SaveSettingsData clone = source.Clone();
+
+            Assert.That(clone, Is.Not.SameAs(source));
+            Assert.That(clone.GamepadCameraSensitivity, Is.EqualTo(2.25f).Within(Tolerance));
+        }
     }
 }

@@ -1032,6 +1032,239 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             }
         }
 
+        [Test]
+        public void CaceresCampusIntegratedScene_GamepadBadgesAndRepositionContainer_ArePresentAndWiredWithoutHelpPreviewBadges()
+        {
+            const string integratedScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
+            Scene scene = OpenSceneForInspection(integratedScenePath, out bool openedByTest);
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True, "No se pudo abrir CaceresCampusIntegrated.unity.");
+
+                Transform canvasTf = FindTransformByPathInScene(scene, "Canvas_HUD");
+                Assert.That(canvasTf, Is.Not.Null, "Falta Canvas_HUD en CaceresCampusIntegrated.");
+
+                DrivingHUDController hud = canvasTf.GetComponent<DrivingHUDController>() ?? FindComponentInScene<DrivingHUDController>(scene);
+                Assert.That(hud, Is.Not.Null, "Falta DrivingHUDController en CaceresCampusIntegrated.");
+
+                Transform doorsGamepadTf = FindTransformByPathInScene(scene, "Canvas_HUD/Panel_StatusIndicators/Indicator_Doors/Badge_DoorsGamepad");
+                Transform hornGamepadTf = FindTransformByPathInScene(scene, "Canvas_HUD/Panel_StatusIndicators/Indicator_Horn/Badge_HornGamepad");
+                Transform speedLimiterGamepadTf = FindTransformByPathInScene(scene, "Canvas_HUD/Panel_StatusIndicators/Indicator_SpeedLimiter/Badge_SpeedLimiterGamepad");
+                Transform repositionGamepadTf = FindTransformByPathInScene(scene, "Canvas_HUD/Panel_RepositionNotification/Container_RepositionGamepad");
+
+                Assert.That(doorsGamepadTf, Is.Not.Null, "Falta Badge_DoorsGamepad dentro de Canvas_HUD.");
+                Assert.That(hornGamepadTf, Is.Not.Null, "Falta Badge_HornGamepad dentro de Canvas_HUD.");
+                Assert.That(speedLimiterGamepadTf, Is.Not.Null, "Falta Badge_SpeedLimiterGamepad dentro de Canvas_HUD.");
+                Assert.That(repositionGamepadTf, Is.Not.Null, "Falta Container_RepositionGamepad dentro de Canvas_HUD.");
+
+                SerializedObject hudSo = new SerializedObject(hud);
+                Assert.That(hudSo.FindProperty("_doorsGamepadBadge")?.objectReferenceValue, Is.EqualTo(doorsGamepadTf.gameObject), "_doorsGamepadBadge debe estar cableado a Badge_DoorsGamepad.");
+                Assert.That(hudSo.FindProperty("_hornGamepadBadge")?.objectReferenceValue, Is.EqualTo(hornGamepadTf.gameObject), "_hornGamepadBadge debe estar cableado a Badge_HornGamepad.");
+                Assert.That(hudSo.FindProperty("_speedLimiterGamepadBadge")?.objectReferenceValue, Is.EqualTo(speedLimiterGamepadTf.gameObject), "_speedLimiterGamepadBadge debe estar cableado a Badge_SpeedLimiterGamepad.");
+                Assert.That(hudSo.FindProperty("_repositionGamepadContainer")?.objectReferenceValue, Is.EqualTo(repositionGamepadTf.gameObject), "_repositionGamepadContainer debe estar cableado a Container_RepositionGamepad.");
+
+                Assert.That(hudSo.FindProperty("_doorsKeyBadge")?.objectReferenceValue, Is.Not.Null, "_doorsKeyBadge debe estar cableado en DrivingHUDController.");
+                Assert.That(hudSo.FindProperty("_hornKeyBadge")?.objectReferenceValue, Is.Not.Null, "_hornKeyBadge debe estar cableado en DrivingHUDController.");
+                Assert.That(hudSo.FindProperty("_speedLimiterKeyBadge")?.objectReferenceValue, Is.Not.Null, "_speedLimiterKeyBadge debe estar cableado en DrivingHUDController.");
+                Assert.That(hudSo.FindProperty("_repositionPromptText")?.objectReferenceValue, Is.Not.Null, "_repositionPromptText debe estar cableado en DrivingHUDController.");
+
+                GameObject cardHelpIndicators = FindGameObjectInScene(scene, "Card_HelpIndicators");
+                Assert.That(cardHelpIndicators, Is.Not.Null, "Falta Card_HelpIndicators en CaceresCampusIntegrated.");
+
+                string[] helpRowNames = { "Row_HelpDoors", "Row_HelpHorn", "Row_HelpSpeedLimiter" };
+                for (int i = 0; i < helpRowNames.Length; i++)
+                {
+                    Transform rowTf = cardHelpIndicators.transform.Find(helpRowNames[i]);
+                    Assert.That(rowTf, Is.Not.Null, $"Falta '{helpRowNames[i]}' dentro de Card_HelpIndicators.");
+
+                    Transform[] rowChildren = rowTf.GetComponentsInChildren<Transform>(true);
+                    for (int p = 0; p < rowChildren.Length; p++)
+                    {
+                        string childName = rowChildren[p].name;
+                        Assert.That(
+                            childName.StartsWith("Badge_", StringComparison.OrdinalIgnoreCase),
+                            Is.False,
+                            $"La fila de ayuda '{helpRowNames[i]}' no debe contener badges ('{childName}').");
+                        Assert.That(
+                            childName.IndexOf("Gamepad", StringComparison.OrdinalIgnoreCase) >= 0,
+                            Is.False,
+                            $"La fila de ayuda '{helpRowNames[i]}' no debe contener elementos de gamepad ('{childName}').");
+                    }
+                }
+            }
+            finally
+            {
+                CloseSceneIfOpened(scene, openedByTest);
+            }
+        }
+
+        [Test]
+        public void DrivingHudController_OnModeChanged_TogglesKeyboardAndGamepadPromptsImmediatelyWithoutUpdate()
+        {
+            DrivingHUDController hud = null;
+            MethodInfo onEnableMethod = typeof(DrivingHUDController).GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo onDisableMethod = typeof(DrivingHUDController).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(onEnableMethod, Is.Not.Null, "No se encontró OnEnable en DrivingHUDController.");
+            Assert.That(onDisableMethod, Is.Not.Null, "No se encontró OnDisable en DrivingHUDController.");
+
+            try
+            {
+                InputDeviceModeTracker.ResetForTest(overrideGamepadPresent: false);
+                InputDeviceModeTracker.EnsureInitialized();
+                InputDeviceModeTracker.SetModeForTest(InputDeviceMode.KeyboardMouse, notify: false);
+
+                GameObject hudGo = new GameObject("HUD_ModeToggleTest");
+                _createdObjects.Add(hudGo);
+
+                hud = hudGo.AddComponent<DrivingHUDController>();
+
+                GameObject doorsKeyBadge = new GameObject("Badge_DoorsKey");
+                GameObject hornKeyBadge = new GameObject("Badge_HornKey");
+                GameObject speedLimiterKeyBadge = new GameObject("Badge_Key_X");
+                TMP_Text repositionPromptText = CreateTextObject("Text_RepositionPrompt", 18f);
+
+                GameObject doorsGamepadBadge = new GameObject("Badge_DoorsGamepad");
+                GameObject hornGamepadBadge = new GameObject("Badge_HornGamepad");
+                GameObject speedLimiterGamepadBadge = new GameObject("Badge_SpeedLimiterGamepad");
+                GameObject repositionGamepadContainer = new GameObject("Container_RepositionGamepad");
+
+                _createdObjects.Add(doorsKeyBadge);
+                _createdObjects.Add(hornKeyBadge);
+                _createdObjects.Add(speedLimiterKeyBadge);
+                _createdObjects.Add(doorsGamepadBadge);
+                _createdObjects.Add(hornGamepadBadge);
+                _createdObjects.Add(speedLimiterGamepadBadge);
+                _createdObjects.Add(repositionGamepadContainer);
+
+                SetPrivateObjectField(hud, "_doorsKeyBadge", doorsKeyBadge);
+                SetPrivateObjectField(hud, "_hornKeyBadge", hornKeyBadge);
+                SetPrivateObjectField(hud, "_speedLimiterKeyBadge", speedLimiterKeyBadge);
+                SetPrivateObjectField(hud, "_repositionPromptText", repositionPromptText);
+                SetPrivateObjectField(hud, "_doorsGamepadBadge", doorsGamepadBadge);
+                SetPrivateObjectField(hud, "_hornGamepadBadge", hornGamepadBadge);
+                SetPrivateObjectField(hud, "_speedLimiterGamepadBadge", speedLimiterGamepadBadge);
+                SetPrivateObjectField(hud, "_repositionGamepadContainer", repositionGamepadContainer);
+
+                onEnableMethod.Invoke(hud, null);
+
+                Assert.That(doorsKeyBadge.activeSelf, Is.True, "Estado inicial KeyboardMouse: Badge_DoorsKey debe estar activo.");
+                Assert.That(hornKeyBadge.activeSelf, Is.True, "Estado inicial KeyboardMouse: Badge_HornKey debe estar activo.");
+                Assert.That(speedLimiterKeyBadge.activeSelf, Is.True, "Estado inicial KeyboardMouse: Badge_Key_X debe estar activo.");
+                Assert.That(repositionPromptText.gameObject.activeSelf, Is.True, "Estado inicial KeyboardMouse: Text_RepositionPrompt debe estar activo.");
+                Assert.That(doorsGamepadBadge.activeSelf, Is.False, "Estado inicial KeyboardMouse: Badge_DoorsGamepad debe estar oculto.");
+                Assert.That(hornGamepadBadge.activeSelf, Is.False, "Estado inicial KeyboardMouse: Badge_HornGamepad debe estar oculto.");
+                Assert.That(speedLimiterGamepadBadge.activeSelf, Is.False, "Estado inicial KeyboardMouse: Badge_SpeedLimiterGamepad debe estar oculto.");
+                Assert.That(repositionGamepadContainer.activeSelf, Is.False, "Estado inicial KeyboardMouse: Container_RepositionGamepad debe estar oculto.");
+
+                InputDeviceModeTracker.SetModeForTest(InputDeviceMode.Gamepad);
+
+                Assert.That(doorsKeyBadge.activeSelf, Is.False, "Badge_DoorsKey debe ocultarse al cambiar a Gamepad.");
+                Assert.That(hornKeyBadge.activeSelf, Is.False, "Badge_HornKey debe ocultarse al cambiar a Gamepad.");
+                Assert.That(speedLimiterKeyBadge.activeSelf, Is.False, "Badge_Key_X debe ocultarse al cambiar a Gamepad.");
+                Assert.That(repositionPromptText.gameObject.activeSelf, Is.False, "Text_RepositionPrompt debe ocultarse al cambiar a Gamepad.");
+                Assert.That(doorsGamepadBadge.activeSelf, Is.True, "Badge_DoorsGamepad debe activarse al cambiar a Gamepad.");
+                Assert.That(hornGamepadBadge.activeSelf, Is.True, "Badge_HornGamepad debe activarse al cambiar a Gamepad.");
+                Assert.That(speedLimiterGamepadBadge.activeSelf, Is.True, "Badge_SpeedLimiterGamepad debe activarse al cambiar a Gamepad.");
+                Assert.That(repositionGamepadContainer.activeSelf, Is.True, "Container_RepositionGamepad debe activarse al cambiar a Gamepad.");
+
+                InputDeviceModeTracker.SetModeForTest(InputDeviceMode.KeyboardMouse);
+
+                Assert.That(doorsKeyBadge.activeSelf, Is.True, "Badge_DoorsKey debe reactivarse al volver a KeyboardMouse.");
+                Assert.That(hornKeyBadge.activeSelf, Is.True, "Badge_HornKey debe reactivarse al volver a KeyboardMouse.");
+                Assert.That(speedLimiterKeyBadge.activeSelf, Is.True, "Badge_Key_X debe reactivarse al volver a KeyboardMouse.");
+                Assert.That(repositionPromptText.gameObject.activeSelf, Is.True, "Text_RepositionPrompt debe reactivarse al volver a KeyboardMouse.");
+                Assert.That(doorsGamepadBadge.activeSelf, Is.False, "Badge_DoorsGamepad debe ocultarse al volver a KeyboardMouse.");
+                Assert.That(hornGamepadBadge.activeSelf, Is.False, "Badge_HornGamepad debe ocultarse al volver a KeyboardMouse.");
+                Assert.That(speedLimiterGamepadBadge.activeSelf, Is.False, "Badge_SpeedLimiterGamepad debe ocultarse al volver a KeyboardMouse.");
+                Assert.That(repositionGamepadContainer.activeSelf, Is.False, "Container_RepositionGamepad debe ocultarse al volver a KeyboardMouse.");
+            }
+            finally
+            {
+                if (hud != null)
+                {
+                    onDisableMethod.Invoke(hud, null);
+                }
+                InputDeviceModeTracker.ResetForTest();
+            }
+        }
+
+        [Test]
+        public void HudGamepadDpadUpIcon_HasAmberTopArmAndWhiteOtherArms()
+        {
+            const string iconPath = "Assets/UI/Icons/hud-gamepad-dpad-up.png";
+            Assert.That(File.Exists(iconPath), Is.True, $"No existe el icono '{iconPath}'.");
+
+            byte[] pngBytes = File.ReadAllBytes(iconPath);
+            Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            try
+            {
+                Assert.That(tex.LoadImage(pngBytes), Is.True, $"No se pudo decodificar '{iconPath}'.");
+
+                int w = tex.width;
+                int h = tex.height;
+                Color[] pixels = tex.GetPixels();
+
+                int amberTopCount = 0;
+                int whiteBottomCount = 0;
+                int whiteLeftCount = 0;
+                int whiteRightCount = 0;
+
+                int xMinCenter = Mathf.FloorToInt(w * 0.35f);
+                int xMaxCenter = Mathf.CeilToInt(w * 0.65f);
+                int yMinCenter = Mathf.FloorToInt(h * 0.35f);
+                int yMaxCenter = Mathf.CeilToInt(h * 0.65f);
+
+                int topStartY = Mathf.FloorToInt(h * 0.65f);
+                int bottomEndY = Mathf.CeilToInt(h * 0.35f);
+                int leftEndX = Mathf.CeilToInt(w * 0.35f);
+                int rightStartX = Mathf.FloorToInt(w * 0.65f);
+
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        Color p = pixels[(y * w) + x];
+                        if (p.a <= 0.5f)
+                        {
+                            continue;
+                        }
+
+                        bool isAmber = p.r > 0.85f && p.g > 0.55f && p.g < 0.75f && p.b < 0.25f;
+                        bool isWhite = p.r > 0.9f && p.g > 0.9f && p.b > 0.9f;
+
+                        if (x >= xMinCenter && x <= xMaxCenter && y >= topStartY && isAmber)
+                        {
+                            amberTopCount++;
+                        }
+
+                        if (x >= xMinCenter && x <= xMaxCenter && y <= bottomEndY && isWhite)
+                        {
+                            whiteBottomCount++;
+                        }
+
+                        if (y >= yMinCenter && y <= yMaxCenter && x <= leftEndX && isWhite)
+                        {
+                            whiteLeftCount++;
+                        }
+
+                        if (y >= yMinCenter && y <= yMaxCenter && x >= rightStartX && isWhite)
+                        {
+                            whiteRightCount++;
+                        }
+                    }
+                }
+
+                Assert.That(amberTopCount, Is.GreaterThan(0), "El brazo superior de hud-gamepad-dpad-up.png debe tener píxeles ámbar (#F5A623).");
+                Assert.That(whiteBottomCount, Is.GreaterThan(0), "El brazo inferior de hud-gamepad-dpad-up.png debe tener píxeles blancos.");
+                Assert.That(whiteLeftCount, Is.GreaterThan(0), "El brazo izquierdo de hud-gamepad-dpad-up.png debe tener píxeles blancos.");
+                Assert.That(whiteRightCount, Is.GreaterThan(0), "El brazo derecho de hud-gamepad-dpad-up.png debe tener píxeles blancos.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+        }
+
         private static T FindComponentInScene<T>(Scene scene) where T : Component
         {
             GameObject[] roots = scene.GetRootGameObjects();

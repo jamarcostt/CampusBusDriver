@@ -1,10 +1,13 @@
 using System.Reflection;
+using CampusBusDriver.Core.Input;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Session;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
 {
@@ -244,6 +247,150 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             finally
             {
                 Object.DestroyImmediate(sessionGo);
+            }
+        }
+
+        [Test]
+        public void BusInputReader_GamepadFullMapping_AppliesCurvesButtonsAndInvertSteering()
+        {
+            var inputFixture = new InputTestFixture();
+            inputFixture.Setup();
+            try
+            {
+                var gamepad = InputSystem.AddDevice<Gamepad>();
+                var reader = _busGo.AddComponent<BusInputReader>();
+                reader.ReadHardwareInput = true;
+                reader.InvertSteering = false;
+
+                MethodInfo updateMethod = typeof(BusInputReader).GetMethod(
+                    "Update",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(updateMethod, Is.Not.Null, "No se encontró Update() en BusInputReader.");
+
+                bool speedLimiterToggled = false;
+                bool doorsToggled = false;
+                bool hornTriggered = false;
+                bool repositionTriggered = false;
+
+                reader.OnToggleSpeedLimiterTriggered += () => speedLimiterToggled = true;
+                reader.OnToggleDoorsTriggered += () => doorsToggled = true;
+                reader.OnHornTriggered += () => hornTriggered = true;
+                reader.OnRepositionTriggered += () => repositionTriggered = true;
+
+                // Frame base limpio para que los botones puedan detectarse en el siguiente frame como wasPressedThisFrame
+                InputSystem.QueueStateEvent(gamepad, new GamepadState());
+                InputSystem.Update();
+
+                var activeState = new GamepadState
+                {
+                    rightTrigger = 0.55f,
+                    leftTrigger = 0.65f,
+                    leftStick = new Vector2(0.6f, 0f)
+                }
+                .WithButton(GamepadButton.DpadLeft, true) // dpad.x debe ser ignorado por dirección
+                .WithButton(GamepadButton.East, true)     // freno de mano
+                .WithButton(GamepadButton.South, true)    // limitador
+                .WithButton(GamepadButton.West, true)     // puertas
+                .WithButton(GamepadButton.North, true)    // claxon
+                .WithButton(GamepadButton.DpadUp, true);  // recolocar
+
+                InputSystem.QueueStateEvent(gamepad, activeState);
+                InputSystem.Update();
+                updateMethod.Invoke(reader, null);
+
+                float rawRightTrigger = gamepad.rightTrigger.ReadValue();
+                float rawLeftTrigger = gamepad.leftTrigger.ReadValue();
+                float rawLeftStickX = gamepad.leftStick.x.ReadValue();
+
+                float expectedThrottle = GamepadInputConditioner.ApplyTriggerCurve(rawRightTrigger);
+                float expectedBrake = GamepadInputConditioner.ApplyTriggerCurve(rawLeftTrigger);
+                float expectedSteer = GamepadInputConditioner.ApplyStickAxisCurve(rawLeftStickX);
+
+                Assert.That(reader.ThrottleInput, Is.EqualTo(expectedThrottle).Within(0.0001f));
+                Assert.That(reader.ThrottleInput, Is.GreaterThan(0f).And.LessThan((rawRightTrigger - 0.05f) / 0.95f));
+                Assert.That(reader.BrakeInput, Is.EqualTo(expectedBrake).Within(0.0001f));
+                Assert.That(reader.BrakeInput, Is.GreaterThan(0f).And.LessThan((rawLeftTrigger - 0.05f) / 0.95f));
+                Assert.That(reader.SteerInput, Is.EqualTo(expectedSteer).Within(0.0001f));
+                Assert.That(reader.HandbrakeInput, Is.True);
+                Assert.That(speedLimiterToggled, Is.True);
+                Assert.That(doorsToggled, Is.True);
+                Assert.That(hornTriggered, Is.True);
+                Assert.That(repositionTriggered, Is.True);
+                InputDeviceModeTracker.PollOnceForTest();
+                Assert.That(BusInputReader.LastInputWasGamepad, Is.True);
+
+                // InvertSteering invierte también la dirección del mando
+                reader.InvertSteering = true;
+                InputSystem.QueueStateEvent(gamepad, new GamepadState
+                {
+                    leftStick = new Vector2(0.6f, 0f)
+                });
+                InputSystem.Update();
+                updateMethod.Invoke(reader, null);
+
+                Assert.That(reader.SteerInput, Is.EqualTo(-expectedSteer).Within(0.0001f));
+                Assert.That(reader.HandbrakeInput, Is.False);
+            }
+            finally
+            {
+                InputDeviceModeTracker.ResetForTest();
+                inputFixture.TearDown();
+            }
+        }
+
+        [Test]
+        public void BusInputReader_WhenPausedTimeScaleZero_IgnoresGamepadButtonsAndEvents()
+        {
+            var inputFixture = new InputTestFixture();
+            inputFixture.Setup();
+            try
+            {
+                Time.timeScale = 0f;
+
+                var gamepad = InputSystem.AddDevice<Gamepad>();
+                var reader = _busGo.AddComponent<BusInputReader>();
+                reader.ReadHardwareInput = true;
+
+                MethodInfo updateMethod = typeof(BusInputReader).GetMethod(
+                    "Update",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(updateMethod, Is.Not.Null, "No se encontró Update() en BusInputReader.");
+
+                bool speedLimiterToggled = false;
+                bool doorsToggled = false;
+                bool hornTriggered = false;
+                bool repositionTriggered = false;
+
+                reader.OnToggleSpeedLimiterTriggered += () => speedLimiterToggled = true;
+                reader.OnToggleDoorsTriggered += () => doorsToggled = true;
+                reader.OnHornTriggered += () => hornTriggered = true;
+                reader.OnRepositionTriggered += () => repositionTriggered = true;
+
+                InputSystem.QueueStateEvent(gamepad, new GamepadState());
+                InputSystem.Update();
+
+                var activeState = new GamepadState()
+                    .WithButton(GamepadButton.DpadUp, true)
+                    .WithButton(GamepadButton.South, true)
+                    .WithButton(GamepadButton.West, true)
+                    .WithButton(GamepadButton.North, true)
+                    .WithButton(GamepadButton.East, true);
+
+                InputSystem.QueueStateEvent(gamepad, activeState);
+                InputSystem.Update();
+                updateMethod.Invoke(reader, null);
+
+                Assert.That(repositionTriggered, Is.False);
+                Assert.That(speedLimiterToggled, Is.False);
+                Assert.That(doorsToggled, Is.False);
+                Assert.That(hornTriggered, Is.False);
+                Assert.That(reader.HandbrakeInput, Is.False);
+            }
+            finally
+            {
+                Time.timeScale = 1f;
+                InputDeviceModeTracker.ResetForTest();
+                inputFixture.TearDown();
             }
         }
     }
