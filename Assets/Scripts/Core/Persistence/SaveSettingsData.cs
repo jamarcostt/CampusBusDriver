@@ -18,6 +18,7 @@ namespace CampusBusDriver.Core.Persistence
         public bool FullScreen = true;
         public int QualityLevelIndex = 2;
         public float CameraSensitivity = 1.0f;
+        public float GamepadCameraSensitivity = 1.0f;
         public bool InverseSteering;
         public bool HideShiftStartHelp;
 
@@ -43,6 +44,7 @@ namespace CampusBusDriver.Core.Persistence
                 FullScreen = FullScreen,
                 QualityLevelIndex = QualityLevelIndex,
                 CameraSensitivity = CameraSensitivity,
+                GamepadCameraSensitivity = GamepadCameraSensitivity,
                 InverseSteering = InverseSteering,
                 HideShiftStartHelp = HideShiftStartHelp
             };

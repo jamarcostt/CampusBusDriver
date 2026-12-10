@@ -1,4 +1,5 @@
 using System;
+using CampusBusDriver.Core.Input;
 using CampusBusDriver.Runtime.Traffic;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -38,6 +39,16 @@ namespace CampusBusDriver.Runtime.Camera
 
         [Tooltip("Si está activo, sólo orbita mientras se mantenga pulsado el botón derecho del ratón.")]
         [SerializeField] private bool _requireRightClickToOrbit = false;
+
+        [Header("Orbit Controls (Gamepad)")]
+        [Tooltip("Velocidad horizontal (Yaw) de órbita con el stick derecho en grados/segundo.")]
+        [SerializeField] private float _gamepadOrbitSpeedX = 135f;
+
+        [Tooltip("Velocidad vertical (Pitch) de órbita con el stick derecho en grados/segundo.")]
+        [SerializeField] private float _gamepadOrbitSpeedY = 95f;
+
+        [Tooltip("Cantidad de niveles discretos de zoom al ciclar con el mando.")]
+        [SerializeField, Min(2)] private int _gamepadZoomTickCount = 4;
 
         [Header("Zoom Controls (Scroll Wheel)")]
         [Tooltip("Sensibilidad de zoom con la rueda del ratón.")]
@@ -84,6 +95,8 @@ namespace CampusBusDriver.Runtime.Camera
         private bool _isRecentering = false;
         private float _recenterDuration = 1.0f;
         private float _sensitivityMultiplier = 1f;
+        private float _gamepadSensitivityMultiplier = 1.0f;
+        private int _currentGamepadZoomTick;
 
         /// <summary>Indica si un menú o panel de interfaz se encuentra actualmente abierto.</summary>
         public bool IsMenuOpen
@@ -179,6 +192,12 @@ namespace CampusBusDriver.Runtime.Camera
         /// <summary>Multiplicador global de sensibilidad de órbita en rango [0.25, 3.0].</summary>
         public float SensitivityMultiplier => _sensitivityMultiplier;
 
+        /// <summary>Multiplicador de sensibilidad de órbita con gamepad en rango [0.25, 3.0].</summary>
+        public float GamepadSensitivityMultiplier => _gamepadSensitivityMultiplier;
+
+        /// <summary>Índice actual del tick de zoom discreto para gamepad.</summary>
+        public int CurrentGamepadZoomTick => _currentGamepadZoomTick;
+
         /// <summary>
         /// Aplica un multiplicador global de sensibilidad de órbita acotado al rango [0.25, 3.0].
         /// </summary>
@@ -191,6 +210,39 @@ namespace CampusBusDriver.Runtime.Camera
             }
 
             _sensitivityMultiplier = Mathf.Clamp(multiplier, 0.25f, 3.0f);
+        }
+
+        /// <summary>
+        /// Aplica un multiplicador de sensibilidad de órbita para gamepad acotado al rango [0.25, 3.0].
+        /// </summary>
+        public void ApplyGamepadSensitivityMultiplier(float multiplier)
+        {
+            if (float.IsNaN(multiplier) || float.IsInfinity(multiplier))
+            {
+                _gamepadSensitivityMultiplier = 1.0f;
+                return;
+            }
+
+            _gamepadSensitivityMultiplier = Mathf.Clamp(multiplier, 0.25f, 3.0f);
+        }
+
+        /// <summary>
+        /// Cicla al siguiente nivel discreto de zoom para gamepad.
+        /// </summary>
+        public void CycleGamepadZoomTick()
+        {
+            _currentGamepadZoomTick = GamepadInputConditioner.NextZoomTick(
+                _currentGamepadZoomTick,
+                _gamepadZoomTickCount);
+
+            float nextDistance = GamepadInputConditioner.ComputeZoomTickDistance(
+                _currentGamepadZoomTick,
+                _defaultDistance,
+                _maxDistance,
+                _gamepadZoomTickCount);
+
+            _targetDistance = Mathf.Clamp(nextDistance, _minDistance, _maxDistance);
+            _isRecentering = false;
         }
 
         public float ZoomSensitivity
@@ -362,38 +414,66 @@ namespace CampusBusDriver.Runtime.Camera
             }
 
             Mouse mouse = Mouse.current;
-            if (mouse == null)
+            if (mouse != null)
             {
-                return;
+                Vector2 delta = mouse.delta.ReadValue();
+                Vector2 scroll = mouse.scroll.ReadValue();
+                bool hasMouseMovement = delta.sqrMagnitude > 0.0001f;
+                bool hasScroll = Mathf.Abs(scroll.y) > 0.001f;
+                bool hasRightClick = mouse.rightButton.isPressed;
+
+                // Prioridad absoluta al control manual: si el jugador mueve el ratón, hace clic o zoom,
+                // cancela de inmediato el recentrado automático
+                if (hasMouseMovement || hasScroll || hasRightClick)
+                {
+                    _isRecentering = false;
+                }
+
+                // 1. Órbita con el ratón
+                bool canOrbit = !_requireRightClickToOrbit || hasRightClick;
+                if (canOrbit && hasMouseMovement)
+                {
+                    _yaw += delta.x * _mouseSensitivityX * _sensitivityMultiplier * 0.1f;
+                    _pitch -= delta.y * _mouseSensitivityY * _sensitivityMultiplier * 0.1f;
+                    _pitch = Mathf.Clamp(_pitch, _minPitch, _maxPitch);
+                }
+
+                // 2. Zoom con la rueda del ratón
+                if (hasScroll)
+                {
+                    float scrollDelta = Mathf.Sign(scroll.y) * _zoomSensitivity;
+                    _targetDistance = Mathf.Clamp(_targetDistance - scrollDelta, _minDistance, _maxDistance);
+                    _currentGamepadZoomTick = GamepadInputConditioner.FindNearestZoomTick(
+                        _targetDistance,
+                        _defaultDistance,
+                        _maxDistance,
+                        _gamepadZoomTickCount);
+                }
             }
 
-            Vector2 delta = mouse.delta.ReadValue();
-            Vector2 scroll = mouse.scroll.ReadValue();
-            bool hasMouseMovement = delta.sqrMagnitude > 0.0001f;
-            bool hasScroll = Mathf.Abs(scroll.y) > 0.001f;
-            bool hasRightClick = mouse.rightButton.isPressed;
-
-            // Prioridad absoluta al control manual: si el jugador mueve el ratón, hace clic o zoom,
-            // cancela de inmediato el recentrado automático
-            if (hasMouseMovement || hasScroll || hasRightClick)
+            Gamepad gamepad = Gamepad.current;
+            if (gamepad != null)
             {
-                _isRecentering = false;
-            }
+                Vector2 rightStick = gamepad.rightStick.ReadValue();
+                GamepadInputConditioner.ApplyRadialDeadzone(
+                    rightStick.x,
+                    rightStick.y,
+                    out float stickX,
+                    out float stickY);
 
-            // 1. Órbita con el ratón
-            bool canOrbit = !_requireRightClickToOrbit || hasRightClick;
-            if (canOrbit && hasMouseMovement)
-            {
-                _yaw += delta.x * _mouseSensitivityX * _sensitivityMultiplier * 0.1f;
-                _pitch -= delta.y * _mouseSensitivityY * _sensitivityMultiplier * 0.1f;
-                _pitch = Mathf.Clamp(_pitch, _minPitch, _maxPitch);
-            }
+                if (Mathf.Abs(stickX) > 0.0001f || Mathf.Abs(stickY) > 0.0001f)
+                {
+                    _isRecentering = false;
+                    float dt = Time.unscaledDeltaTime;
+                    _yaw += stickX * _gamepadOrbitSpeedX * _gamepadSensitivityMultiplier * dt;
+                    _pitch -= stickY * _gamepadOrbitSpeedY * _gamepadSensitivityMultiplier * dt;
+                    _pitch = Mathf.Clamp(_pitch, _minPitch, _maxPitch);
+                }
 
-            // 2. Zoom con la rueda del ratón
-            if (hasScroll)
-            {
-                float scrollDelta = Mathf.Sign(scroll.y) * _zoomSensitivity;
-                _targetDistance = Mathf.Clamp(_targetDistance - scrollDelta, _minDistance, _maxDistance);
+                if (gamepad.dpad.down.wasPressedThisFrame)
+                {
+                    CycleGamepadZoomTick();
+                }
             }
         }
 
@@ -404,6 +484,7 @@ namespace CampusBusDriver.Runtime.Camera
         public void RecenterSmooth(float duration = 1.0f)
         {
             _recenterDuration = Mathf.Max(0.05f, duration);
+            _currentGamepadZoomTick = 0;
             _isRecentering = true;
         }
 

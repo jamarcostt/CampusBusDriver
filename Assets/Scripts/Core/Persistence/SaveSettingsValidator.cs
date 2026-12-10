@@ -40,6 +40,15 @@ namespace CampusBusDriver.Core.Persistence
                     MinCameraSensitivity,
                     MaxCameraSensitivity,
                     defaults.CameraSensitivity),
+                GamepadCameraSensitivity = source.GamepadCameraSensitivity <= 0f ||
+                                           float.IsNaN(source.GamepadCameraSensitivity) ||
+                                           float.IsInfinity(source.GamepadCameraSensitivity)
+                    ? defaults.GamepadCameraSensitivity
+                    : SanitizeFloat(
+                        source.GamepadCameraSensitivity,
+                        MinCameraSensitivity,
+                        MaxCameraSensitivity,
+                        defaults.GamepadCameraSensitivity),
                 InverseSteering = source.InverseSteering,
                 HideShiftStartHelp = source.HideShiftStartHelp
             };

@@ -296,6 +296,7 @@ namespace CampusBusDriver.Runtime.Progression
             if (cameraFollow != null)
             {
                 cameraFollow.ApplySensitivityMultiplier(current.CameraSensitivity);
+                cameraFollow.ApplyGamepadSensitivityMultiplier(current.GamepadCameraSensitivity);
             }
         }
 
@@ -400,6 +401,13 @@ namespace CampusBusDriver.Runtime.Progression
             }
 
             AudioListener.volume = Mathf.Clamp01(settings.MasterVolume);
+
+            CameraFollow cameraFollow = FindFirstObjectByType<CameraFollow>();
+            if (cameraFollow != null)
+            {
+                cameraFollow.ApplySensitivityMultiplier(settings.CameraSensitivity);
+                cameraFollow.ApplyGamepadSensitivityMultiplier(settings.GamepadCameraSensitivity);
+            }
         }
     }
 }
