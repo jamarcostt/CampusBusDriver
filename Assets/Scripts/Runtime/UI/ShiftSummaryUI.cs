@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Economy;
@@ -10,7 +11,9 @@ using CampusBusDriver.Core.Passengers;
 using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Session;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Runtime.UI
 {
@@ -206,6 +209,8 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _summaryPanel.SetActive(false);
             }
+
+            InputDeviceModeTracker.OnModeChanged += HandleInputDeviceModeChanged;
         }
 
         private void Start()
@@ -230,11 +235,34 @@ namespace CampusBusDriver.Runtime.UI
 
         private void OnDestroy()
         {
+            InputDeviceModeTracker.OnModeChanged -= HandleInputDeviceModeChanged;
             UnsubscribeEvents();
 
             if (_continueButton != null)
             {
                 _continueButton.onClick.RemoveListener(OnContinueClicked);
+            }
+        }
+
+        private void HandleInputDeviceModeChanged(InputDeviceMode mode)
+        {
+            if (!IsVisible)
+            {
+                return;
+            }
+
+            if (mode == InputDeviceMode.KeyboardMouse)
+            {
+                GamepadUiNavigationHelper.ClearSelectionUnlessInputFieldFocused();
+                return;
+            }
+
+            EventSystem eventSystem = EventSystem.current;
+            if (eventSystem != null &&
+                (eventSystem.currentSelectedGameObject == null ||
+                 !eventSystem.currentSelectedGameObject.activeInHierarchy))
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(_continueButton);
             }
         }
 
@@ -331,6 +359,11 @@ namespace CampusBusDriver.Runtime.UI
             if (_summaryPanel != null)
             {
                 _summaryPanel.SetActive(true);
+            }
+
+            if (InputDeviceModeTracker.IsGamepadActive)
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(_continueButton);
             }
 
             if (_cameraFollow != null)
