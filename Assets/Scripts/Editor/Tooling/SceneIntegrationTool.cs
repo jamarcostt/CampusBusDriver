@@ -114,7 +114,7 @@ namespace CampusBusDriver.Editor.Tooling
             AudioClip preservedClockAlarmClip = null;
             AudioClip preservedClockTickTockClip = null;
             float preservedClockAlarmVolume = 0.45f;
-            float preservedClockTickTockVolume = 0.30f;
+            float preservedClockTickTockVolume = 0.95f;
             AudioClip[] preservedPaClips = null;
             float preservedPaVolume = 0.70f;
             bool hasPreservedHudAudio = false;

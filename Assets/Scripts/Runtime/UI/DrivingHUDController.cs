@@ -166,7 +166,10 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] [Range(0f, 1f)] private float _clockAlarmVolume = 0.45f;
 
         [Tooltip("Volumen base del tic-tac de última hora.")]
-        [SerializeField] [Range(0f, 1f)] private float _clockTickTockVolume = 0.30f;
+        [SerializeField] [Range(0f, 1f)] private float _clockTickTockVolume = 0.95f;
+
+        [Tooltip("Multiplicador de velocidad (pitch) del tic-tac en los últimos 10 minutos del turno.")]
+        [SerializeField] [Range(1f, 1.6f)] private float _last10MinTickTockPitch = 1.25f;
 
         [Header("Next Stop PA Audio")]
         [Tooltip("Locuciones de megafonía por cada parada en orden de ruta (0..21).")]
@@ -882,7 +885,10 @@ namespace CampusBusDriver.Runtime.UI
                 bool inLastHour = _isShiftActiveForAudio &&
                                   snapshot.RemainingGameMinutes > 0.0 &&
                                   snapshot.RemainingGameMinutes <= 60.0;
-                UpdateClockTickTock(inLastHour);
+                bool inLast10Minutes = _isShiftActiveForAudio &&
+                                       snapshot.RemainingGameMinutes > 0.0 &&
+                                       snapshot.RemainingGameMinutes <= 10.0;
+                UpdateClockTickTock(inLastHour, inLast10Minutes);
             }
             else
             {
@@ -914,7 +920,7 @@ namespace CampusBusDriver.Runtime.UI
             _clockAlarmSource.PlayOneShot(_clockAlarmClip, _clockAlarmVolume * CareerManager.ActiveSfxVolume);
         }
 
-        private void UpdateClockTickTock(bool shouldPlay)
+        private void UpdateClockTickTock(bool shouldPlay, bool inLast10Minutes = false)
         {
             if (!Application.isPlaying || _clockTickTockClip == null)
             {
@@ -939,6 +945,8 @@ namespace CampusBusDriver.Runtime.UI
             _clockTickTockSource.volume = Time.timeScale > 0.001f
                 ? _clockTickTockVolume * CareerManager.ActiveSfxVolume
                 : 0f;
+            float targetPitch = inLast10Minutes ? _last10MinTickTockPitch : 1f;
+            _clockTickTockSource.pitch = Mathf.MoveTowards(_clockTickTockSource.pitch, targetPitch, Time.deltaTime * 0.5f);
             if (!_clockTickTockSource.isPlaying)
             {
                 _clockTickTockSource.Play();
@@ -947,9 +955,14 @@ namespace CampusBusDriver.Runtime.UI
 
         private void StopClockTickTock()
         {
-            if (_clockTickTockSource != null && _clockTickTockSource.isPlaying)
+            if (_clockTickTockSource != null)
             {
-                _clockTickTockSource.Stop();
+                if (_clockTickTockSource.isPlaying)
+                {
+                    _clockTickTockSource.Stop();
+                }
+
+                _clockTickTockSource.pitch = 1f;
             }
         }
 
