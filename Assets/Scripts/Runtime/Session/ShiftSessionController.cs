@@ -193,8 +193,18 @@ namespace CampusBusDriver.Runtime.Session
         private BusRoadSpeedLimitResolver _roadSpeedLimitResolver;
         private SpeedLimitComplianceTracker _speedLimitTracker;
         private float _currentBaseRoadSpeedLimitKmh;
+        private Vector3 _lastSpeedLimitResolvePos;
+        private float _lastSpeedLimitResolveTime = float.NegativeInfinity;
+        private bool _hasResolvedSpeedLimitOnce;
+        private double _cachedLiveReputationDelta;
+        private int _cachedRepPassengers = -1;
+        private IncidentTally _cachedRepIncidents;
+        private bool _cachedRepRouteCompleted;
+        private double _cachedRepEventDelta;
+        private float _lastRepRedZoneEvalTime = float.NegativeInfinity;
+        private CameraFollow _cameraFollow;
 
-        /// <summary>Reloj de la jornada (horas 09:00 - 12:00).</summary>
+        /// <summary>Reloj de la jornada (horario configurable según turno).</summary>
         public ShiftClock Clock => _shiftClock;
 
         /// <summary>Libro y aforo de pasajeros.</summary>
@@ -409,21 +419,48 @@ namespace CampusBusDriver.Runtime.Session
                 }
 
                 IncidentTally incidents = _incidentLog != null ? _incidentLog.Tally : default;
+                int passengers = TotalPassengersTransported;
+                double eventDelta = ActiveDailyEvent.ReputationDelta;
+                bool inRedZone = _stressMeter != null && _stressMeter.Zone == StressThresholdZone.Red;
+                float now = Time.unscaledTime;
+
+                bool stateChanged = _cachedRepPassengers < 0 ||
+                                    passengers != _cachedRepPassengers ||
+                                    !incidents.Equals(_cachedRepIncidents) ||
+                                    _completedRouteEarly != _cachedRepRouteCompleted ||
+                                    !eventDelta.Equals(_cachedRepEventDelta);
+                bool redZoneDue = inRedZone && (now - _lastRepRedZoneEvalTime) >= 0.5f;
+
+                if (!stateChanged && !redZoneDue)
+                {
+                    return _cachedLiveReputationDelta;
+                }
+
+                _cachedRepPassengers = passengers;
+                _cachedRepIncidents = incidents;
+                _cachedRepRouteCompleted = _completedRouteEarly;
+                _cachedRepEventDelta = eventDelta;
+                if (inRedZone)
+                {
+                    _lastRepRedZoneEvalTime = now;
+                }
+
                 double redZoneSeconds = _stressMeter != null ? _stressMeter.RedZoneSeconds : 0.0;
                 double remainingGameMinutes = _shiftClock != null ? _shiftClock.RemainingGameMinutes : 0.0;
                 double totalShiftGameMinutes = _shiftClock != null ? _shiftClock.Schedule.DurationGameMinutes : 0.0;
 
                 var inputs = new ReputationInputs(
-                    TotalPassengersTransported,
+                    passengers,
                     PassengerObjective,
                     incidents,
                     redZoneSeconds,
-                    ActiveDailyEvent.ReputationDelta,
+                    eventDelta,
                     routeCompleted: _completedRouteEarly,
                     remainingGameMinutes: remainingGameMinutes,
                     totalShiftGameMinutes: totalShiftGameMinutes);
 
-                return ReputationEngine.EvaluateInProgressDelta(inputs, _gameplayTuning);
+                _cachedLiveReputationDelta = ReputationEngine.EvaluateInProgressDelta(inputs, _gameplayTuning);
+                return _cachedLiveReputationDelta;
             }
         }
 
@@ -778,9 +815,13 @@ namespace CampusBusDriver.Runtime.Session
             }
 
             ApplyUpgradesAndCosmeticsToScene();
+            if (_cameraFollow == null)
+            {
+                _cameraFollow = FindAnyObjectByType<CameraFollow>();
+            }
             if (_careerManager != null)
             {
-                _careerManager.ApplySettingsToScene(_inputReader, FindAnyObjectByType<CameraFollow>());
+                _careerManager.ApplySettingsToScene(_inputReader, _cameraFollow);
             }
 
             if (_trafficNetworkAsset == null)
@@ -814,7 +855,7 @@ namespace CampusBusDriver.Runtime.Session
 
             if (_busController != null)
             {
-                ResolveCurrentRoadSpeedLimit();
+                ResolveCurrentRoadSpeedLimitInternal(force: true);
                 _busController.SpeedLimiterEnabled = true;
                 _busController.SpeedLimiterTargetKmh = CurrentRoadSpeedLimitKmh;
             }
@@ -842,7 +883,7 @@ namespace CampusBusDriver.Runtime.Session
                 SecondsSinceLeftStop = 0f;
                 _speedingTimer = 0f;
                 _speedLimitTracker?.Reset();
-                ResolveCurrentRoadSpeedLimit();
+                ResolveCurrentRoadSpeedLimitInternal(force: true);
                 if (_busController != null)
                 {
                     _busController.SpeedLimiterEnabled = true;
@@ -1294,10 +1335,7 @@ namespace CampusBusDriver.Runtime.Session
             {
                 double currentSpeed = _busController != null ? _busController.CurrentSpeedKmh : 0.0;
                 bool areDoorsOpen = _doorController != null && _doorController.AreDoorsOpen;
-                Transform busTransform = _busController != null ? _busController.transform : null;
-                bool nearCurb = _activeStopTrigger.EvaluateNearCurb(busTransform);
-                _isNearCurb = nearCurb;
-                _stopEvaluationService.UpdateInsideZone(currentSpeed, nearCurb, areDoorsOpen, passengersAlighting: false);
+                _stopEvaluationService.UpdateInsideZone(currentSpeed, _isNearCurb, areDoorsOpen, passengersAlighting: false);
             }
 
             UpdatePassengerExchange(Time.deltaTime);
@@ -1944,10 +1982,13 @@ namespace CampusBusDriver.Runtime.Session
                 _busController.TeleportAndResetPhysics(targetPos, targetRot);
             }
 
-            CameraFollow cameraFollow = FindAnyObjectByType<CameraFollow>();
-            if (cameraFollow != null)
+            if (_cameraFollow == null)
             {
-                cameraFollow.SnapToTarget();
+                _cameraFollow = FindAnyObjectByType<CameraFollow>();
+            }
+            if (_cameraFollow != null)
+            {
+                _cameraFollow.SnapToTarget();
             }
 
             return target;
@@ -1990,12 +2031,31 @@ namespace CampusBusDriver.Runtime.Session
 
         private void ResolveCurrentRoadSpeedLimit()
         {
+            ResolveCurrentRoadSpeedLimitInternal(false);
+        }
+
+        private void ResolveCurrentRoadSpeedLimitInternal(bool force)
+        {
             if (_busController == null || _roadSpeedLimitResolver == null)
             {
                 return;
             }
 
             Vector3 busPos = _busController.transform.position;
+            float now = Time.unscaledTime;
+            if (!force && _hasResolvedSpeedLimitOnce)
+            {
+                Vector3 delta = busPos - _lastSpeedLimitResolvePos;
+                if (delta.sqrMagnitude < 2.25f && (now - _lastSpeedLimitResolveTime) < 0.15f)
+                {
+                    return;
+                }
+            }
+
+            _lastSpeedLimitResolvePos = busPos;
+            _lastSpeedLimitResolveTime = now;
+            _hasResolvedSpeedLimitOnce = true;
+
             Vector3 busFwd = _busController.transform.forward;
             RoadSpeedLimitSample limitSample = _roadSpeedLimitResolver.Resolve(
                 busPos.x,

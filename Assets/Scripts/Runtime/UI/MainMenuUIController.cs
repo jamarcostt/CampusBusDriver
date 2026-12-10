@@ -314,6 +314,7 @@ namespace CampusBusDriver.Runtime.UI
         private MainMenuSection _settingsReturnSection = MainMenuSection.Profiles;
         private string _pendingDeleteProfileId;
         private GameObject _lastSelectedGameObject;
+        private ScrollRect _settingsScrollRect;
 
         /// <summary>Tema visual resuelto para el menú principal y garaje.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -457,6 +458,36 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
+            if (CurrentSection == MainMenuSection.Calendar && !IsDeleteConfirmationOpen && Gamepad.current != null)
+            {
+                if (Gamepad.current.leftShoulder.wasPressedThisFrame)
+                {
+                    SelectAnnualMonthWithGamepadFocus(SelectedAnnualMonthIndex - 1);
+                }
+                else if (Gamepad.current.rightShoulder.wasPressedThisFrame)
+                {
+                    SelectAnnualMonthWithGamepadFocus(SelectedAnnualMonthIndex + 1);
+                }
+            }
+
+            if (CurrentSection == MainMenuSection.Settings)
+            {
+                if (_settingsScrollRect == null && _settingsPanel != null)
+                {
+                    CacheSettingsScrollRect();
+                }
+
+                if (_settingsScrollRect != null && Gamepad.current != null)
+                {
+                    float rightStickY = Gamepad.current.rightStick.y.ReadValue();
+                    if (Mathf.Abs(rightStickY) > 0.15f)
+                    {
+                        _settingsScrollRect.verticalNormalizedPosition = Mathf.Clamp01(
+                            _settingsScrollRect.verticalNormalizedPosition + (rightStickY * 1.15f * Time.unscaledDeltaTime));
+                    }
+                }
+            }
+
             EventSystem eventSystem = EventSystem.current;
             if (eventSystem == null)
             {
@@ -477,10 +508,21 @@ namespace CampusBusDriver.Runtime.UI
                 selected = eventSystem.currentSelectedGameObject;
             }
 
+            GamepadUiNavigationHelper.HandleDpadNavigationAssist(
+                GetActiveGamepadNavigationRoot(),
+                () =>
+                {
+                    SelectDefaultControlForActiveContext();
+                    return EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null;
+                });
+            selected = eventSystem.currentSelectedGameObject;
+
             if (selected != _lastSelectedGameObject)
             {
                 _lastSelectedGameObject = selected;
-                if (selected != null && selected.activeInHierarchy)
+                if (selected != null &&
+                    selected.activeInHierarchy &&
+                    CurrentSection != MainMenuSection.Settings)
                 {
                     GamepadUiNavigationHelper.EnsureSelectedVisibleInScrollRect(selected);
                 }
@@ -504,6 +546,29 @@ namespace CampusBusDriver.Runtime.UI
                 Destroy(_loadingSpinnerTexture);
                 _loadingSpinnerTexture = null;
             }
+        }
+
+        private Transform GetActiveGamepadNavigationRoot()
+        {
+            if (IsDeleteConfirmationOpen && _deleteConfirmModal != null)
+            {
+                return _deleteConfirmModal.transform;
+            }
+
+            GameObject panel = CurrentSection switch
+            {
+                MainMenuSection.Start => _startPanel,
+                MainMenuSection.Profiles => _profilesPanel,
+                MainMenuSection.Hub => _hubPanel,
+                MainMenuSection.Shop => _shopPanel,
+                MainMenuSection.Customize => _customizePanel,
+                MainMenuSection.Stats => _statsPanel,
+                MainMenuSection.Calendar => _calendarPanel,
+                MainMenuSection.Settings => _settingsPanel,
+                _ => null
+            };
+
+            return panel != null ? panel.transform : transform;
         }
 
         private void HandleInputDeviceModeChanged(InputDeviceMode mode)
@@ -577,6 +642,7 @@ namespace CampusBusDriver.Runtime.UI
             _statsPanel = statsPanel;
             _calendarPanel = calendarPanel;
             _settingsPanel = settingsPanel;
+            CacheSettingsScrollRect();
         }
 
         /// <summary>
@@ -698,8 +764,7 @@ namespace CampusBusDriver.Runtime.UI
                         GamepadUiNavigationHelper.SelectFirstInteractable(
                             _createProfileButton,
                             _newProfileNameInput,
-                            _profilesSettingsButton,
-                            _profilesBackButton);
+                            _profilesSettingsButton);
                     }
 
                     break;
@@ -713,8 +778,7 @@ namespace CampusBusDriver.Runtime.UI
                             _navCustomizeButton,
                             _navStatsButton,
                             _navCalendarButton,
-                            _navSettingsButton,
-                            _hubBackButton) &&
+                            _navSettingsButton) &&
                         _hubPanel != null)
                     {
                         GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_hubPanel.transform);
@@ -762,8 +826,7 @@ namespace CampusBusDriver.Runtime.UI
                             _cameraSensitivitySlider,
                             _gamepadCameraSensitivitySlider,
                             _qualityLevelSlider,
-                            _saveSettingsButton,
-                            _settingsBackButton) &&
+                            _saveSettingsButton) &&
                         _settingsPanel != null)
                     {
                         GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_settingsPanel.transform);
@@ -1197,6 +1260,36 @@ namespace CampusBusDriver.Runtime.UI
             CareerState career = _careerManager != null ? _careerManager.ActiveCareer : null;
             SelectedAnnualDayCellIndex = ResolveDefaultAnnualCellIndex(career, SelectedAnnualMonthIndex);
             RefreshAnnualCalendarUI();
+        }
+
+        private void SelectAnnualMonthWithGamepadFocus(int monthIndex)
+        {
+            SelectAnnualMonth(Mathf.Clamp(monthIndex, 1, AnnualMonthCount));
+
+            EventSystem eventSystem = EventSystem.current;
+            if (eventSystem == null)
+            {
+                return;
+            }
+
+            GameObject current = eventSystem.currentSelectedGameObject;
+            if (current != null && current.activeInHierarchy)
+            {
+                return;
+            }
+
+            if (_annualDayCellButtons != null &&
+                SelectedAnnualDayCellIndex >= 0 &&
+                SelectedAnnualDayCellIndex < _annualDayCellButtons.Length &&
+                GamepadUiNavigationHelper.SelectFirstInteractable(_annualDayCellButtons[SelectedAnnualDayCellIndex]))
+            {
+                return;
+            }
+
+            if (!GamepadUiNavigationHelper.SelectFirstInteractable(_annualDayCellButtons))
+            {
+                SelectDefaultControlForActiveContext();
+            }
         }
 
         /// <summary>
@@ -2195,7 +2288,54 @@ namespace CampusBusDriver.Runtime.UI
             _fullScreenToggle?.onValueChanged.AddListener(HandleSettingsToggleChanged);
 
             WireShopButtons();
+            CacheSettingsScrollRect();
+            ConfigureGamepadBackAndScrollbarExclusions();
             _isUiWired = true;
+        }
+
+        private void CacheSettingsScrollRect()
+        {
+            _settingsScrollRect = _settingsPanel != null
+                ? _settingsPanel.GetComponentInChildren<ScrollRect>(true)
+                : null;
+        }
+
+        private void ConfigureGamepadBackAndScrollbarExclusions()
+        {
+            SetNavigationNone(_settingsBackButton);
+            SetNavigationNone(_profilesBackButton);
+            SetNavigationNone(_hubBackButton);
+
+            if (_backToHubButtons != null)
+            {
+                for (int i = 0; i < _backToHubButtons.Length; i++)
+                {
+                    SetNavigationNone(_backToHubButtons[i]);
+                }
+            }
+
+            Scrollbar[] scrollbars = GetComponentsInChildren<Scrollbar>(true);
+            for (int i = 0; i < scrollbars.Length; i++)
+            {
+                SetNavigationNone(scrollbars[i]);
+            }
+        }
+
+        private static void SetNavigationNone(Selectable selectable)
+        {
+            if (selectable == null)
+            {
+                return;
+            }
+
+            Navigation nav = selectable.navigation;
+            if (nav.mode == Navigation.Mode.None)
+            {
+                return;
+            }
+
+            nav.mode = Navigation.Mode.None;
+            selectable.navigation = nav;
         }
 
         private void UnwireStaticUiListeners()

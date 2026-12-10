@@ -525,10 +525,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                 resolved);
 
             float padding = resolved.CardPadding;
-            float labelWidth = Mathf.Clamp(size.x * 0.32f, 140f, 240f);
-            float valueWidth = Mathf.Clamp(size.x * 0.16f, 90f, 130f);
 
-            CreateLabel(
+            TextMeshProUGUI labelText = CreateLabel(
                 rowCard.transform,
                 "Text_Label",
                 label,
@@ -540,7 +538,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0f, 0.5f),
                 new Vector2(0f, 0.5f),
                 new Vector2(padding, 0f),
-                new Vector2(labelWidth, 36f),
+                new Vector2(180f, 36f),
                 resolved,
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap,
@@ -557,8 +555,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             sliderRt.anchorMin = new Vector2(0f, 0.5f);
             sliderRt.anchorMax = new Vector2(1f, 0.5f);
             sliderRt.pivot = new Vector2(0.5f, 0.5f);
-            sliderRt.offsetMin = new Vector2(padding + labelWidth, -14f);
-            sliderRt.offsetMax = new Vector2(-(padding + valueWidth), 14f);
+            sliderRt.offsetMin = new Vector2(padding + 180f, -14f);
+            sliderRt.offsetMax = new Vector2(-(padding + 90f), 14f);
 
             Sprite pillSkin = resolved.PillSkin != null ? resolved.PillSkin : resolved.PanelSkin;
 
@@ -647,13 +645,76 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(1f, 0.5f),
                 new Vector2(1f, 0.5f),
                 new Vector2(-padding, 0f),
-                new Vector2(valueWidth, 34f),
+                new Vector2(90f, 34f),
                 resolved,
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap,
                 TextOverflowModes.Overflow);
 
+            ApplySettingSliderRowLayout(
+                size.x,
+                size.y,
+                resolved,
+                labelText,
+                sliderRt,
+                valueText.rectTransform);
+
             return slider;
+        }
+
+        internal static void ApplySettingSliderRowLayout(
+            float rowWidth,
+            float rowHeight,
+            CampusUiThemeAsset theme,
+            TMP_Text labelText,
+            RectTransform sliderRt,
+            RectTransform valueRt)
+        {
+            CampusUiThemeAsset resolved = CampusUiThemeAsset.Resolve(theme);
+            float padding = resolved.CardPadding;
+            bool isWide = rowWidth >= 700f;
+
+            float labelWidth = isWide
+                ? Mathf.Clamp(rowWidth * 0.36f, 180f, 340f)
+                : Mathf.Clamp(rowWidth * 0.43f, 170f, 224f);
+            float valueWidth = isWide
+                ? Mathf.Clamp(rowWidth * 0.13f, 90f, 120f)
+                : Mathf.Clamp(rowWidth * 0.15f, 68f, 84f);
+            float sliderGap = isWide ? 12f : 10f;
+
+            if (labelText != null)
+            {
+                RectTransform labelRt = labelText.rectTransform;
+                labelRt.anchoredPosition = new Vector2(padding, 0f);
+                float labelHeight = isWide ? 36f : Mathf.Min(rowHeight - 6f, 48f);
+                labelRt.sizeDelta = new Vector2(labelWidth, labelHeight);
+
+                labelText.enableAutoSizing = true;
+                labelText.fontSizeMin = 18f;
+                labelText.fontSizeMax = Mathf.Max(18f, resolved.LabelSize);
+                if (isWide)
+                {
+                    labelText.textWrappingMode = TextWrappingModes.NoWrap;
+                    labelText.overflowMode = TextOverflowModes.Ellipsis;
+                }
+                else
+                {
+                    labelText.textWrappingMode = TextWrappingModes.Normal;
+                    labelText.overflowMode = TextOverflowModes.Overflow;
+                }
+            }
+
+            if (sliderRt != null)
+            {
+                sliderRt.offsetMin = new Vector2(padding + labelWidth + sliderGap, -14f);
+                sliderRt.offsetMax = new Vector2(-(padding + valueWidth), 14f);
+            }
+
+            if (valueRt != null)
+            {
+                valueRt.anchoredPosition = new Vector2(-padding, 0f);
+                valueRt.sizeDelta = new Vector2(valueWidth, 34f);
+            }
         }
 
         // ---------------------------------------------------------------
@@ -1002,6 +1063,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             scrollbar.handleRect = handleRt;
             scrollbar.targetGraphic = handleImg;
             scrollbar.direction = Scrollbar.Direction.BottomToTop;
+            scrollbar.navigation = new Navigation { mode = Navigation.Mode.None };
 
             ScrollRect scrollRect = scrollGo.AddComponent<ScrollRect>();
             scrollRect.viewport = viewportRt;
@@ -1249,7 +1311,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_LeftTrigger",
-                new[] { new Vector2(282f, -119f), new Vector2(366f, -119f) },
+                new[] { new Vector2(282f, -124f), new Vector2(372f, -124f) },
                 arrowGreen,
                 haloCream,
                 false);
@@ -1257,7 +1319,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_DpadUp",
-                new[] { new Vector2(399f, -170f), new Vector2(399f, -154f), new Vector2(282f, -154f) },
+                new[] { new Vector2(399f, -166f), new Vector2(399f, -152f), new Vector2(282f, -152f) },
                 arrowGreen,
                 haloCream,
                 true);
@@ -1265,7 +1327,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_DpadLeft",
-                new[] { new Vector2(374f, -187f), new Vector2(282f, -187f) },
+                new[] { new Vector2(373f, -183.5f), new Vector2(282f, -183.5f) },
                 arrowGreen,
                 haloCream,
                 true);
@@ -1273,16 +1335,16 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_DpadDown",
-                new[] { new Vector2(399f, -206f), new Vector2(399f, -225f), new Vector2(282f, -225f) },
+                new[] { new Vector2(399f, -201f), new Vector2(399f, -225f), new Vector2(282f, -225f) },
                 arrowGreen,
                 haloCream,
                 true);
 
-            // Flechas — sticks inferiores
+            // Flechas — sticks inferiores (con quiebro simétrico hacia fuera para evitar solape de etiquetas)
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_LeftStick",
-                new[] { new Vector2(445f, -278f), new Vector2(445f, -378f) },
+                new[] { new Vector2(445f, -258f), new Vector2(445f, -340f), new Vector2(415f, -370f), new Vector2(415f, -378f) },
                 arrowGreen,
                 haloCream,
                 true);
@@ -1290,7 +1352,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_RightStick",
-                new[] { new Vector2(537f, -278f), new Vector2(537f, -378f) },
+                new[] { new Vector2(537f, -258f), new Vector2(537f, -340f), new Vector2(567f, -370f), new Vector2(567f, -378f) },
                 arrowGreen,
                 haloCream,
                 true);
@@ -1299,7 +1361,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_Start",
-                new[] { new Vector2(517f, -162f), new Vector2(517f, -80f), new Vector2(690f, -80f) },
+                new[] { new Vector2(517f, -167f), new Vector2(517f, -80f), new Vector2(690f, -80f) },
                 arrowGreen,
                 haloCream,
                 true);
@@ -1307,7 +1369,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_RightTrigger",
-                new[] { new Vector2(690f, -119f), new Vector2(616f, -119f) },
+                new[] { new Vector2(690f, -124f), new Vector2(610f, -124f) },
                 arrowGreen,
                 haloCream,
                 false);
@@ -1315,7 +1377,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_FaceTop",
-                new[] { new Vector2(578f, -159f), new Vector2(596f, -152f), new Vector2(690f, -152f) },
+                new[] { new Vector2(585f, -157f), new Vector2(598f, -152f), new Vector2(690f, -152f) },
                 arrowGreen,
                 haloCream,
                 true);
@@ -1323,7 +1385,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_FaceRight",
-                new[] { new Vector2(608f, -187f), new Vector2(690f, -187f) },
+                new[] { new Vector2(614f, -183.5f), new Vector2(690f, -183.5f) },
                 arrowGreen,
                 haloCream,
                 true);
@@ -1331,7 +1393,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_FaceBottom",
-                new[] { new Vector2(578f, -216f), new Vector2(606f, -236f), new Vector2(690f, -236f) },
+                new[] { new Vector2(586f, -213f), new Vector2(608f, -236f), new Vector2(690f, -236f) },
                 arrowGreen,
                 haloCream,
                 true);
@@ -1339,24 +1401,24 @@ namespace CampusBusDriver.Editor.Scaffolding
             CreateDiagramPolylineArrow(
                 diagramParent,
                 "Arrow_FaceLeft",
-                new[] { new Vector2(541f, -200f), new Vector2(541f, -264f), new Vector2(556f, -280f), new Vector2(690f, -280f) },
+                new[] { new Vector2(557f, -193f), new Vector2(557f, -264f), new Vector2(573f, -280f), new Vector2(690f, -280f) },
                 arrowGreen,
                 haloCream,
                 true);
 
-            // 12 Etiquetas exactas
-            CreateDiagramLabel(diagramParent, "Label_LeftTrigger", "FRENAR / MARCHA ATRÁS\nGATILLO IZQUIERDO", new Vector2(145f, -119f), new Vector2(250f, 44f), 18f, TextAlignmentOptions.MidlineRight, resolved);
-            CreateDiagramLabel(diagramParent, "Label_DpadUp", "RECOLOCAR AUTOBÚS", new Vector2(145f, -154f), new Vector2(250f, 26f), 18f, TextAlignmentOptions.MidlineRight, resolved);
-            CreateDiagramLabel(diagramParent, "Label_DpadLeft", "NAVEGAR POR EL MENÚ", new Vector2(145f, -187f), new Vector2(250f, 28f), 18f, TextAlignmentOptions.MidlineRight, resolved);
+            // 12 Etiquetas alineadas con el tramo horizontal/vertical de cada flecha
+            CreateDiagramLabel(diagramParent, "Label_LeftTrigger", "FRENAR / MARCHA ATRÁS\nGATILLO IZQUIERDO", new Vector2(145f, -124f), new Vector2(250f, 44f), 18f, TextAlignmentOptions.MidlineRight, resolved);
+            CreateDiagramLabel(diagramParent, "Label_DpadUp", "RECOLOCAR AUTOBÚS", new Vector2(145f, -152f), new Vector2(250f, 26f), 18f, TextAlignmentOptions.MidlineRight, resolved);
+            CreateDiagramLabel(diagramParent, "Label_DpadLeft", "NAVEGAR POR EL MENÚ", new Vector2(145f, -183.5f), new Vector2(250f, 28f), 18f, TextAlignmentOptions.MidlineRight, resolved);
             CreateDiagramLabel(diagramParent, "Label_DpadDown", "ZOOM", new Vector2(145f, -225f), new Vector2(250f, 26f), 18f, TextAlignmentOptions.MidlineRight, resolved);
 
-            CreateDiagramLabel(diagramParent, "Label_LeftStick", "VOLANTE DEL BUS", new Vector2(424f, -396f), new Vector2(170f, 26f), 18f, TextAlignmentOptions.Center, resolved);
-            CreateDiagramLabel(diagramParent, "Label_RightStick", "CÁMARA", new Vector2(556f, -396f), new Vector2(120f, 26f), 18f, TextAlignmentOptions.Center, resolved);
+            CreateDiagramLabel(diagramParent, "Label_LeftStick", "VOLANTE DEL BUS", new Vector2(415f, -396f), new Vector2(180f, 26f), 18f, TextAlignmentOptions.Center, resolved);
+            CreateDiagramLabel(diagramParent, "Label_RightStick", "CÁMARA", new Vector2(567f, -396f), new Vector2(130f, 26f), 18f, TextAlignmentOptions.Center, resolved);
 
             CreateDiagramLabel(diagramParent, "Label_Start", "MENÚ DE PAUSA (START)", new Vector2(825f, -80f), new Vector2(250f, 26f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
-            CreateDiagramLabel(diagramParent, "Label_RightTrigger", "ACELERAR\nGATILLO DERECHO", new Vector2(825f, -119f), new Vector2(250f, 44f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
+            CreateDiagramLabel(diagramParent, "Label_RightTrigger", "ACELERAR\nGATILLO DERECHO", new Vector2(825f, -124f), new Vector2(250f, 44f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
             CreateDiagramLabel(diagramParent, "Label_FaceTop", "CLAXON", new Vector2(825f, -152f), new Vector2(250f, 26f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
-            CreateDiagramLabel(diagramParent, "Label_FaceRight", "FRENO DE MANO\n/ VOLVER", new Vector2(825f, -187f), new Vector2(250f, 44f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
+            CreateDiagramLabel(diagramParent, "Label_FaceRight", "FRENO DE MANO\n/ VOLVER", new Vector2(825f, -183.5f), new Vector2(250f, 44f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
             CreateDiagramLabel(diagramParent, "Label_FaceBottom", "LIMITADOR DE VELOCIDAD\n/ ACEPTAR", new Vector2(825f, -236f), new Vector2(250f, 44f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
             CreateDiagramLabel(diagramParent, "Label_FaceLeft", "ABRIR LA PUERTA", new Vector2(825f, -280f), new Vector2(250f, 26f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
 
@@ -1675,6 +1737,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             UiButtonHoverAnimator hoverAnimator = btnGo.GetComponent<UiButtonHoverAnimator>()
                 ?? btnGo.AddComponent<UiButtonHoverAnimator>();
             hoverAnimator.Configure(theme);
+
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
 
             return button;
         }

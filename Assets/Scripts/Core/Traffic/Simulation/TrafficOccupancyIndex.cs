@@ -149,6 +149,9 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             }
         }
 
+        private const float SpatialGridCellSizeMeters = 40f;
+        private const float InvSpatialGridCellSize = 1f / SpatialGridCellSizeMeters;
+
         private readonly TrafficNetworkGraph _graph;
         private readonly TrafficPathEvaluator _pathEvaluator;
         private readonly Dictionary<string, List<LaneOccupancyEntry>> _entriesByLane;
@@ -156,7 +159,14 @@ namespace CampusBusDriver.Core.Traffic.Simulation
         private readonly Dictionary<TrafficLaneTransition, List<LaneOccupancyEntry>> _entriesByTransition;
         private readonly List<List<LaneOccupancyEntry>> _allTransitionLists;
         private readonly List<ActiveVehicleSnapshot> _activeSnapshots;
-        private readonly Dictionary<string, LaneBoundsXZ> _boundsByLane;
+        private readonly LaneBoundsXZ[] _laneBounds;
+        private readonly LaneBoundsXZ[] _transitionBounds;
+        private readonly int[] _laneVisitStamps;
+        private readonly int[] _transitionVisitStamps;
+        private readonly Dictionary<long, int[]> _laneGrid;
+        private readonly Dictionary<long, int[]> _transitionGrid;
+        private readonly float[][] _transitionSegmentLengths;
+        private int _visitStamp;
         private readonly TrafficPoint3[] _busProbePoints = new TrafficPoint3[5];
 
         public TrafficOccupancyIndex(TrafficNetworkGraph graph, TrafficPathEvaluator pathEvaluator)
@@ -167,16 +177,76 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             IReadOnlyList<TrafficLaneDefinition> lanes = _graph.Lanes;
             _entriesByLane = new Dictionary<string, List<LaneOccupancyEntry>>(lanes.Count, StringComparer.Ordinal);
             _allEntryLists = new List<List<LaneOccupancyEntry>>(lanes.Count);
-            _boundsByLane = new Dictionary<string, LaneBoundsXZ>(lanes.Count, StringComparer.Ordinal);
+            _laneBounds = new LaneBoundsXZ[lanes.Count];
+            _laneVisitStamps = new int[lanes.Count];
+            var laneGridLists = new Dictionary<long, List<int>>(lanes.Count);
 
             IReadOnlyList<TrafficLaneTransition> transitions = _graph.Transitions;
             _entriesByTransition = new Dictionary<TrafficLaneTransition, List<LaneOccupancyEntry>>(transitions.Count);
             _allTransitionLists = new List<List<LaneOccupancyEntry>>(transitions.Count);
+            _transitionBounds = new LaneBoundsXZ[transitions.Count];
+            _transitionVisitStamps = new int[transitions.Count];
+            _transitionSegmentLengths = new float[transitions.Count][];
+            var trGridLists = new Dictionary<long, List<int>>(transitions.Count);
+
             for (int i = 0; i < transitions.Count; i++)
             {
+                TrafficLaneTransition tr = transitions[i];
                 var trList = new List<LaneOccupancyEntry>(4);
-                _entriesByTransition[transitions[i]] = trList;
+                _entriesByTransition[tr] = trList;
                 _allTransitionLists.Add(trList);
+
+                IReadOnlyList<TrafficLaneSample> conn = tr.ConnectorSamples;
+                if (conn == null || conn.Count < 2)
+                {
+                    continue;
+                }
+
+                float minX = float.MaxValue;
+                float maxX = float.MinValue;
+                float minZ = float.MaxValue;
+                float maxZ = float.MinValue;
+                for (int s = 0; s < conn.Count; s++)
+                {
+                    TrafficPoint3 p = conn[s].Position;
+                    if (p.X < minX) minX = p.X;
+                    if (p.X > maxX) maxX = p.X;
+                    if (p.Z < minZ) minZ = p.Z;
+                    if (p.Z > maxZ) maxZ = p.Z;
+                }
+
+                _transitionBounds[i] = new LaneBoundsXZ(minX, maxX, minZ, maxZ);
+
+                float[] segLens = new float[conn.Count - 1];
+                for (int s = 0; s < conn.Count - 1; s++)
+                {
+                    segLens[s] = TrafficPoint3.Distance(conn[s].Position, conn[s + 1].Position);
+                }
+                _transitionSegmentLengths[i] = segLens;
+
+                int minCx = FloorToCell(minX);
+                int maxCx = FloorToCell(maxX);
+                int minCz = FloorToCell(minZ);
+                int maxCz = FloorToCell(maxZ);
+                for (int cx = minCx; cx <= maxCx; cx++)
+                {
+                    for (int cz = minCz; cz <= maxCz; cz++)
+                    {
+                        long key = PackCell(cx, cz);
+                        if (!trGridLists.TryGetValue(key, out List<int> cellList))
+                        {
+                            cellList = new List<int>(4);
+                            trGridLists[key] = cellList;
+                        }
+                        cellList.Add(i);
+                    }
+                }
+            }
+
+            _transitionGrid = new Dictionary<long, int[]>(trGridLists.Count);
+            foreach (KeyValuePair<long, List<int>> kvp in trGridLists)
+            {
+                _transitionGrid[kvp.Key] = kvp.Value.ToArray();
             }
 
             _activeSnapshots = new List<ActiveVehicleSnapshot>(32);
@@ -187,6 +257,11 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 var list = new List<LaneOccupancyEntry>(8);
                 _entriesByLane[lane.LaneId] = list;
                 _allEntryLists.Add(list);
+
+                if (lane.Samples.Count < 2)
+                {
+                    continue;
+                }
 
                 float minX = float.MaxValue;
                 float maxX = float.MinValue;
@@ -202,7 +277,31 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                     if (p.Z > maxZ) maxZ = p.Z;
                 }
 
-                _boundsByLane[lane.LaneId] = new LaneBoundsXZ(minX, maxX, minZ, maxZ);
+                _laneBounds[i] = new LaneBoundsXZ(minX, maxX, minZ, maxZ);
+
+                int minCx = FloorToCell(minX);
+                int maxCx = FloorToCell(maxX);
+                int minCz = FloorToCell(minZ);
+                int maxCz = FloorToCell(maxZ);
+                for (int cx = minCx; cx <= maxCx; cx++)
+                {
+                    for (int cz = minCz; cz <= maxCz; cz++)
+                    {
+                        long key = PackCell(cx, cz);
+                        if (!laneGridLists.TryGetValue(key, out List<int> cellList))
+                        {
+                            cellList = new List<int>(4);
+                            laneGridLists[key] = cellList;
+                        }
+                        cellList.Add(i);
+                    }
+                }
+            }
+
+            _laneGrid = new Dictionary<long, int[]>(laneGridLists.Count);
+            foreach (KeyValuePair<long, List<int>> kvp in laneGridLists)
+            {
+                _laneGrid[kvp.Key] = kvp.Value.ToArray();
             }
         }
 
@@ -1339,54 +1438,71 @@ namespace CampusBusDriver.Core.Traffic.Simulation
 
             float searchPad = halfLen + 4.5f;
             IReadOnlyList<TrafficLaneDefinition> lanes = _graph.Lanes;
+            int minCx = FloorToCell(bus.Position.X - searchPad);
+            int maxCx = FloorToCell(bus.Position.X + searchPad);
+            int minCz = FloorToCell(bus.Position.Z - searchPad);
+            int maxCz = FloorToCell(bus.Position.Z + searchPad);
+            int stamp = NextVisitStamp();
 
-            for (int i = 0; i < lanes.Count; i++)
+            for (int cx = minCx; cx <= maxCx; cx++)
             {
-                TrafficLaneDefinition lane = lanes[i];
-                if (lane.Samples.Count < 2)
+                for (int cz = minCz; cz <= maxCz; cz++)
                 {
-                    continue;
-                }
-
-                if (!_boundsByLane.TryGetValue(lane.LaneId, out LaneBoundsXZ bounds) ||
-                    !bounds.ContainsWithPadding(bus.Position, searchPad))
-                {
-                    continue;
-                }
-
-                bool hitsLane = false;
-                float minDist = float.MaxValue;
-                float maxDist = float.MinValue;
-
-                for (int p = 0; p < _busProbePoints.Length; p++)
-                {
-                    if (_pathEvaluator.TryProjectPointToLane(lane, _busProbePoints[p], out float d, out float lat, out _))
+                    if (!_laneGrid.TryGetValue(PackCell(cx, cz), out int[] laneIndices))
                     {
-                        TrafficLaneSample s = _pathEvaluator.SampleLaneAtDistance(lane, d);
-                        float laneHalfWidth = Math.Max(1.5f, s.LaneWidthMeters * 0.5f);
-                        if (Math.Abs(lat) <= laneHalfWidth + 0.35f)
+                        continue;
+                    }
+
+                    for (int k = 0; k < laneIndices.Length; k++)
+                    {
+                        int laneIdx = laneIndices[k];
+                        if (_laneVisitStamps[laneIdx] == stamp)
                         {
-                            hitsLane = true;
-                            if (d < minDist) minDist = d;
-                            if (d > maxDist) maxDist = d;
+                            continue;
+                        }
+                        _laneVisitStamps[laneIdx] = stamp;
+
+                        if (!_laneBounds[laneIdx].ContainsWithPadding(bus.Position, searchPad))
+                        {
+                            continue;
+                        }
+
+                        TrafficLaneDefinition lane = lanes[laneIdx];
+                        bool hitsLane = false;
+                        float minDist = float.MaxValue;
+                        float maxDist = float.MinValue;
+
+                        for (int p = 0; p < _busProbePoints.Length; p++)
+                        {
+                            if (_pathEvaluator.TryProjectPointToLane(lane, _busProbePoints[p], out float d, out float lat, out _))
+                            {
+                                TrafficLaneSample s = _pathEvaluator.SampleLaneAtDistance(lane, d);
+                                float laneHalfWidth = Math.Max(1.5f, s.LaneWidthMeters * 0.5f);
+                                if (Math.Abs(lat) <= laneHalfWidth + 0.35f)
+                                {
+                                    hitsLane = true;
+                                    if (d < minDist) minDist = d;
+                                    if (d > maxDist) maxDist = d;
+                                }
+                            }
+                        }
+
+                        if (hitsLane)
+                        {
+                            float centerDist = (minDist + maxDist) * 0.5f;
+                            float spanHalf = Math.Max(halfLen, (maxDist - minDist) * 0.5f);
+                            _allEntryLists[laneIdx].Add(new LaneOccupancyEntry(
+                                -1,
+                                centerDist,
+                                bus.SpeedMps,
+                                spanHalf,
+                                true,
+                                false,
+                                bus.IsStopped,
+                                bus.Position,
+                                -1f));
                         }
                     }
-                }
-
-                if (hitsLane)
-                {
-                    float centerDist = (minDist + maxDist) * 0.5f;
-                    float spanHalf = Math.Max(halfLen, (maxDist - minDist) * 0.5f);
-                    _entriesByLane[lane.LaneId].Add(new LaneOccupancyEntry(
-                        -1,
-                        centerDist,
-                        bus.SpeedMps,
-                        spanHalf,
-                        true,
-                        false,
-                        bus.IsStopped,
-                        bus.Position,
-                        -1f));
                 }
             }
         }
@@ -1395,111 +1511,184 @@ namespace CampusBusDriver.Core.Traffic.Simulation
         {
             float pad = obs.RadiusMeters + 4.5f;
             IReadOnlyList<TrafficLaneDefinition> lanes = _graph.Lanes;
+            int minCx = FloorToCell(obs.Position.X - pad);
+            int maxCx = FloorToCell(obs.Position.X + pad);
+            int minCz = FloorToCell(obs.Position.Z - pad);
+            int maxCz = FloorToCell(obs.Position.Z + pad);
+            int stamp = NextVisitStamp();
 
-            for (int i = 0; i < lanes.Count; i++)
+            for (int cx = minCx; cx <= maxCx; cx++)
             {
-                TrafficLaneDefinition lane = lanes[i];
-                if (lane.Samples.Count < 2)
+                for (int cz = minCz; cz <= maxCz; cz++)
                 {
-                    continue;
-                }
-
-                if (!_boundsByLane.TryGetValue(lane.LaneId, out LaneBoundsXZ bounds) ||
-                    !bounds.ContainsWithPadding(obs.Position, pad))
-                {
-                    continue;
-                }
-
-                if (_pathEvaluator.TryProjectPointToLane(lane, obs.Position, out float d, out float lat, out _))
-                {
-                    TrafficLaneSample s = _pathEvaluator.SampleLaneAtDistance(lane, d);
-                    float laneHalfWidth = Math.Max(1.5f, s.LaneWidthMeters * 0.5f);
-                    float lateralMargin = laneHalfWidth + obs.RadiusMeters;
-                    if (Math.Abs(lat) <= lateralMargin)
+                    if (!_laneGrid.TryGetValue(PackCell(cx, cz), out int[] laneIndices))
                     {
-                        int obstacleId = obs.IsPedestrian ? -3 : -2;
-                        float obstacleSpeedMps = obs.IsPedestrian ? 0f : obs.SpeedMps;
-                        bool obstacleIsStopped = obs.IsPedestrian || obs.SpeedMps <= 0.2f;
+                        continue;
+                    }
 
-                        _entriesByLane[lane.LaneId].Add(new LaneOccupancyEntry(
-                            obstacleId,
-                            d,
-                            obstacleSpeedMps,
-                            obs.RadiusMeters,
-                            false,
-                            true,
-                            obstacleIsStopped,
-                            obs.Position,
-                            -1f,
-                            obs.IsPedestrian));
+                    for (int k = 0; k < laneIndices.Length; k++)
+                    {
+                        int laneIdx = laneIndices[k];
+                        if (_laneVisitStamps[laneIdx] == stamp)
+                        {
+                            continue;
+                        }
+                        _laneVisitStamps[laneIdx] = stamp;
+
+                        if (!_laneBounds[laneIdx].ContainsWithPadding(obs.Position, pad))
+                        {
+                            continue;
+                        }
+
+                        TrafficLaneDefinition lane = lanes[laneIdx];
+                        if (_pathEvaluator.TryProjectPointToLane(lane, obs.Position, out float d, out float lat, out _))
+                        {
+                            TrafficLaneSample s = _pathEvaluator.SampleLaneAtDistance(lane, d);
+                            float laneHalfWidth = Math.Max(1.5f, s.LaneWidthMeters * 0.5f);
+                            float lateralMargin = laneHalfWidth + obs.RadiusMeters;
+                            if (Math.Abs(lat) <= lateralMargin)
+                            {
+                                int obstacleId = obs.IsPedestrian ? -3 : -2;
+                                float obstacleSpeedMps = obs.IsPedestrian ? 0f : obs.SpeedMps;
+                                bool obstacleIsStopped = obs.IsPedestrian || obs.SpeedMps <= 0.2f;
+
+                                _allEntryLists[laneIdx].Add(new LaneOccupancyEntry(
+                                    obstacleId,
+                                    d,
+                                    obstacleSpeedMps,
+                                    obs.RadiusMeters,
+                                    false,
+                                    true,
+                                    obstacleIsStopped,
+                                    obs.Position,
+                                    -1f,
+                                    obs.IsPedestrian));
+                            }
+                        }
                     }
                 }
             }
 
             if (obs.IsPedestrian)
             {
+                float trPad = obs.RadiusMeters + 6.0f;
+                int trMinCx = FloorToCell(obs.Position.X - trPad);
+                int trMaxCx = FloorToCell(obs.Position.X + trPad);
+                int trMinCz = FloorToCell(obs.Position.Z - trPad);
+                int trMaxCz = FloorToCell(obs.Position.Z + trPad);
                 IReadOnlyList<TrafficLaneTransition> transitions = _graph.Transitions;
-                for (int i = 0; i < transitions.Count; i++)
+
+                for (int cx = trMinCx; cx <= trMaxCx; cx++)
                 {
-                    TrafficLaneTransition tr = transitions[i];
-                    IReadOnlyList<TrafficLaneSample> conn = tr.ConnectorSamples;
-                    if (conn == null || conn.Count < 2 || !_entriesByTransition.TryGetValue(tr, out List<LaneOccupancyEntry> trEntries))
+                    for (int cz = trMinCz; cz <= trMaxCz; cz++)
                     {
-                        continue;
-                    }
-
-                    float cumDist = 0f;
-                    float bestDistSqXZ = float.MaxValue;
-                    float bestDistAlong = 0f;
-                    float bestHalfWidth = 1.75f;
-
-                    for (int s = 0; s < conn.Count - 1; s++)
-                    {
-                        TrafficPoint3 p0 = conn[s].Position;
-                        TrafficPoint3 p1 = conn[s + 1].Position;
-                        float segLen = TrafficPoint3.Distance(p0, p1);
-                        float dx = p1.X - p0.X;
-                        float dz = p1.Z - p0.Z;
-                        float segLenSqXZ = dx * dx + dz * dz;
-                        float t = segLenSqXZ > 1e-6f
-                            ? ((obs.Position.X - p0.X) * dx + (obs.Position.Z - p0.Z) * dz) / segLenSqXZ
-                            : 0f;
-                        if (t < 0f) t = 0f;
-                        else if (t > 1f) t = 1f;
-
-                        float projX = p0.X + dx * t;
-                        float projZ = p0.Z + dz * t;
-                        float ddx = obs.Position.X - projX;
-                        float ddz = obs.Position.Z - projZ;
-                        float distSqXZ = ddx * ddx + ddz * ddz;
-
-                        if (distSqXZ < bestDistSqXZ)
+                        if (!_transitionGrid.TryGetValue(PackCell(cx, cz), out int[] trIndices))
                         {
-                            bestDistSqXZ = distSqXZ;
-                            bestDistAlong = cumDist + segLen * t;
-                            bestHalfWidth = Math.Max(1.5f, conn[s].LaneWidthMeters * 0.5f);
+                            continue;
                         }
 
-                        cumDist += segLen;
-                    }
+                        for (int k = 0; k < trIndices.Length; k++)
+                        {
+                            int trIdx = trIndices[k];
+                            if (_transitionVisitStamps[trIdx] == stamp)
+                            {
+                                continue;
+                            }
+                            _transitionVisitStamps[trIdx] = stamp;
 
-                    float trMargin = bestHalfWidth + obs.RadiusMeters;
-                    if (bestDistSqXZ <= trMargin * trMargin)
-                    {
-                        trEntries.Add(new LaneOccupancyEntry(
-                            -3,
-                            bestDistAlong,
-                            0f,
-                            obs.RadiusMeters,
-                            false,
-                            true,
-                            true,
-                            obs.Position,
-                            -1f,
-                            true));
+                            if (!_transitionBounds[trIdx].ContainsWithPadding(obs.Position, trPad))
+                            {
+                                continue;
+                            }
+
+                            TrafficLaneTransition tr = transitions[trIdx];
+                            IReadOnlyList<TrafficLaneSample> conn = tr.ConnectorSamples;
+                            float[] segLens = _transitionSegmentLengths[trIdx];
+                            if (conn == null || conn.Count < 2 || segLens == null)
+                            {
+                                continue;
+                            }
+
+                            float cumDist = 0f;
+                            float bestDistSqXZ = float.MaxValue;
+                            float bestDistAlong = 0f;
+                            float bestHalfWidth = 1.75f;
+
+                            for (int s = 0; s < conn.Count - 1; s++)
+                            {
+                                TrafficPoint3 p0 = conn[s].Position;
+                                TrafficPoint3 p1 = conn[s + 1].Position;
+                                float segLen = segLens[s];
+                                float dx = p1.X - p0.X;
+                                float dz = p1.Z - p0.Z;
+                                float segLenSqXZ = dx * dx + dz * dz;
+                                float t = segLenSqXZ > 1e-6f
+                                    ? ((obs.Position.X - p0.X) * dx + (obs.Position.Z - p0.Z) * dz) / segLenSqXZ
+                                    : 0f;
+                                if (t < 0f) t = 0f;
+                                else if (t > 1f) t = 1f;
+
+                                float projX = p0.X + dx * t;
+                                float projZ = p0.Z + dz * t;
+                                float ddx = obs.Position.X - projX;
+                                float ddz = obs.Position.Z - projZ;
+                                float distSqXZ = ddx * ddx + ddz * ddz;
+
+                                if (distSqXZ < bestDistSqXZ)
+                                {
+                                    bestDistSqXZ = distSqXZ;
+                                    bestDistAlong = cumDist + segLen * t;
+                                    bestHalfWidth = Math.Max(1.5f, conn[s].LaneWidthMeters * 0.5f);
+                                }
+
+                                cumDist += segLen;
+                            }
+
+                            float trMargin = bestHalfWidth + obs.RadiusMeters;
+                            if (bestDistSqXZ <= trMargin * trMargin)
+                            {
+                                _allTransitionLists[trIdx].Add(new LaneOccupancyEntry(
+                                    -3,
+                                    bestDistAlong,
+                                    0f,
+                                    obs.RadiusMeters,
+                                    false,
+                                    true,
+                                    true,
+                                    obs.Position,
+                                    -1f,
+                                    true));
+                            }
+                        }
                     }
                 }
             }
+        }
+
+        private static int FloorToCell(float coord)
+        {
+            return (int)Math.Floor(coord * InvSpatialGridCellSize);
+        }
+
+        private static long PackCell(int cx, int cz)
+        {
+            return ((long)cx << 32) | (uint)cz;
+        }
+
+        private int NextVisitStamp()
+        {
+            if (_visitStamp == int.MaxValue)
+            {
+                Array.Clear(_laneVisitStamps, 0, _laneVisitStamps.Length);
+                Array.Clear(_transitionVisitStamps, 0, _transitionVisitStamps.Length);
+                _visitStamp = 1;
+            }
+            else
+            {
+                _visitStamp++;
+            }
+
+            return _visitStamp;
         }
 
         private static int ClampInt(int v, int min, int max)

@@ -59,6 +59,11 @@ namespace CampusBusDriver.Core.Traffic.Simulation
 
         public TrafficDriveCommand CachedCommand { get; set; }
 
+        public float CachedAnticipatedLimitMps { get; set; }
+        public float CachedMaxNearCurvature { get; set; }
+        public float CachedAnticipatedCurveSpeedMps { get; set; }
+        public int LastCurveAndLimitEvalTick { get; set; }
+
         public bool IsDisabledObstacle => Mode == TrafficAgentMode.DisabledByCollision;
 
         public TrafficVehicleState(int vehicleId = 0)
@@ -69,6 +74,10 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             LastEvaluatedBranchSampleIndex = -1;
             EvaluatedBranchMaxDistMeters = -1f;
             LastDecisionTick = -100;
+            LastCurveAndLimitEvalTick = -100;
+            CachedAnticipatedLimitMps = 13.89f;
+            CachedMaxNearCurvature = 0f;
+            CachedAnticipatedCurveSpeedMps = float.MaxValue;
         }
 
         public void ResetForSpawn(
@@ -114,6 +123,10 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             YieldingTimerSeconds = 0f;
             StuckTimerSeconds = 0f;
             LastDecisionTick = -100;
+            LastCurveAndLimitEvalTick = -100;
+            CachedAnticipatedLimitMps = initialSpeedMps > 0f ? initialSpeedMps : 13.89f;
+            CachedMaxNearCurvature = 0f;
+            CachedAnticipatedCurveSpeedMps = float.MaxValue;
 
             BrakeLightsActive = false;
             BrakeLightHoldTimerSeconds = 0f;
@@ -187,6 +200,10 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             CurrentLateralOffsetMeters = 0f;
             LastCompletedTransition = null;
             HornUrgeRemainingSeconds = 0f;
+            LastCurveAndLimitEvalTick = -100;
+            CachedAnticipatedLimitMps = 0f;
+            CachedMaxNearCurvature = 0f;
+            CachedAnticipatedCurveSpeedMps = float.MaxValue;
         }
     }
 }

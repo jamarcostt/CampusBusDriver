@@ -932,6 +932,90 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             return minSafeSpeedMps;
         }
 
+        public void EvaluateCurveLookahead(
+            TrafficVehicleState state,
+            float nearStartMeters,
+            float nearEndMeters,
+            float horizonMeters,
+            float maxLateralAccelMps2,
+            float freeDecelMps2,
+            out float maxNearCurvature,
+            out float anticipatedCurveSpeedMps,
+            float stepMeters = 3.0f)
+        {
+            maxNearCurvature = 0f;
+            anticipatedCurveSpeedMps = float.MaxValue;
+            if (state == null)
+            {
+                return;
+            }
+
+            float step = stepMeters > 0.5f ? stepMeters : 3.0f;
+            float horizon = horizonMeters > 0f ? horizonMeters : 45f;
+            float latAccel = maxLateralAccelMps2 > 0.1f ? maxLateralAccelMps2 : 5.8f;
+            float decel = freeDecelMps2 > 0.1f ? freeDecelMps2 : 2.4f;
+            float startD = Math.Max(3f, nearStartMeters);
+            float endD = Math.Min(21f, nearEndMeters);
+            if (endD < startD)
+            {
+                startD = nearStartMeters;
+                endD = nearEndMeters;
+            }
+
+            const float halfWindow = 3.0f;
+            float maxD = Math.Max(horizon, endD);
+
+            if (Math.Abs(step - halfWindow) < 1e-4f)
+            {
+                // Sliding-window single-pass: cada SampleLookahead se evalúa una sola vez en d = 0, step, 2*step, ...
+                TrafficPoint3 prevFwd = SampleLookahead(state, 0f).ForwardXZ.NormalizedXZ();
+                TrafficPoint3 currFwd = SampleLookahead(state, step).ForwardXZ.NormalizedXZ();
+                int stepCount = (int)Math.Floor((maxD + 0.01f) / step);
+
+                for (int k = 1; k <= stepCount; k++)
+                {
+                    float d = k * step;
+                    float d1 = d + halfWindow;
+                    TrafficPoint3 nextFwd = SampleLookahead(state, d1).ForwardXZ.NormalizedXZ();
+
+                    if (prevFwd.LengthSquared > 1e-6f && nextFwd.LengthSquared > 1e-6f)
+                    {
+                        float d0 = Math.Max(0f, d - halfWindow);
+                        float span = d1 - d0;
+                        if (span > 0.5f)
+                        {
+                            float dot = Clamp(TrafficPoint3.DotXZ(prevFwd, nextFwd), -1f, 1f);
+                            float angleRad = (float)Math.Acos(dot);
+                            float curvature = angleRad / span;
+
+                            if (d >= startD - 0.01f && d <= endD + 0.01f && curvature > maxNearCurvature)
+                            {
+                                maxNearCurvature = curvature;
+                            }
+
+                            if (d <= horizon + 0.01f && curvature > 1e-4f)
+                            {
+                                float curveSpeedSq = latAccel / curvature;
+                                float safeSpeedMps = (float)Math.Sqrt(curveSpeedSq + 2f * decel * d);
+                                if (safeSpeedMps < anticipatedCurveSpeedMps)
+                                {
+                                    anticipatedCurveSpeedMps = safeSpeedMps;
+                                }
+                            }
+                        }
+                    }
+
+                    prevFwd = currFwd;
+                    currFwd = nextFwd;
+                }
+
+                return;
+            }
+
+            maxNearCurvature = EstimateMaxCurvatureAhead(state, nearStartMeters, nearEndMeters, step);
+            anticipatedCurveSpeedMps = EvaluateAnticipatedCurveSpeedMps(state, horizon, latAccel, decel, step);
+        }
+
         public float EvaluateAnticipatedSpeedLimitMps(
             TrafficVehicleState state,
             float horizonMeters,

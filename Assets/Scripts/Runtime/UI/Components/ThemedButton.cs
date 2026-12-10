@@ -32,12 +32,7 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         private readonly UiButtonFeedbackMotor _motor = new UiButtonFeedbackMotor();
         private Button _button;
-        private Image _image;
-        private RectTransform _rectTransform;
 
-        private bool _isHovered;
-        private bool _isSelected;
-        private bool _isPressed;
         private bool _lastInteractable = true;
         private bool _motorInitialized;
         private bool _clickBound;
@@ -109,9 +104,6 @@ namespace CampusBusDriver.Runtime.UI.Components
                 _modeSubscribed = false;
             }
 
-            _isHovered = false;
-            _isSelected = false;
-            _isPressed = false;
             _motor.ResetVisualsImmediate();
 
             if (!_preserveExistingColors)
@@ -133,15 +125,18 @@ namespace CampusBusDriver.Runtime.UI.Components
                 _lastInteractable = _button.interactable;
                 if (!_lastInteractable)
                 {
-                    _isHovered = false;
-                    _isSelected = false;
-                    _isPressed = false;
+                    _motor.ResetVisualsImmediate();
                 }
 
                 if (!_preserveExistingColors)
                 {
                     ApplyForegroundColors(Theme);
                 }
+            }
+
+            if (_motor.IsIdle)
+            {
+                return;
             }
 
             _motor.Tick(Time.unscaledDeltaTime);
@@ -194,9 +189,6 @@ namespace CampusBusDriver.Runtime.UI.Components
 
             if (!interactable)
             {
-                _isHovered = false;
-                _isSelected = false;
-                _isPressed = false;
                 _motor.ResetVisualsImmediate();
             }
 
@@ -266,7 +258,6 @@ namespace CampusBusDriver.Runtime.UI.Components
                 return;
             }
 
-            _isHovered = true;
             _motor.OnPointerEnter();
             if (!_preserveExistingColors)
             {
@@ -282,8 +273,6 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         public void OnPointerExit(PointerEventData eventData)
         {
-            _isHovered = false;
-            _isPressed = false;
             _motor.OnPointerExit();
             if (!_preserveExistingColors)
             {
@@ -300,7 +289,6 @@ namespace CampusBusDriver.Runtime.UI.Components
                 return;
             }
 
-            _isPressed = true;
             _motor.OnPointerDown();
             if (!_preserveExistingColors)
             {
@@ -310,7 +298,6 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         public void OnPointerUp(PointerEventData eventData)
         {
-            _isPressed = false;
             _motor.OnPointerUp();
             if (!_preserveExistingColors)
             {
@@ -327,7 +314,6 @@ namespace CampusBusDriver.Runtime.UI.Components
                 return;
             }
 
-            _isSelected = true;
             _motor.OnSelect();
             if (!_preserveExistingColors)
             {
@@ -337,8 +323,6 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         public void OnDeselect(BaseEventData eventData)
         {
-            _isSelected = false;
-            _isPressed = false;
             _motor.OnDeselect();
             if (!_preserveExistingColors)
             {
@@ -386,7 +370,7 @@ namespace CampusBusDriver.Runtime.UI.Components
         private void ApplyForegroundColors(CampusUiThemeAsset resolved)
         {
             bool interactable = _button == null || _button.interactable;
-            bool isHighlighted = interactable && (_isHovered || _isSelected || _isPressed || _simulatedHoverForPreview);
+            bool isHighlighted = interactable && (_motor.IsHovered || _motor.IsSelected || _motor.IsPointerDown || _simulatedHoverForPreview);
             Color fgColor = resolved.GetButtonForegroundColor(_role, isHighlighted, interactable);
 
             if (_label != null)
@@ -425,16 +409,6 @@ namespace CampusBusDriver.Runtime.UI.Components
             if (_button == null)
             {
                 _button = GetComponent<Button>();
-            }
-
-            if (_image == null)
-            {
-                _image = GetComponent<Image>();
-            }
-
-            if (_rectTransform == null)
-            {
-                _rectTransform = transform as RectTransform;
             }
 
             if (_label == null)

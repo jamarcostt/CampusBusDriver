@@ -141,23 +141,28 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 return TrafficDespawnReason.None;
             }
 
-            float distToBus = TrafficPoint3.DistanceXZ(state.Position, bus.Position);
+            float dx = state.Position.X - bus.Position.X;
+            float dz = state.Position.Z - bus.Position.Z;
+            float distSqr = dx * dx + dz * dz;
 
             if (state.IsDisabledObstacle)
             {
-                if (!isVisibleToCamera && distToBus > tuning.DisabledDespawnDistanceMeters)
+                float disabledDist = tuning.DisabledDespawnDistanceMeters;
+                if (!isVisibleToCamera && distSqr > disabledDist * disabledDist)
                 {
                     return TrafficDespawnReason.DisabledOutOfRange;
                 }
                 return TrafficDespawnReason.None;
             }
 
-            if (distToBus > tuning.MaxDespawnDistanceMeters)
+            float maxDespawn = tuning.MaxDespawnDistanceMeters;
+            if (distSqr > maxDespawn * maxDespawn)
             {
                 return TrafficDespawnReason.TooFarFromBus;
             }
 
-            if (!isVisibleToCamera && distToBus > tuning.BehindBusDespawnDistanceMeters)
+            float behindDist = tuning.BehindBusDespawnDistanceMeters;
+            if (!isVisibleToCamera && distSqr > behindDist * behindDist)
             {
                 TrafficPoint3 toVehicle = state.Position - bus.Position;
                 if (TrafficPoint3.DotXZ(toVehicle, bus.ForwardXZ) < 0f)
@@ -214,9 +219,12 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 : tuning.MainRoadExclusionRadiusMeters;
 
             float minSpacingSqr = tuning.MinInterVehicleSpawnSpacingMeters * tuning.MinInterVehicleSpawnSpacingMeters;
+            float preferOutOfViewRadiusSqr = tuning.PreferOutOfViewSpawnRadiusMeters * tuning.PreferOutOfViewSpawnRadiusMeters;
             bool hasBusMainDir = TryResolveBusMainDirection(bus, out TrafficPoint3 busMainDir);
             int maxOppositeAllowed = Math.Max(1, (int)Math.Round(desiredTarget * tuning.MaxOppositeDirectionShare));
             int activeOppositeMainCount = CountActiveOppositeMainVehicles(activeVehicles, hasBusMainDir, busMainDir);
+
+            bool mainPoolsBuilt = false;
 
             for (int i = 0; i < needed; i++)
             {
@@ -244,7 +252,7 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                         results,
                         minSpacingSqr,
                         isVisibleToCamera,
-                        tuning.PreferOutOfViewSpawnRadiusMeters,
+                        preferOutOfViewRadiusSqr,
                         rng,
                         out chosen);
 
@@ -256,18 +264,27 @@ namespace CampusBusDriver.Core.Traffic.Simulation
 
                 if (!found)
                 {
-                    found = TryPickMainRoadSlot(
+                    if (!mainPoolsBuilt)
+                    {
+                        BuildMainRoadPools(
+                            bus,
+                            minDist,
+                            maxDist,
+                            exclusionRadius,
+                            activeVehicles,
+                            results,
+                            minSpacingSqr,
+                            hasBusMainDir,
+                            busMainDir);
+                        mainPoolsBuilt = true;
+                    }
+
+                    found = TryPickFromMainRoadPools(
                         bus,
-                        minDist,
-                        maxDist,
-                        exclusionRadius,
-                        activeVehicles,
                         results,
                         minSpacingSqr,
                         isVisibleToCamera,
-                        tuning.PreferOutOfViewSpawnRadiusMeters,
-                        hasBusMainDir,
-                        busMainDir,
+                        preferOutOfViewRadiusSqr,
                         activeOppositeMainCount,
                         maxOppositeAllowed,
                         tuning.OppositeDirectionSpawnProbability,
@@ -314,7 +331,9 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 return false;
             }
 
-            return TrafficPoint3.DistanceXZ(state.Position, repositionPoint) <= clearRadiusMeters;
+            float dx = state.Position.X - repositionPoint.X;
+            float dz = state.Position.Z - repositionPoint.Z;
+            return (dx * dx + dz * dz) <= clearRadiusMeters * clearRadiusMeters;
         }
 
         private bool TryResolveBusMainDirection(TrafficBusSnapshot bus, out TrafficPoint3 direction)
@@ -395,7 +414,7 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             return count;
         }
 
-        private bool TryPickMainRoadSlot(
+        private void BuildMainRoadPools(
             TrafficBusSnapshot bus,
             float minDist,
             float maxDist,
@@ -403,27 +422,23 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             IReadOnlyList<TrafficVehicleState> activeVehicles,
             List<TrafficSpawnCandidate> plannedSoFar,
             float minSpacingSqr,
-            Func<TrafficPoint3, bool> isVisibleToCamera,
-            float preferOutOfViewRadius,
             bool hasBusMainDir,
-            TrafficPoint3 busMainDir,
-            int activeOppositeMainCount,
-            int maxOppositeAllowed,
-            float oppositeSpawnProbability,
-            ITrafficRandom rng,
-            out SampleSlot chosen,
-            out bool pickedOpposite)
+            TrafficPoint3 busMainDir)
         {
             _sameOrNeutralPool.Clear();
             _oppositeDirectionPool.Clear();
-            chosen = default;
-            pickedOpposite = false;
+
+            float minDistSqr = minDist * minDist;
+            float maxDistSqr = maxDist * maxDist;
+            float exclusionRadiusSqr = exclusionRadius * exclusionRadius;
 
             for (int i = 0; i < _mainRoadSlots.Count; i++)
             {
                 SampleSlot slot = _mainRoadSlots[i];
-                float d = TrafficPoint3.DistanceXZ(slot.Sample.Position, bus.Position);
-                if (d < exclusionRadius || d < minDist || d > maxDist)
+                float dx = slot.Sample.Position.X - bus.Position.X;
+                float dz = slot.Sample.Position.Z - bus.Position.Z;
+                float distSqr = dx * dx + dz * dz;
+                if (distSqr < exclusionRadiusSqr || distSqr < minDistSqr || distSqr > maxDistSqr)
                 {
                     continue;
                 }
@@ -446,6 +461,23 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                     _sameOrNeutralPool.Add(slot);
                 }
             }
+        }
+
+        private bool TryPickFromMainRoadPools(
+            TrafficBusSnapshot bus,
+            List<TrafficSpawnCandidate> plannedSoFar,
+            float minSpacingSqr,
+            Func<TrafficPoint3, bool> isVisibleToCamera,
+            float preferOutOfViewRadiusSqr,
+            int activeOppositeMainCount,
+            int maxOppositeAllowed,
+            float oppositeSpawnProbability,
+            ITrafficRandom rng,
+            out SampleSlot chosen,
+            out bool pickedOpposite)
+        {
+            chosen = default;
+            pickedOpposite = false;
 
             bool useOpposite = false;
             if (_sameOrNeutralPool.Count == 0)
@@ -464,32 +496,117 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             }
 
             List<SampleSlot> targetPool = useOpposite ? _oppositeDirectionPool : _sameOrNeutralPool;
-            pickedOpposite = useOpposite;
-            chosen = SelectPreferredCandidate(targetPool, bus, isVisibleToCamera, preferOutOfViewRadius, rng);
-            return true;
+            if (TrySelectPreferredCandidateWithSpacing(targetPool, bus, plannedSoFar, minSpacingSqr, isVisibleToCamera, preferOutOfViewRadiusSqr, rng, out chosen))
+            {
+                pickedOpposite = useOpposite;
+                return true;
+            }
+
+            List<SampleSlot> fallbackPool = useOpposite ? _sameOrNeutralPool : _oppositeDirectionPool;
+            bool canUseFallback = useOpposite || activeOppositeMainCount < maxOppositeAllowed;
+            if (canUseFallback &&
+                fallbackPool.Count > 0 &&
+                TrySelectPreferredCandidateWithSpacing(fallbackPool, bus, plannedSoFar, minSpacingSqr, isVisibleToCamera, preferOutOfViewRadiusSqr, rng, out chosen))
+            {
+                pickedOpposite = !useOpposite;
+                return true;
+            }
+
+            return false;
         }
 
-        private static SampleSlot SelectPreferredCandidate(
+        private static bool TrySelectPreferredCandidateWithSpacing(
             List<SampleSlot> pool,
             TrafficBusSnapshot bus,
+            List<TrafficSpawnCandidate> plannedSoFar,
+            float minSpacingSqr,
             Func<TrafficPoint3, bool> isVisibleToCamera,
-            float preferOutOfViewRadius,
-            ITrafficRandom rng)
+            float preferOutOfViewRadiusSqr,
+            ITrafficRandom rng,
+            out SampleSlot chosen)
         {
-            if (isVisibleToCamera != null)
+            chosen = default;
+            if (pool.Count == 0)
             {
-                for (int attempt = 0; attempt < 6; attempt++)
+                return false;
+            }
+
+            int fallbackIdx = -1;
+            int attempts = Math.Min(8, pool.Count);
+            for (int attempt = 0; attempt < attempts; attempt++)
+            {
+                int idx = rng.NextInt(0, pool.Count);
+                SampleSlot candidate = pool[idx];
+                if (!HasMinSpacingAgainstPlanned(candidate.Sample.Position, plannedSoFar, minSpacingSqr))
                 {
-                    SampleSlot candidate = pool[rng.NextInt(0, pool.Count)];
-                    float dist = TrafficPoint3.DistanceXZ(candidate.Sample.Position, bus.Position);
-                    if (!isVisibleToCamera(candidate.Sample.Position) || dist >= preferOutOfViewRadius)
-                    {
-                        return candidate;
-                    }
+                    continue;
+                }
+
+                if (fallbackIdx < 0)
+                {
+                    fallbackIdx = idx;
+                }
+
+                if (isVisibleToCamera == null)
+                {
+                    chosen = candidate;
+                    SwapRemoveAt(pool, idx);
+                    return true;
+                }
+
+                float dx = candidate.Sample.Position.X - bus.Position.X;
+                float dz = candidate.Sample.Position.Z - bus.Position.Z;
+                if (!isVisibleToCamera(candidate.Sample.Position) || (dx * dx + dz * dz) >= preferOutOfViewRadiusSqr)
+                {
+                    chosen = candidate;
+                    SwapRemoveAt(pool, idx);
+                    return true;
                 }
             }
 
-            return pool[rng.NextInt(0, pool.Count)];
+            if (fallbackIdx >= 0)
+            {
+                chosen = pool[fallbackIdx];
+                SwapRemoveAt(pool, fallbackIdx);
+                return true;
+            }
+
+            // Búsqueda determinista por si los intentos aleatorios colisionaron con plannedSoFar
+            for (int i = 0; i < pool.Count; i++)
+            {
+                SampleSlot candidate = pool[i];
+                if (HasMinSpacingAgainstPlanned(candidate.Sample.Position, plannedSoFar, minSpacingSqr))
+                {
+                    chosen = candidate;
+                    SwapRemoveAt(pool, i);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void SwapRemoveAt(List<SampleSlot> list, int index)
+        {
+            list.RemoveAt(index);
+        }
+
+        private static bool HasMinSpacingAgainstPlanned(
+            TrafficPoint3 pos,
+            List<TrafficSpawnCandidate> plannedSoFar,
+            float minSpacingSqr)
+        {
+            for (int i = 0; i < plannedSoFar.Count; i++)
+            {
+                TrafficPoint3 p = plannedSoFar[i].Position;
+                float dx = pos.X - p.X;
+                float dz = pos.Z - p.Z;
+                if (dx * dx + dz * dz < minSpacingSqr)
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private bool TryPickSlot(
@@ -503,18 +620,24 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             List<TrafficSpawnCandidate> plannedSoFar,
             float minSpacingSqr,
             Func<TrafficPoint3, bool> isVisibleToCamera,
-            float preferOutOfViewRadius,
+            float preferOutOfViewRadiusSqr,
             ITrafficRandom rng,
             out SampleSlot chosen)
         {
             _candidatePool.Clear();
             chosen = default;
 
+            float minDistSqr = minDist * minDist;
+            float maxDistSqr = maxDist * maxDist;
+            float exclusionRadiusSqr = exclusionRadius * exclusionRadius;
+
             for (int i = 0; i < sourceSlots.Count; i++)
             {
                 SampleSlot slot = sourceSlots[i];
-                float d = TrafficPoint3.DistanceXZ(slot.Sample.Position, bus.Position);
-                if (d < exclusionRadius || d < minDist || d > maxDist)
+                float dx = slot.Sample.Position.X - bus.Position.X;
+                float dz = slot.Sample.Position.Z - bus.Position.Z;
+                float distSqr = dx * dx + dz * dz;
+                if (distSqr < exclusionRadiusSqr || distSqr < minDistSqr || distSqr > maxDistSqr)
                 {
                     continue;
                 }
@@ -547,8 +670,9 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 for (int attempt = 0; attempt < 6; attempt++)
                 {
                     SampleSlot candidate = _candidatePool[rng.NextInt(0, _candidatePool.Count)];
-                    float dist = TrafficPoint3.DistanceXZ(candidate.Sample.Position, bus.Position);
-                    if (!isVisibleToCamera(candidate.Sample.Position) || dist >= preferOutOfViewRadius)
+                    float dx = candidate.Sample.Position.X - bus.Position.X;
+                    float dz = candidate.Sample.Position.Z - bus.Position.Z;
+                    if (!isVisibleToCamera(candidate.Sample.Position) || (dx * dx + dz * dz) >= preferOutOfViewRadiusSqr)
                     {
                         chosen = candidate;
                         return true;

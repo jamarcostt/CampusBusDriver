@@ -8,10 +8,24 @@ using UnityEditor;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
 {
-    [TestFixture]
+    [TestFixture, Category("Stress")]
     public sealed class CaceresTrafficRealGraphStressTests
     {
         private const string NetworkAssetPath = "Assets/Data/Traffic/CaceresTrafficNetwork.asset";
+
+        private TrafficNetworkGraph _sharedGraph;
+
+        [OneTimeSetUp]
+        public void OneTimeSetUp()
+        {
+            _sharedGraph = LoadRealCaceresGraph();
+        }
+
+        [OneTimeTearDown]
+        public void OneTimeTearDown()
+        {
+            _sharedGraph = null;
+        }
 
         private sealed class VehicleStressTracker
         {
@@ -25,7 +39,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void RealCaceresGraph_120SecondStressSimulation_ZeroFreezesZeroOffRoadZeroDonuts()
         {
-            TrafficNetworkGraph graph = LoadRealCaceresGraph();
+            TrafficNetworkGraph graph = _sharedGraph;
             TrafficSimulationTuning tuning = TrafficSimulationTuning.Default;
             var coordinator = new TrafficSimulationStepCoordinator(graph, tuning);
             var rng = new SeededTrafficRandom(2026);
@@ -237,7 +251,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void RealCaceresGraph_TargetedCriticalJunctions_FlowCleanlyAndUseBranches()
         {
-            TrafficNetworkGraph graph = LoadRealCaceresGraph();
+            TrafficNetworkGraph graph = _sharedGraph;
             TrafficSimulationTuning tuning = TrafficSimulationTuning.Default;
             var evaluator = new TrafficPathEvaluator(graph);
             var selector = new TrafficRouteSelector(graph, evaluator);
@@ -369,7 +383,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void RealCaceresGraph_ParallelTwoLaneRoundaboutEntry_YieldsAndEntersWithoutOverlapOrFreeze()
         {
-            TrafficNetworkGraph graph = LoadRealCaceresGraph();
+            TrafficNetworkGraph graph = _sharedGraph;
             TrafficSimulationTuning tuning = TrafficSimulationTuning.Default;
             var evaluator = new TrafficPathEvaluator(graph);
             var selector = new TrafficRouteSelector(graph, evaluator);
@@ -603,7 +617,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void RealCaceresGraph_Vuelta26ToVuelta27Batch_AtLeast15PercentTraverseAfluente11ToRotonda10()
         {
-            TrafficNetworkGraph graph = LoadRealCaceresGraph();
+            TrafficNetworkGraph graph = _sharedGraph;
             TrafficSimulationTuning tuning = TrafficSimulationTuning.Default;
             var evaluator = new TrafficPathEvaluator(graph);
             var selector = new TrafficRouteSelector(graph, evaluator);
@@ -667,7 +681,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void RealCaceresGraph_Vuelta23L0Batch_NeverChangesToL1OrEntersAfluente09()
         {
-            TrafficNetworkGraph graph = LoadRealCaceresGraph();
+            TrafficNetworkGraph graph = _sharedGraph;
             TrafficSimulationTuning tuning = TrafficSimulationTuning.Default;
             var evaluator = new TrafficPathEvaluator(graph);
             var selector = new TrafficRouteSelector(graph, evaluator);

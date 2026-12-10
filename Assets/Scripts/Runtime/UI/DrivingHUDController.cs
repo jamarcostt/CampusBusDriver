@@ -416,6 +416,8 @@ namespace CampusBusDriver.Runtime.UI
             _lastSpeedArcFill = -1f;
 
             _hasLastClock = false;
+            _lastClockUpdateTime = float.NegativeInfinity;
+            _lastShiftInfoUpdateTime = float.NegativeInfinity;
             _lastClockHasData = false;
             _lastFormattedGameMinute = int.MinValue;
             _lastRemainingMinutes = int.MinValue;
@@ -1091,8 +1093,19 @@ namespace CampusBusDriver.Runtime.UI
             _hasLastSpeed = true;
         }
 
+        private float _lastClockUpdateTime = float.NegativeInfinity;
+        private float _lastShiftInfoUpdateTime = float.NegativeInfinity;
+
         private void UpdateClock()
         {
+            float now = Time.unscaledTime;
+            if ((now - _lastClockUpdateTime) < 0.25f)
+            {
+                return;
+            }
+
+            _lastClockUpdateTime = now;
+
             if (_sessionController != null && _sessionController.Clock != null)
             {
                 FormatClock(_sessionController.Clock.Snapshot);
@@ -1827,6 +1840,14 @@ namespace CampusBusDriver.Runtime.UI
 
         private void UpdateShiftInfoPanel()
         {
+            float now = Time.unscaledTime;
+            if ((now - _lastShiftInfoUpdateTime) < 0.25f)
+            {
+                return;
+            }
+
+            _lastShiftInfoUpdateTime = now;
+
             if (_shiftInfoPanel == null &&
                 _infoPassengersValueText == null &&
                 _infoRemainingStopsValueText == null &&

@@ -23,16 +23,34 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
     /// Verifica que CaceresCampusIntegrated es la escena jugable de produccion y
     /// que conserva los sistemas necesarios para el flujo de Pausa, Resumen y retorno al Garaje.
     /// </summary>
-    [TestFixture]
+    [TestFixture, Category("Scene")]
     public sealed class CaceresIntegratedSceneTests
     {
         private const string ScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
         private const string MainMenuPath = "Assets/Scenes/MainMenuScene.unity";
 
+        private Scene _integratedScene;
+        private bool _integratedOpenedByFixture;
+
+        [OneTimeSetUp]
+        public void OneTimeSetUp()
+        {
+            _integratedScene = OpenForInspection(ScenePath, out _integratedOpenedByFixture);
+        }
+
+        [OneTimeTearDown]
+        public void OneTimeTearDown()
+        {
+            CloseIfOpened(_integratedScene, _integratedOpenedByFixture);
+            _integratedScene = default;
+            _integratedOpenedByFixture = false;
+        }
+
         [Test]
         public void IntegratedScene_ContainsProductionSystemsAndHud()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 Assert.That(scene.IsValid() && scene.isLoaded, Is.True);
@@ -92,7 +110,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void IntegratedScene_ContainsCompiledTrafficNetworkAnchorAndInactiveRefTrafico()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 TrafficNetworkSceneAnchor anchor = FindInScene<TrafficNetworkSceneAnchor>(scene);
@@ -352,7 +371,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void IntegratedScene_HelpModal_IsConfiguredWithCategoriesAndPreviewWidgets()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 GameObject btnHelp = FindObjectInScene(scene, "Btn_Help");
@@ -535,7 +555,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void IntegratedScene_ContainsConfiguredTrafficSimulationManagerAndIntactSystems()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 TrafficSimulationManager trafficManager = FindInScene<TrafficSimulationManager>(scene);
@@ -685,7 +706,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void CaceresTrafficNetworkAsset_Afluente11BranchExitSelectable_AndVuelta23HasSmoothNonOverlappingRamps()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 TrafficNetworkSceneAnchor anchor = FindInScene<TrafficNetworkSceneAnchor>(scene);
@@ -761,7 +783,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void CaceresIntegrated_Rotonda02ExitAligned_Ida03ToAfluente02ESelectable_AndTrafficManagerDefaultsUpdated()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 TrafficNetworkSceneAnchor anchor = FindInScene<TrafficNetworkSceneAnchor>(scene);
@@ -960,7 +983,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void IntegratedScene_TrafficManagerAfluenteProbabilityAndVuelta27LandingBeforeAfluente11Trigger()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 TrafficSimulationManager manager = FindInScene<TrafficSimulationManager>(scene);
@@ -1025,7 +1049,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void IntegratedScene_CrosswalkZonesHaveWavesEnabled()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 var crosswalks = new System.Collections.Generic.List<CrosswalkZone>();
@@ -1053,7 +1078,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void IntegratedScene_CampusBusHasInterpolateRigidbody_AndCameraFollowTargetsBus()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 GameObject busGo = FindObjectInScene(scene, "CampusBus");
@@ -1089,7 +1115,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void IntegratedScene_HasSpeedLimiterHudStopRequestPilotClockTag_AndTrafficNetworkLinked()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 ShiftSessionController session = FindInScene<ShiftSessionController>(scene);
@@ -1122,7 +1149,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void IntegratedScene_ContainsDayNightLightingAndBusHeadlights_ConfiguredWithoutSpotShadows()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 DayNightLightingController lightingController = FindInScene<DayNightLightingController>(scene);
@@ -1167,7 +1195,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void IntegratedScene_HasShiftInfoPanelWiredToHud_AndPreservesRefTraficoAndAnnouncementClips()
         {
-            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            Scene scene = _integratedScene;
+            const bool openedByTest = false;
             try
             {
                 GameObject canvas = FindObjectInScene(scene, "Canvas_HUD");

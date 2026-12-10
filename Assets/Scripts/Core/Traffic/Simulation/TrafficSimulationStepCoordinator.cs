@@ -98,7 +98,15 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                     }
 
                     activeCount++;
-                    TrafficDriveCommand cmd = Brain.EvaluateTick(state, bus, Occupancy, Tuning, rng, deltaTime, currentTick);
+                    TrafficDriveCommand cmd = Brain.EvaluateTick(
+                        state,
+                        bus,
+                        Occupancy,
+                        Tuning,
+                        rng,
+                        deltaTime,
+                        currentTick,
+                        evaluateTwoAxlePose: advancePositionsInCore);
                     if (advancePositionsInCore && state.Mode != TrafficAgentMode.DisabledByCollision)
                     {
                         state.PhysicalSpeedMps = cmd.TargetSpeedMps;
@@ -107,7 +115,10 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 }
             }
 
-            if (spawnCandidates != null && availablePoolSlots > 0 && rng != null)
+            if (spawnCandidates != null &&
+                availablePoolSlots > 0 &&
+                rng != null &&
+                (isInitialPrepopulate || (currentTick % 6) == 0))
             {
                 Spawner.PlanSpawns(
                     bus,

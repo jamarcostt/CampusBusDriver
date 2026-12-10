@@ -43,8 +43,7 @@ namespace CampusBusDriver.Editor.Tooling
             "Row_SfxVolume_Slider",
             "Row_MouseCameraSensitivity_Slider",
             "Row_GamepadCameraSensitivity_Slider",
-            "Row_InverseSteering_Toggle",
-            "Btn_SettingsBack"
+            "Row_InverseSteering_Toggle"
         };
 
         [Serializable]
@@ -187,6 +186,108 @@ namespace CampusBusDriver.Editor.Tooling
             }
 
             return JsonUtility.ToJson(report, true);
+        }
+
+        /// <summary>
+        /// Sincroniza de forma quirúrgica en las escenas objetivo la exclusión de navegación por mando
+        /// (<see cref="Navigation.Mode.None"/>) en todos los botones Atrás/Volver y <see cref="Scrollbar"/>,
+        /// además de excluir <c>Btn_SettingsBack</c> de la cadena explícita de <c>Card_PauseSettings</c>.
+        /// </summary>
+        public static void SyncGamepadNavigationAndBackExclusionsInScenes(string argsJson = null)
+        {
+            for (int i = 0; i < TargetScenes.Length; i++)
+            {
+                string scenePath = TargetScenes[i];
+                Scene existingScene = SceneManager.GetSceneByPath(scenePath);
+                bool wasLoaded = existingScene.IsValid() && existingScene.isLoaded;
+                Scene scene = wasLoaded
+                    ? existingScene
+                    : EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
+
+                try
+                {
+                    bool changed = false;
+                    GameObject[] roots = scene.GetRootGameObjects();
+                    for (int r = 0; r < roots.Length; r++)
+                    {
+                        GameObject root = roots[r];
+
+                        Button[] buttons = root.GetComponentsInChildren<Button>(true);
+                        for (int b = 0; b < buttons.Length; b++)
+                        {
+                            Button button = buttons[b];
+                            if (button != null && IsBackOrReturnButtonName(button.name))
+                            {
+                                if (SetNavigationNone(button))
+                                {
+                                    changed = true;
+                                }
+                            }
+                        }
+
+                        Scrollbar[] scrollbars = root.GetComponentsInChildren<Scrollbar>(true);
+                        for (int s = 0; s < scrollbars.Length; s++)
+                        {
+                            if (SetNavigationNone(scrollbars[s]))
+                            {
+                                changed = true;
+                            }
+                        }
+
+                        Transform settingsCard = FindDescendantByName(root.transform, "Card_PauseSettings");
+                        if (settingsCard != null)
+                        {
+                            if (ConfigureExplicitVerticalNavigation(settingsCard, PauseSettingsControlNames) > 0)
+                            {
+                                changed = true;
+                            }
+                        }
+                    }
+
+                    if (changed)
+                    {
+                        EditorSceneManager.MarkSceneDirty(scene);
+                        EditorSceneManager.SaveScene(scene);
+                    }
+                }
+                finally
+                {
+                    if (!wasLoaded && scene.IsValid() && scene.isLoaded)
+                    {
+                        EditorSceneManager.CloseScene(scene, true);
+                    }
+                }
+            }
+        }
+
+        private static bool IsBackOrReturnButtonName(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return false;
+            }
+
+            return name.StartsWith("Btn_", StringComparison.OrdinalIgnoreCase) &&
+                   name.EndsWith("Back", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool SetNavigationNone(Selectable selectable)
+        {
+            if (selectable == null)
+            {
+                return false;
+            }
+
+            Navigation nav = selectable.navigation;
+            if (nav.mode == Navigation.Mode.None)
+            {
+                return false;
+            }
+
+            nav.mode = Navigation.Mode.None;
+            selectable.navigation = nav;
+            EditorUtility.SetDirty(selectable);
+            return true;
         }
 
         private static SceneApplySummary ApplyToScene(

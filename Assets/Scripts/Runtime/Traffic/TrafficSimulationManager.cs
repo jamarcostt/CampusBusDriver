@@ -64,7 +64,6 @@ namespace CampusBusDriver.Runtime.Traffic
         private readonly List<TrafficSpawnCandidate> _spawnBuffer = new List<TrafficSpawnCandidate>(16);
         private readonly List<TrafficObstacleSnapshot> _externalObstacles = new List<TrafficObstacleSnapshot>(16);
         private readonly List<CrosswalkZone> _crosswalkZones = new List<CrosswalkZone>(16);
-        private readonly List<CrossingPedestrianController> _trackedPedestrians = new List<CrossingPedestrianController>(32);
         private readonly List<TrafficObstacleSnapshot> _combinedObstacles = new List<TrafficObstacleSnapshot>(96);
         private readonly Plane[] _frustumPlanes = new Plane[6];
 
@@ -75,6 +74,7 @@ namespace CampusBusDriver.Runtime.Traffic
         private ShiftSessionController _subscribedSession;
         private int _nextVehicleId = 1;
         private int _currentTick;
+        private int _lastFrustumFrame = -1;
         private bool _hasValidFrustum;
 
         public bool IsInitialized { get; private set; }
@@ -256,7 +256,6 @@ namespace CampusBusDriver.Runtime.Traffic
         public void RegisterCrosswalkZonesForTest(IReadOnlyList<CrosswalkZone> zones)
         {
             _crosswalkZones.Clear();
-            _trackedPedestrians.Clear();
 
             if (zones == null)
             {
@@ -510,6 +509,14 @@ namespace CampusBusDriver.Runtime.Traffic
 
         private void UpdateFrustumPlanes()
         {
+            int currentFrame = Time.frameCount;
+            if (_lastFrustumFrame == currentFrame)
+            {
+                return;
+            }
+
+            _lastFrustumFrame = currentFrame;
+
             if (_mainCamera == null)
             {
                 _mainCamera = UnityEngine.Camera.main;
@@ -659,53 +666,6 @@ namespace CampusBusDriver.Runtime.Traffic
                     zone.NotifyHorn(busPos, busForwardXZ, rangeMeters);
                 }
             }
-
-            if (_trackedPedestrians.Count > 0)
-            {
-                Vector2 fwdXZ = new Vector2(busForwardXZ.x, busForwardXZ.z);
-                if (fwdXZ.sqrMagnitude < 1e-6f)
-                {
-                    fwdXZ = new Vector2(0f, 1f);
-                }
-                else
-                {
-                    fwdXZ.Normalize();
-                }
-
-                float rangeSq = rangeMeters > 0f ? rangeMeters * rangeMeters : 0f;
-                for (int i = 0; i < _trackedPedestrians.Count; i++)
-                {
-                    CrossingPedestrianController ped = _trackedPedestrians[i];
-                    if (ped == null || !ped.gameObject.activeInHierarchy || ped.IsCompleted)
-                    {
-                        continue;
-                    }
-
-                    Vector3 pedPos = ped.transform.position;
-                    float dx = pedPos.x - busPos.x;
-                    float dz = pedPos.z - busPos.z;
-                    float distSq = (dx * dx) + (dz * dz);
-
-                    bool inRange = distSq <= 100f;
-                    if (!inRange && rangeSq > 0f && distSq <= rangeSq)
-                    {
-                        float dist = Mathf.Sqrt(distSq);
-                        if (dist > 1e-4f)
-                        {
-                            Vector2 toPedDirXZ = new Vector2(dx / dist, dz / dist);
-                            if (Vector2.Dot(fwdXZ, toPedDirXZ) >= 0.35f)
-                            {
-                                inRange = true;
-                            }
-                        }
-                    }
-
-                    if (inRange)
-                    {
-                        ped.NotifyHorn();
-                    }
-                }
-            }
         }
 
         private void HandleDailyEventSelected(DailyEventDefinition dailyEvent)
@@ -739,35 +699,9 @@ namespace CampusBusDriver.Runtime.Traffic
                 _combinedObstacles.Add(_externalObstacles[i]);
             }
 
-            if (!_autoDetectCrossingPedestrians)
+            if (!_autoDetectCrossingPedestrians || _crosswalkZones.Count == 0)
             {
                 return;
-            }
-
-            if (_trackedPedestrians.Count == 0 && _crosswalkZones.Count > 0)
-            {
-                for (int z = 0; z < _crosswalkZones.Count; z++)
-                {
-                    CrosswalkZone zone = _crosswalkZones[z];
-                    if (zone == null)
-                    {
-                        continue;
-                    }
-
-                    IReadOnlyList<CrossingPedestrianController> spawned = zone.SpawnedPedestrians;
-                    if (spawned == null)
-                    {
-                        continue;
-                    }
-
-                    for (int p = 0; p < spawned.Count; p++)
-                    {
-                        if (spawned[p] != null)
-                        {
-                            _trackedPedestrians.Add(spawned[p]);
-                        }
-                    }
-                }
             }
 
             TrafficSimulationTuning tuning = _coordinator?.Tuning;
@@ -777,60 +711,88 @@ namespace CampusBusDriver.Runtime.Traffic
             float step2 = tuning?.PedestrianTrajectoryLookaheadStep2Meters ?? 2.8f;
             float waitAhead = tuning?.PedestrianWaitingLookaheadMeters ?? 1.2f;
             float radiusSq = _pedestrianDetectionRadiusMeters * _pedestrianDetectionRadiusMeters;
+            float zoneRadius = _pedestrianDetectionRadiusMeters + 35f;
+            float zoneRadiusSq = zoneRadius * zoneRadius;
 
-            for (int i = 0; i < _trackedPedestrians.Count; i++)
+            for (int z = 0; z < _crosswalkZones.Count; z++)
             {
-                CrossingPedestrianController ped = _trackedPedestrians[i];
-                if (ped == null || !ped.gameObject.activeInHierarchy || !ped.IsBlockingTraffic(preWarnSeconds))
+                CrosswalkZone zone = _crosswalkZones[z];
+                if (zone == null)
                 {
                     continue;
                 }
 
-                Vector3 pedPos = ped.transform.position;
+                IReadOnlyList<CrossingPedestrianController> spawned = zone.SpawnedPedestrians;
+                if (spawned == null || spawned.Count == 0)
+                {
+                    continue;
+                }
+
                 if (bus.IsValid)
                 {
-                    float dx = pedPos.x - bus.Position.X;
-                    float dz = pedPos.z - bus.Position.Z;
-                    if ((dx * dx) + (dz * dz) > radiusSq)
+                    Vector3 zonePos = zone.transform.position;
+                    float zdx = zonePos.x - bus.Position.X;
+                    float zdz = zonePos.z - bus.Position.Z;
+                    if ((zdx * zdx) + (zdz * zdz) > zoneRadiusSq)
                     {
                         continue;
                     }
                 }
 
-                PedestrianCrossingPhase phase = ped.CurrentPhase;
-                if (phase == PedestrianCrossingPhase.KnockedDown)
+                for (int i = 0; i < spawned.Count; i++)
                 {
-                    AddPedestrianObstacle(pedPos, 0.95f);
-                    continue;
-                }
-
-                Vector3 dirXZ = ped.CurrentCrossingDirectionXZ;
-                Vector3 toDest = ped.DestinationPoint - pedPos;
-                toDest.y = 0f;
-                float remainingToDest = toDest.magnitude;
-                bool hasDirection = dirXZ.sqrMagnitude > 1e-4f;
-
-                if (phase == PedestrianCrossingPhase.WaitingAtCurb)
-                {
-                    AddPedestrianObstacle(pedPos, pedRadius);
-                    if (hasDirection && remainingToDest > 0.25f)
+                    CrossingPedestrianController ped = spawned[i];
+                    if (ped == null || !ped.gameObject.activeInHierarchy || !ped.IsBlockingTraffic(preWarnSeconds))
                     {
-                        float offset = Mathf.Min(waitAhead, remainingToDest);
-                        AddPedestrianObstacle(pedPos + dirXZ * offset, pedRadius);
+                        continue;
                     }
-                }
-                else if (phase == PedestrianCrossingPhase.Crossing)
-                {
-                    AddPedestrianObstacle(pedPos, pedRadius);
-                    if (hasDirection && remainingToDest >= 0.4f)
-                    {
-                        float offset1 = Mathf.Min(step1, remainingToDest);
-                        AddPedestrianObstacle(pedPos + dirXZ * offset1, pedRadius);
 
-                        if (remainingToDest > step1 + 0.2f)
+                    Vector3 pedPos = ped.transform.position;
+                    if (bus.IsValid)
+                    {
+                        float dx = pedPos.x - bus.Position.X;
+                        float dz = pedPos.z - bus.Position.Z;
+                        if ((dx * dx) + (dz * dz) > radiusSq)
                         {
-                            float offset2 = Mathf.Min(step2, remainingToDest);
-                            AddPedestrianObstacle(pedPos + dirXZ * offset2, pedRadius);
+                            continue;
+                        }
+                    }
+
+                    PedestrianCrossingPhase phase = ped.CurrentPhase;
+                    if (phase == PedestrianCrossingPhase.KnockedDown)
+                    {
+                        AddPedestrianObstacle(pedPos, 0.95f);
+                        continue;
+                    }
+
+                    Vector3 dirXZ = ped.CurrentCrossingDirectionXZ;
+                    Vector3 toDest = ped.DestinationPoint - pedPos;
+                    toDest.y = 0f;
+                    float remainingToDest = toDest.magnitude;
+                    bool hasDirection = dirXZ.sqrMagnitude > 1e-4f;
+
+                    if (phase == PedestrianCrossingPhase.WaitingAtCurb)
+                    {
+                        AddPedestrianObstacle(pedPos, pedRadius);
+                        if (hasDirection && remainingToDest > 0.25f)
+                        {
+                            float offset = Mathf.Min(waitAhead, remainingToDest);
+                            AddPedestrianObstacle(pedPos + dirXZ * offset, pedRadius);
+                        }
+                    }
+                    else if (phase == PedestrianCrossingPhase.Crossing)
+                    {
+                        AddPedestrianObstacle(pedPos, pedRadius);
+                        if (hasDirection && remainingToDest >= 0.4f)
+                        {
+                            float offset1 = Mathf.Min(step1, remainingToDest);
+                            AddPedestrianObstacle(pedPos + dirXZ * offset1, pedRadius);
+
+                            if (remainingToDest > step1 + 0.2f)
+                            {
+                                float offset2 = Mathf.Min(step2, remainingToDest);
+                                AddPedestrianObstacle(pedPos + dirXZ * offset2, pedRadius);
+                            }
                         }
                     }
                 }

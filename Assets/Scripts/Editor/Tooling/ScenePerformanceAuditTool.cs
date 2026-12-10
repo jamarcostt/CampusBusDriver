@@ -26,7 +26,7 @@ namespace CampusBusDriver.Editor.Tooling
         private const string IntegratedScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
         private const string PcRpAssetPath = "Assets/Settings/PC_RPAsset.asset";
         private const string MinimapRtPath = "Assets/Settings/MinimapRT.renderTexture";
-        private const string CampusStylizedLitPath = "Assets/Shaders/CampusStylizedLit.shader";
+        private const string CampusStylizedLitPath = "Assets/Materials/Shaders/CampusStylizedLit.shader";
         private const string TrafficNetworkAssetPath = "Assets/Data/Traffic/CaceresTrafficNetwork.asset";
         private const string OptimizedModelsDir = "Assets/Models/Optimized/CaceresIntegrated";
         private const float PlayableCorridorRadiusMeters = 40f;

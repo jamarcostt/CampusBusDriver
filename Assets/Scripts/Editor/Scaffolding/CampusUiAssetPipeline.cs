@@ -982,15 +982,15 @@ namespace CampusBusDriver.Editor.Scaffolding
                     Vector2 p = new Vector2(x + 0.5f, y + 0.5f);
 
                     // Gatillos superiores (L/R)
-                    float dTriggerL = SdRoundedBox(p - new Vector2(128f, 328f), new Vector2(28f, 14f), 9f);
-                    float dTriggerR = SdRoundedBox(p - new Vector2(384f, 328f), new Vector2(28f, 14f), 9f);
+                    float dTriggerL = SdRoundedBox(p - new Vector2(128f, 323f), new Vector2(29f, 11f), 10f);
+                    float dTriggerR = SdRoundedBox(p - new Vector2(384f, 323f), new Vector2(29f, 11f), 10f);
                     float dTriggers = Mathf.Min(dTriggerL, dTriggerR);
 
                     // Cuerpo principal: caja central + grips ergonómicos suavizados
-                    float dCenter = SdRoundedBox(p - new Vector2(centerX, 224f), new Vector2(154f, 100f), 64f);
-                    float dGripL = SdUnevenCapsule(p, new Vector2(114f, 236f), new Vector2(76f, 68f), 54f, 38f);
-                    float dGripR = SdUnevenCapsule(p, new Vector2(398f, 236f), new Vector2(436f, 68f), 54f, 38f);
-                    float dBody = SmoothMin(dCenter, Mathf.Min(dGripL, dGripR), 20f);
+                    float dCenter = SdRoundedBox(p - new Vector2(centerX, 227f), new Vector2(176f, 97f), 48f);
+                    float dGripL = SdUnevenCapsule(p, new Vector2(126f, 232f), new Vector2(88f, 68f), 62f, 52f);
+                    float dGripR = SdUnevenCapsule(p, new Vector2(386f, 232f), new Vector2(424f, 68f), 62f, 52f);
+                    float dBody = SmoothMin(dCenter, Mathf.Min(dGripL, dGripR), 22f);
 
                     float aTriggers = Mathf.Clamp01(0.6f - dTriggers);
                     float aBody = Mathf.Clamp01(0.6f - dBody);
@@ -1029,11 +1029,11 @@ namespace CampusBusDriver.Editor.Scaffolding
                     col = Color.Lerp(col, lightControlColor, aFaceBtns);
 
                     // 2 sticks inferiores (aro oscuro + centro claro)
-                    float dStickL = Vector2.Distance(p, new Vector2(192f, 148f));
-                    float dStickR = Vector2.Distance(p, new Vector2(320f, 148f));
+                    float dStickL = Vector2.Distance(p, new Vector2(192f, 166f));
+                    float dStickR = Vector2.Distance(p, new Vector2(320f, 166f));
                     float dStickMin = Mathf.Min(dStickL, dStickR);
-                    float aStickRing = Mathf.Clamp01(0.6f - (dStickMin - 34f)) * aBody;
-                    float aStickCap = Mathf.Clamp01(0.6f - (dStickMin - 20f)) * aBody;
+                    float aStickRing = Mathf.Clamp01(0.6f - (dStickMin - 31f)) * aBody;
+                    float aStickCap = Mathf.Clamp01(0.6f - (dStickMin - 18.5f)) * aBody;
                     col = Color.Lerp(col, accentDarkColor, aStickRing);
                     col = Color.Lerp(col, lightControlColor, aStickCap);
 

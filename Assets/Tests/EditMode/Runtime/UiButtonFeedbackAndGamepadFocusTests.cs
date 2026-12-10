@@ -73,6 +73,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         // a) Auditoría en ambas escenas
+        [Category("Scene")]
         [TestCase(MainMenuScenePath)]
         [TestCase(IntegratedScenePath)]
         public void SceneAudit_AllInteractiveButtonsHaveSingleFeedbackComponent_AndSlidersTogglesHaveFocusRing(string scenePath)
@@ -342,7 +343,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         // e) Navegación explícita en Card_PauseTicket y InputSystem_Actions.inputactions
-        [Test]
+        [Test, Category("Scene")]
         public void PauseTicket_HasExplicit5ButtonCycle_AndInputActionsNavigateHasProperDeadzones()
         {
             Scene scene = OpenForInspection(IntegratedScenePath, out bool openedByTest);
@@ -393,26 +394,41 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(inputAsset, Is.Not.Null, $"No se pudo cargar '{InputActionsAssetPath}'.");
 
             InputAction navigateAction = inputAsset.FindAction("UI/Navigate", throwIfNotFound: true);
+            Assert.That(navigateAction.type, Is.EqualTo(InputActionType.Value), "UI/Navigate debe ser InputActionType.Value.");
+
             bool foundGamepadComposite = false;
-            bool foundJoystickComposite = false;
+            bool foundGamepadLeftStick = false;
             bool foundGamepadDpad = false;
 
             for (int i = 0; i < navigateAction.bindings.Count; i++)
             {
                 InputBinding binding = navigateAction.bindings[i];
+                string path = binding.path ?? string.Empty;
+                string effectivePath = binding.effectivePath ?? string.Empty;
+
+                Assert.That(
+                    path.IndexOf("<Joystick>/stick", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    effectivePath.IndexOf("<Joystick>/stick", StringComparison.OrdinalIgnoreCase) < 0,
+                    Is.True,
+                    $"UI/Navigate no debe tener binding a <Joystick>/stick (encontrado '{path}').");
+
+                Assert.That(
+                    path.IndexOf("<Gamepad>/rightStick", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    effectivePath.IndexOf("<Gamepad>/rightStick", StringComparison.OrdinalIgnoreCase) < 0,
+                    Is.True,
+                    $"UI/Navigate no debe tener binding a <Gamepad>/rightStick (encontrado '{path}').");
+
                 if (binding.isComposite && binding.name == "Gamepad")
                 {
                     foundGamepadComposite = true;
                     Assert.That(binding.processors, Does.Contain("StickDeadzone"),
                         "El composite Gamepad de UI/Navigate debe tener StickDeadzone.");
                 }
-                else if (binding.isComposite && binding.name == "Joystick")
+                else if (path.StartsWith("<Gamepad>/leftStick", StringComparison.OrdinalIgnoreCase))
                 {
-                    foundJoystickComposite = true;
-                    Assert.That(binding.processors, Does.Contain("StickDeadzone"),
-                        "El composite Joystick de UI/Navigate debe tener StickDeadzone.");
+                    foundGamepadLeftStick = true;
                 }
-                else if (binding.path == "<Gamepad>/dpad")
+                else if (string.Equals(path, "<Gamepad>/dpad", StringComparison.OrdinalIgnoreCase))
                 {
                     foundGamepadDpad = true;
                     Assert.That(string.IsNullOrEmpty(binding.processors), Is.True,
@@ -421,7 +437,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             }
 
             Assert.That(foundGamepadComposite, Is.True, "Falta el composite Gamepad en UI/Navigate.");
-            Assert.That(foundJoystickComposite, Is.True, "Falta el composite Joystick en UI/Navigate.");
+            Assert.That(foundGamepadLeftStick, Is.True, "Falta el binding <Gamepad>/leftStick en UI/Navigate.");
             Assert.That(foundGamepadDpad, Is.True, "Falta el binding <Gamepad>/dpad en UI/Navigate.");
         }
 

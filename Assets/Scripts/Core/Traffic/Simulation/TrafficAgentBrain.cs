@@ -32,7 +32,8 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             TrafficSimulationTuning tuning,
             ITrafficRandom rng,
             float deltaTime,
-            int currentTick)
+            int currentTick,
+            bool evaluateTwoAxlePose = true)
         {
             if (state == null || state.Mode == TrafficAgentMode.Inactive)
             {
@@ -91,12 +92,46 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 PlanRouteAhead(state, occupancy, tuning, rng);
             }
 
-            // Velocidad deseada por límite anticipado + curvatura
-            float anticipatedLimitMps = _pathEvaluator.EvaluateAnticipatedSpeedLimitMps(
-                state,
-                tuning.SpeedLookaheadHorizonMeters,
-                tuning.ComfortDecelerationMps2,
-                tuning.MinRoundaboutSpeedLimitKmh);
+            // Velocidad deseada por límite anticipado + curvatura (con time-slicing determinista por VehicleId y tick)
+            bool evalCurveAndLimit = lod == TrafficLodTier.Near ||
+                                     state.LastCurveAndLimitEvalTick < 0 ||
+                                     (lod == TrafficLodTier.Medium
+                                         ? (((currentTick + state.VehicleId) & 1) == 0 || (currentTick - state.LastCurveAndLimitEvalTick) >= 2)
+                                         : (((currentTick + state.VehicleId) & 3) == 0 || (currentTick - state.LastCurveAndLimitEvalTick) >= 4));
+
+            float anticipatedLimitMps;
+            float maxCurvature;
+            float anticipatedCurveSpeedMps;
+            if (evalCurveAndLimit)
+            {
+                anticipatedLimitMps = _pathEvaluator.EvaluateAnticipatedSpeedLimitMps(
+                    state,
+                    tuning.SpeedLookaheadHorizonMeters,
+                    tuning.ComfortDecelerationMps2,
+                    tuning.MinRoundaboutSpeedLimitKmh);
+
+                _pathEvaluator.EvaluateCurveLookahead(
+                    state,
+                    3f,
+                    21f,
+                    tuning.CurvatureAnticipationHorizonMeters,
+                    tuning.MaxLateralAccelerationMps2,
+                    tuning.FreeRoadDecelerationMps2,
+                    out maxCurvature,
+                    out anticipatedCurveSpeedMps,
+                    3f);
+
+                state.CachedAnticipatedLimitMps = anticipatedLimitMps;
+                state.CachedMaxNearCurvature = maxCurvature;
+                state.CachedAnticipatedCurveSpeedMps = anticipatedCurveSpeedMps;
+                state.LastCurveAndLimitEvalTick = currentTick;
+            }
+            else
+            {
+                anticipatedLimitMps = state.CachedAnticipatedLimitMps;
+                maxCurvature = state.CachedMaxNearCurvature;
+                anticipatedCurveSpeedMps = state.CachedAnticipatedCurveSpeedMps;
+            }
 
             bool hasHornUrge = state.HornUrgeRemainingSeconds > 0f;
             float speedFactor = hasHornUrge
@@ -108,7 +143,6 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 desiredSpeedMps += tuning.HornUrgeSpeedBonusKmh / 3.6f;
             }
 
-            float maxCurvature = _pathEvaluator.EstimateMaxCurvatureAhead(state, 3f, 21f, 3f);
             if (maxCurvature > 1e-4f)
             {
                 float curveLimitMps = (float)Math.Sqrt(tuning.MaxLateralAccelerationMps2 / maxCurvature);
@@ -118,11 +152,6 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 }
             }
 
-            float anticipatedCurveSpeedMps = _pathEvaluator.EvaluateAnticipatedCurveSpeedMps(
-                state,
-                tuning.CurvatureAnticipationHorizonMeters,
-                tuning.MaxLateralAccelerationMps2,
-                tuning.FreeRoadDecelerationMps2);
             if (anticipatedCurveSpeedMps < desiredSpeedMps)
             {
                 desiredSpeedMps = anticipatedCurveSpeedMps;
@@ -409,41 +438,65 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             bool brakeLightsOn = state.BrakeLightsActive;
             TrafficTurnSignal turnSignal = ResolveTurnSignal(state, tuning);
 
-            TrafficTwoAxlePose twoAxlePose = _pathEvaluator.EvaluateTwoAxlePose(
-                state,
-                tuning.WheelbaseMeters,
-                state.OrganicLateralOffsetMeters,
-                tuning.TwoAxleBoundarySmoothingMeters,
-                tuning.LaneChangeDurationSeconds);
             state.CurrentLateralOffsetMeters = state.OrganicLateralOffsetMeters;
 
-            float commandSteerDeg = Clamp(
-                twoAxlePose.PreviewSteerAngleDegrees,
-                -tuning.MaxSteerAngleDegrees,
-                tuning.MaxSteerAngleDegrees);
-            if (Math.Abs(commandSteerDeg) < 0.01f && Math.Abs(steerDeg) > 0.01f)
+            TrafficDriveCommand command;
+            if (evaluateTwoAxlePose)
             {
-                commandSteerDeg = steerDeg;
+                TrafficTwoAxlePose twoAxlePose = _pathEvaluator.EvaluateTwoAxlePose(
+                    state,
+                    tuning.WheelbaseMeters,
+                    state.OrganicLateralOffsetMeters,
+                    tuning.TwoAxleBoundarySmoothingMeters,
+                    tuning.LaneChangeDurationSeconds);
+
+                float commandSteerDeg = Clamp(
+                    twoAxlePose.PreviewSteerAngleDegrees,
+                    -tuning.MaxSteerAngleDegrees,
+                    tuning.MaxSteerAngleDegrees);
+                if (Math.Abs(commandSteerDeg) < 0.01f && Math.Abs(steerDeg) > 0.01f)
+                {
+                    commandSteerDeg = steerDeg;
+                }
+
+                state.CurrentSpeedMps = targetSpeedMps;
+                state.CurrentSteerAngleDegrees = commandSteerDeg;
+
+                command = new TrafficDriveCommand(
+                    targetSpeedMps,
+                    idmAccel,
+                    targetPoint,
+                    twoAxlePose.CenterPoint.Y,
+                    commandSteerDeg,
+                    brakeLightsOn,
+                    turnSignal,
+                    false,
+                    lod,
+                    twoAxlePose.CenterPoint,
+                    twoAxlePose.ForwardXZ,
+                    twoAxlePose.PitchDegrees,
+                    twoAxlePose.RearAxlePoint,
+                    twoAxlePose.FrontAxlePoint);
             }
+            else
+            {
+                state.CurrentSpeedMps = targetSpeedMps;
+                state.CurrentSteerAngleDegrees = steerDeg;
 
-            state.CurrentSpeedMps = targetSpeedMps;
-            state.CurrentSteerAngleDegrees = commandSteerDeg;
-
-            var command = new TrafficDriveCommand(
-                targetSpeedMps,
-                idmAccel,
-                targetPoint,
-                twoAxlePose.CenterPoint.Y,
-                commandSteerDeg,
-                brakeLightsOn,
-                turnSignal,
-                false,
-                lod,
-                twoAxlePose.CenterPoint,
-                twoAxlePose.ForwardXZ,
-                twoAxlePose.PitchDegrees,
-                twoAxlePose.RearAxlePoint,
-                twoAxlePose.FrontAxlePoint);
+                command = new TrafficDriveCommand(
+                    targetSpeedMps,
+                    idmAccel,
+                    targetPoint,
+                    state.Position.Y,
+                    steerDeg,
+                    brakeLightsOn,
+                    turnSignal,
+                    false,
+                    lod,
+                    state.Position,
+                    state.ForwardXZ,
+                    0f);
+            }
 
             state.CachedCommand = command;
             return command;

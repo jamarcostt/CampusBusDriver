@@ -236,5 +236,69 @@ namespace CampusBusDriver.Tests.EditMode.Traffic.Simulation
             Assert.That(yieldingCar.HornUrgeRemainingSeconds, Is.EqualTo(4.5f).Within(0.01f),
                 "Debe notificar también a coches en TrafficAgentMode.Yielding.");
         }
+
+        [Test]
+        public void Step_PedestrianOnTransition_BrakesTransitioningVehicleViaSpatialHashProjection()
+        {
+            TrafficLaneDefinition laneA = TrafficSimulationTestHelpers.CreateStraightLane(
+                "Lane_A", "Zone_T", TrafficDirectionKind.Ida, 0, 1,
+                new TrafficPoint3(0f, 0f, 0f), new TrafficPoint3(0f, 0f, 1f), 50f, 5f, 50f);
+            TrafficLaneDefinition laneB = TrafficSimulationTestHelpers.CreateStraightLane(
+                "Lane_B", "Zone_T", TrafficDirectionKind.Ida, 0, 1,
+                new TrafficPoint3(0f, 0f, 70f), new TrafficPoint3(0f, 0f, 1f), 50f, 5f, 50f);
+
+            TrafficLaneTransition transition = TrafficSimulationTestHelpers.CreateTransition(
+                laneA, laneA.Samples.Count - 1, laneB, 0, TrafficTransitionKind.Continuation);
+
+            var graph = new TrafficNetworkGraph(
+                new[] { laneA, laneB },
+                new[] { transition },
+                Array.Empty<TrafficValidationDiagnostic>());
+
+            var coordinator = new TrafficSimulationStepCoordinator(graph, TrafficSimulationTuning.Default);
+            var evaluator = new TrafficPathEvaluator(graph);
+            var rng = new SeededTrafficRandom(42);
+
+            TrafficVehicleState car = TrafficSimulationTestHelpers.SpawnStateOnLane(
+                1, evaluator, laneA, laneA.TotalLengthMeters, initialSpeedMps: 10f);
+            car.ActiveTransition = transition;
+            car.DistanceAlongTransitionMeters = 2f;
+            car.Position = new TrafficPoint3(0f, 0f, 52f);
+            car.ForwardXZ = new TrafficPoint3(0f, 0f, 1f);
+
+            var pedestrian = new TrafficObstacleSnapshot(
+                isActive: true,
+                position: new TrafficPoint3(0f, 0f, 60f),
+                radiusMeters: 0.6f,
+                speedMps: 0f,
+                isPedestrian: true);
+
+            var pool = new List<TrafficVehicleState> { car };
+            var bus = new TrafficBusSnapshot(false, TrafficPoint3.Zero, new TrafficPoint3(0f, 0f, 1f), 0f);
+            var despawns = new List<TrafficDespawnEvent>();
+            var spawns = new List<TrafficSpawnCandidate>();
+
+            for (int tick = 0; tick < 30; tick++)
+            {
+                coordinator.Step(
+                    pool,
+                    bus,
+                    new[] { pedestrian },
+                    rng,
+                    deltaTime: 0.05f,
+                    currentTick: tick,
+                    isVisibleToCamera: _ => true,
+                    despawnEvents: despawns,
+                    spawnCandidates: spawns,
+                    availablePoolSlots: 0,
+                    isInitialPrepopulate: false,
+                    advancePositionsInCore: true);
+            }
+
+            Assert.That(car.CurrentSpeedMps, Is.LessThan(4.0f),
+                "El vehículo en transición debe frenar ante un peatón proyectado sobre la transición mediante AABB/spatial hash.");
+            Assert.That(car.Position.Z, Is.LessThan(60f),
+                "El vehículo debe detenerse o frenar antes de alcanzar al peatón en Z=60.");
+        }
     }
 }

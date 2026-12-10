@@ -50,6 +50,14 @@ namespace CampusBusDriver.Runtime.UI.Components
         public bool IsHovered => _isHovered;
         public bool IsPointerDown => _isPointerDown;
         public bool IsSelected => _isSelected;
+        public bool IsIdle =>
+            _initialized &&
+            !_isHovered &&
+            !_isPointerDown &&
+            !_isSelected &&
+            !_simulatedHover &&
+            _clickPulseRemaining <= 0f &&
+            Mathf.Approximately(_currentScale, 1f);
 
         public void Initialize(Component owner, Button button, CampusUiThemeAsset theme)
         {

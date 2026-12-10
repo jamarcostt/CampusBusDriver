@@ -42,7 +42,7 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private MinimapGpsLineGraphic _gpsLineGraphic;
         [SerializeField] private Color _gpsLineColor = new Color(1f, 0.86f, 0.12f, 0.96f);
         [SerializeField, Min(1f)] private float _gpsLineWidthPx = 4.2f;
-        [SerializeField, Min(0.5f)] private float _gpsRecomputeDistanceMeters = 4.0f;
+        [SerializeField, Min(0.5f)] private float _gpsRecomputeDistanceMeters = 8.0f;
         [SerializeField, Min(1f)] private float _gpsArrivalClearDistanceMeters = 14.0f;
 
         private readonly List<(StopZoneTrigger trigger, RectTransform blip)> _stopBlips =
@@ -57,6 +57,14 @@ namespace CampusBusDriver.Runtime.UI
         private int _lastGpsStopIndex = int.MinValue;
         private Vector3 _lastGpsComputePos;
         private bool _hasGpsRoute;
+        private bool _hasGpsUiPoints;
+        private Vector3 _lastGpsUiPos;
+        private float _lastGpsUiYaw;
+        private Vector2 _lastGpsUiRectSize;
+        private bool _hasUpdatedBlipsOnce;
+        private Vector3 _lastBlipsPos;
+        private float _lastBlipsYaw;
+        private Vector2 _lastBlipsRectSize;
 
         private Texture2D _arrowTexture;
         private Sprite _arrowSprite;
@@ -405,14 +413,22 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_sessionController == null || _trafficAnchor == null)
             {
-                _gpsLineGraphic.ClearPoints();
+                if (_hasGpsUiPoints)
+                {
+                    _hasGpsUiPoints = false;
+                    _gpsLineGraphic.ClearPoints();
+                }
                 return;
             }
 
             int nextStopIndex = _sessionController.NextExpectedStopIndex;
             if (!_stopTriggersByIndex.TryGetValue(nextStopIndex, out StopZoneTrigger stopTrigger) || stopTrigger == null)
             {
-                _gpsLineGraphic.ClearPoints();
+                if (_hasGpsUiPoints)
+                {
+                    _hasGpsUiPoints = false;
+                    _gpsLineGraphic.ClearPoints();
+                }
                 return;
             }
 
@@ -426,7 +442,11 @@ namespace CampusBusDriver.Runtime.UI
                 _lastGpsStopIndex = nextStopIndex;
                 _hasGpsRoute = false;
                 _gpsWorldWaypoints.Clear();
-                _gpsLineGraphic.ClearPoints();
+                if (_hasGpsUiPoints)
+                {
+                    _hasGpsUiPoints = false;
+                    _gpsLineGraphic.ClearPoints();
+                }
                 return;
             }
 
@@ -437,13 +457,18 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_cachedTrafficGraph == null || _cachedTrafficGraph.Lanes.Count == 0)
             {
-                _gpsLineGraphic.ClearPoints();
+                if (_hasGpsUiPoints)
+                {
+                    _hasGpsUiPoints = false;
+                    _gpsLineGraphic.ClearPoints();
+                }
                 return;
             }
 
             float recomputeDistSq = _gpsRecomputeDistanceMeters * _gpsRecomputeDistanceMeters;
             bool stopChanged = nextStopIndex != _lastGpsStopIndex;
             bool movedEnough = !_hasGpsRoute || (targetPos - _lastGpsComputePos).sqrMagnitude >= recomputeDistSq;
+            bool routeRecomputed = false;
 
             if (stopChanged || movedEnough)
             {
@@ -455,15 +480,30 @@ namespace CampusBusDriver.Runtime.UI
                     new TrafficPoint3(targetForward.x, 0f, targetForward.z),
                     new TrafficPoint3(stopTrigger.transform.position.x, stopTrigger.transform.position.y, stopTrigger.transform.position.z),
                     _gpsWorldWaypoints);
+                routeRecomputed = true;
             }
 
             if (!_hasGpsRoute || _gpsWorldWaypoints.Count < 2)
             {
-                _gpsLineGraphic.ClearPoints();
+                if (_hasGpsUiPoints)
+                {
+                    _hasGpsUiPoints = false;
+                    _gpsLineGraphic.ClearPoints();
+                }
                 return;
             }
 
             Rect rect = _markersContainer.rect;
+            Vector2 rectSize = rect.size;
+            if (!routeRecomputed &&
+                _hasGpsUiPoints &&
+                (targetPos - _lastGpsUiPos).sqrMagnitude < 0.0225f &&
+                Mathf.Abs(Mathf.DeltaAngle(cameraYawDeg, _lastGpsUiYaw)) < 0.4f &&
+                rectSize == _lastGpsUiRectSize)
+            {
+                return;
+            }
+
             float halfW = rect.width * 0.5f;
             float halfH = rect.height * 0.5f;
             float worldHalfSpan = Mathf.Max(1f, _orthographicSize);
@@ -484,6 +524,10 @@ namespace CampusBusDriver.Runtime.UI
                 _gpsUiPoints.Add(new Vector2((rx / worldHalfSpan) * halfW, (rz / worldHalfSpan) * halfH));
             }
 
+            _hasGpsUiPoints = true;
+            _lastGpsUiPos = targetPos;
+            _lastGpsUiYaw = cameraYawDeg;
+            _lastGpsUiRectSize = rectSize;
             _gpsLineGraphic.SetPoints(_gpsUiPoints);
         }
 
@@ -495,6 +539,20 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             Rect rect = _markersContainer.rect;
+            Vector2 rectSize = rect.size;
+            if (_hasUpdatedBlipsOnce &&
+                (targetPos - _lastBlipsPos).sqrMagnitude < 0.0225f &&
+                Mathf.Abs(Mathf.DeltaAngle(cameraYawDeg, _lastBlipsYaw)) < 0.4f &&
+                rectSize == _lastBlipsRectSize)
+            {
+                return;
+            }
+
+            _hasUpdatedBlipsOnce = true;
+            _lastBlipsPos = targetPos;
+            _lastBlipsYaw = cameraYawDeg;
+            _lastBlipsRectSize = rectSize;
+
             float halfW = rect.width * 0.5f;
             float halfH = rect.height * 0.5f;
             float worldHalfSpan = Mathf.Max(1f, _orthographicSize);
@@ -519,7 +577,10 @@ namespace CampusBusDriver.Runtime.UI
                 float ny = rz / worldHalfSpan;
 
                 bool inView = Mathf.Abs(nx) <= 0.96f && Mathf.Abs(ny) <= 0.96f;
-                blip.gameObject.SetActive(inView);
+                if (blip.gameObject.activeSelf != inView)
+                {
+                    blip.gameObject.SetActive(inView);
+                }
                 if (inView)
                 {
                     blip.anchoredPosition = new Vector2(nx * halfW, ny * halfH);

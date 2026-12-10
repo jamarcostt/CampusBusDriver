@@ -438,6 +438,9 @@ namespace CampusBusDriver.Editor.Scaffolding
             rt.anchoredPosition = new Vector2(0f, 80f);
             rt.sizeDelta = new Vector2(1400f, 110f);
 
+            Canvas panelCanvas = panelGo.AddComponent<Canvas>();
+            panelCanvas.overrideSorting = false;
+
             promptGroup = panelGo.AddComponent<CanvasGroup>();
             promptGroup.blocksRaycasts = false;
             promptGroup.interactable = false;
@@ -752,6 +755,9 @@ namespace CampusBusDriver.Editor.Scaffolding
             panelRt.pivot = new Vector2(1f, 1f);
             panelRt.anchoredPosition = new Vector2(-24f, -20f);
             panelRt.sizeDelta = new Vector2(212f, 212f);
+
+            Canvas panelCanvas = panelGo.AddComponent<Canvas>();
+            panelCanvas.overrideSorting = false;
 
             GameObject animRootGo = CreateUiObject("Clock_AnimRoot", panelGo.transform);
             RectTransform animRootRt = animRootGo.GetComponent<RectTransform>();
@@ -3062,6 +3068,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(24f, 0f),
                 new Vector2(46f, 46f),
                 22f);
+            backButton.navigation = new Navigation { mode = Navigation.Mode.None };
 
             GameObject titleLedGo = CreateUiObject("Display_HelpTitleLed", headerBar.transform);
             RectTransform titleLedRt = titleLedGo.GetComponent<RectTransform>();

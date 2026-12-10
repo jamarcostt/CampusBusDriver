@@ -271,6 +271,7 @@ namespace CampusBusDriver.Editor.Tooling
                 {
                     GameObject shiftInfoGo = DrivingHudScaffoldBuilder.EnsureShiftInfoPanelInHud(canvasHud, theme);
                     shiftInfoUpdated = shiftInfoGo != null;
+                    EnsureHudSubCanvases(canvasHud);
                 }
 
                 caceresSaved = EditorSceneManager.SaveScene(caceresScene);
@@ -279,6 +280,83 @@ namespace CampusBusDriver.Editor.Tooling
             AssetDatabase.SaveAssets();
 
             return $"{{\"ok\":true,\"mainMenuSaved\":{(mainMenuSaved ? "true" : "false")},\"mainMenuButtonsUpdated\":{mainMenuButtonsUpdated},\"caceresSaved\":{(caceresSaved ? "true" : "false")},\"pauseButtonsUpdated\":{pauseButtonsUpdated},\"shiftInfoUpdated\":{(shiftInfoUpdated ? "true" : "false")}}}";
+        }
+
+        private static readonly string[] SubCanvasPanelNames =
+        {
+            "Panel_Minimap",
+            "Panel_ShiftClock",
+            "Panel_RepositionNotification",
+            "Panel_ShiftInfo"
+        };
+
+        /// <summary>
+        /// Punto de entrada sin parámetros para Unity batchmode (-executeMethod).
+        /// </summary>
+        public static void PatchIntegratedHudSubCanvasesBatch()
+        {
+            string result = PatchIntegratedHudSubCanvases();
+            Debug.Log($"[UiFixesSyncTool] PatchIntegratedHudSubCanvasesBatch: {result}");
+        }
+
+        /// <summary>
+        /// Parchea quirúrgicamente los 4 sub-Canvases del HUD en CaceresCampusIntegrated.unity
+        /// sin reconstruir Canvas_HUD completo.
+        /// </summary>
+        public static string PatchIntegratedHudSubCanvases(string argsJson = null)
+        {
+            if (!System.IO.File.Exists(CaceresScenePath))
+            {
+                return "{\"ok\":false,\"error\":\"CaceresCampusIntegrated.unity not found\"}";
+            }
+
+            Scene caceresScene = EditorSceneManager.OpenScene(CaceresScenePath, OpenSceneMode.Single);
+            if (!caceresScene.IsValid() || !caceresScene.isLoaded)
+            {
+                return "{\"ok\":false,\"error\":\"CaceresCampusIntegrated.unity not found\"}";
+            }
+
+            Transform canvasHud = FindTransformByPathOrName(caceresScene, "Canvas_HUD", "Canvas_HUD");
+            if (canvasHud == null)
+            {
+                return "{\"ok\":false,\"error\":\"Canvas_HUD not found\"}";
+            }
+
+            int patchedCount = EnsureHudSubCanvases(canvasHud);
+            bool saved = EditorSceneManager.SaveScene(caceresScene);
+            return $"{{\"ok\":true,\"patchedCount\":{patchedCount},\"saved\":{(saved ? "true" : "false")}}}";
+        }
+
+        private static int EnsureHudSubCanvases(Transform canvasHud)
+        {
+            if (canvasHud == null)
+            {
+                return 0;
+            }
+
+            int count = 0;
+            for (int i = 0; i < SubCanvasPanelNames.Length; i++)
+            {
+                Transform panelTf = canvasHud.Find(SubCanvasPanelNames[i]);
+                if (panelTf == null)
+                {
+                    continue;
+                }
+
+                GameObject panelGo = panelTf.gameObject;
+                Canvas subCanvas = panelGo.GetComponent<Canvas>();
+                if (subCanvas == null)
+                {
+                    subCanvas = panelGo.AddComponent<Canvas>();
+                }
+
+                subCanvas.overrideSorting = false;
+                DestroyComponentIfExists<GraphicRaycaster>(panelGo);
+                EditorUtility.SetDirty(panelGo);
+                count++;
+            }
+
+            return count;
         }
 
         private static void DestroyComponentIfExists<T>(GameObject target) where T : Component

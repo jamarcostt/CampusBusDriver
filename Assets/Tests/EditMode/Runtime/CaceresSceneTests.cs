@@ -19,7 +19,7 @@ using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
 {
-    [TestFixture]
+    [TestFixture, Category("Scene")]
     public class CaceresSceneTests
     {
         private const string ScenePath = "Assets/Scenes/CaceresCampusScene.unity";
@@ -28,8 +28,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         private Scene _loadedScene;
         private bool _openedByTest;
 
-        [SetUp]
-        public void SetUp()
+        [OneTimeSetUp]
+        public void OneTimeSetUp()
         {
             _openedByTest = false;
             _loadedScene = SceneManager.GetSceneByPath(ScenePath);
@@ -51,8 +51,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 $"La escena '{ScenePath}' no pudo cargarse en EditMode.");
         }
 
-        [TearDown]
-        public void TearDown()
+        [OneTimeTearDown]
+        public void OneTimeTearDown()
         {
             if (_openedByTest && _loadedScene.IsValid() && _loadedScene.isLoaded)
             {

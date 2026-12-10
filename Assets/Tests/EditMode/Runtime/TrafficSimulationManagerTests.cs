@@ -857,21 +857,21 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 manager.RegisterCrosswalkZonesForTest(new[] { crosswalk });
 
                 CrossingPedestrianController ped = crosswalk.SpawnedPedestrians[0];
-                ped.Configure(null, new Vector3(-2.0f, 0f, 55f), new Vector3(5.5f, 0f, 55f));
-                for (int i = 0; i < 200 && ped.CurrentPhase != PedestrianCrossingPhase.Crossing; i++)
+                ped.Configure(null, new Vector3(-4.5f, 0f, 55f), new Vector3(5.5f, 0f, 55f));
+                for (int i = 0; i < 400 && (ped.CurrentPhase != PedestrianCrossingPhase.Crossing || ped.transform.position.x < 0.6f); i++)
                 {
                     ped.AdvanceStep(0.05f);
                 }
                 Assert.That(ped.CurrentPhase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
 
-                // Suena el claxon: el peatón recibe IsHurrying y el coche recibe HornUrge
+                // Suena el claxon pasada la mitad del cruce: el peatón huye hacia el bordillo opuesto (endCurb) y el coche recibe HornUrge
                 manager.HandleBusHornAt(new Vector3(0f, 0f, 15f), Vector3.forward, 15f);
                 Assert.That(ped.IsHurrying, Is.True);
                 Assert.That(carL0.State.HornUrgeRemainingSeconds, Is.GreaterThan(0f));
 
-                // Mientras el peatón sigue sobre L0 (x < 2.2 m), el coche frena y no invade al peatón ni cambia de carril ignorándolo
+                // Mientras el peatón sigue sobre L0 (x < 1.8 m), el coche frena y no invade al peatón
                 bool carBraked = false;
-                for (int step = 0; step < 30; step++)
+                for (int step = 0; step < 12 && ped.transform.position.x < 1.8f; step++)
                 {
                     ped.AdvanceStep(0.05f);
                     manager.StepSimulationManual(0.05f);

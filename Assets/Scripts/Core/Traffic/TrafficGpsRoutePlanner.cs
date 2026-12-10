@@ -66,11 +66,109 @@ namespace CampusBusDriver.Core.Traffic
             }
         }
 
+        private readonly struct HeapEntry
+        {
+            public readonly GraphNode Node;
+            public readonly float GCost;
+            public readonly float FCost;
+
+            public HeapEntry(GraphNode node, float gCost, float fCost)
+            {
+                Node = node;
+                GCost = gCost;
+                FCost = fCost;
+            }
+        }
+
+        private readonly struct LaneBoundsXZ
+        {
+            public readonly bool IsValid;
+            public readonly float MinX;
+            public readonly float MaxX;
+            public readonly float MinZ;
+            public readonly float MaxZ;
+
+            public LaneBoundsXZ(bool isValid, float minX, float maxX, float minZ, float maxZ)
+            {
+                IsValid = isValid;
+                MinX = minX;
+                MaxX = maxX;
+                MinZ = minZ;
+                MaxZ = maxZ;
+            }
+
+            public bool ContainsWithPadding(TrafficPoint3 p, float pad)
+            {
+                return IsValid && p.X >= MinX - pad && p.X <= MaxX + pad && p.Z >= MinZ - pad && p.Z <= MaxZ + pad;
+            }
+
+            public float MinDistSqrXZ(TrafficPoint3 p)
+            {
+                float dx = 0f;
+                if (p.X < MinX) dx = MinX - p.X;
+                else if (p.X > MaxX) dx = p.X - MaxX;
+
+                float dz = 0f;
+                if (p.Z < MinZ) dz = MinZ - p.Z;
+                else if (p.Z > MaxZ) dz = p.Z - MaxZ;
+
+                return dx * dx + dz * dz;
+            }
+        }
+
+        private readonly struct GoalCacheKey : IEquatable<GoalCacheKey>
+        {
+            public readonly float X;
+            public readonly float Z;
+
+            public GoalCacheKey(float x, float z)
+            {
+                X = x;
+                Z = z;
+            }
+
+            public bool Equals(GoalCacheKey other) => X == other.X && Z == other.Z;
+            public override bool Equals(object obj) => obj is GoalCacheKey other && Equals(other);
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    return (X.GetHashCode() * 397) ^ Z.GetHashCode();
+                }
+            }
+        }
+
+        private readonly struct CachedGoalData
+        {
+            public readonly Dictionary<string, GoalCandidate> Candidates;
+            public readonly float MaxSnapDistanceMeters;
+
+            public CachedGoalData(Dictionary<string, GoalCandidate> candidates, float maxSnapDistanceMeters)
+            {
+                Candidates = candidates;
+                MaxSnapDistanceMeters = maxSnapDistanceMeters;
+            }
+        }
+
         private const float DefaultMaxSnapDistanceMeters = 60f;
+        private const float DefaultMaxSnapDistanceMetersSq = DefaultMaxSnapDistanceMeters * DefaultMaxSnapDistanceMeters;
         private const float DirectArrivalDistanceMeters = 12f;
+        private const float DirectArrivalDistanceMetersSq = DirectArrivalDistanceMeters * DirectArrivalDistanceMeters;
         private const float HeadingAlignmentThreshold = 0.20f;
         private const float WrongHeadingPenaltyMeters = 35f;
         private const float MinPointSpacingSqXZ = 0.25f;
+        private const int MaxGoalCacheEntries = 64;
+
+        private readonly Dictionary<GraphNode, float> _distByNode = new Dictionary<GraphNode, float>(256);
+        private readonly Dictionary<GraphNode, PrevStep> _prevByNode = new Dictionary<GraphNode, PrevStep>(256);
+        private readonly HashSet<GraphNode> _visited = new HashSet<GraphNode>();
+        private readonly List<HeapEntry> _openHeap = new List<HeapEntry>(256);
+        private readonly List<(string laneId, int sampleIndex, float distSqr)> _perLaneNearest = new List<(string, int, float)>(32);
+        private readonly List<(GraphNode from, int toSample, bool wrapped, TrafficLaneTransition tr)> _reconstructSteps = new List<(GraphNode, int, bool, TrafficLaneTransition)>(32);
+        private readonly Dictionary<GoalCacheKey, CachedGoalData> _goalCache = new Dictionary<GoalCacheKey, CachedGoalData>(16);
+
+        private TrafficNetworkGraph _cachedGraph;
+        private LaneBoundsXZ[] _cachedLaneBounds;
 
         /// <summary>
         /// Calcula una polilínea de puntos 3D siguiendo carriles y transiciones válidas
@@ -95,32 +193,38 @@ namespace CampusBusDriver.Core.Traffic
                 return false;
             }
 
-            if (DistanceXZ(startPosition, goalPosition) <= DirectArrivalDistanceMeters)
+            if (DistanceSqrXZ(startPosition, goalPosition) <= DirectArrivalDistanceMetersSq)
             {
                 AddWaypointFiltered(outWaypoints, startPosition);
                 AddWaypointFiltered(outWaypoints, goalPosition);
                 return outWaypoints.Count >= 2;
             }
 
+            EnsureGraphCache(graph);
+
             if (!TryFindStartNode(graph, startPosition, startForwardXZ, out GraphNode startNode))
             {
                 return false;
             }
 
-            Dictionary<string, GoalCandidate> goalCandidates = FindGoalCandidates(graph, goalPosition);
+            CachedGoalData goalData = GetOrBuildGoalCandidates(graph, goalPosition);
+            Dictionary<string, GoalCandidate> goalCandidates = goalData.Candidates;
             if (goalCandidates.Count == 0)
             {
                 return false;
             }
 
-            var distByNode = new Dictionary<GraphNode, float>(128);
-            var prevByNode = new Dictionary<GraphNode, PrevStep>(128);
-            var visited = new HashSet<GraphNode>();
-            var openList = new List<(GraphNode node, float cost)>(128);
+            float maxGoalSnapDist = goalData.MaxSnapDistanceMeters;
 
-            distByNode[startNode] = 0f;
-            prevByNode[startNode] = new PrevStep(false, default, null, false);
-            openList.Add((startNode, 0f));
+            _distByNode.Clear();
+            _prevByNode.Clear();
+            _visited.Clear();
+            _openHeap.Clear();
+
+            float startH = ComputeHeuristicMeters(graph, startNode, goalPosition, maxGoalSnapDist);
+            _distByNode[startNode] = 0f;
+            _prevByNode[startNode] = new PrevStep(false, default, null, false);
+            HeapPush(_openHeap, new HeapEntry(startNode, 0f, startH));
 
             bool foundGoal = false;
             float bestGoalCost = float.MaxValue;
@@ -128,32 +232,24 @@ namespace CampusBusDriver.Core.Traffic
             int bestGoalSampleIndex = -1;
             bool bestGoalWrapped = false;
 
-            while (openList.Count > 0)
+            while (_openHeap.Count > 0)
             {
-                int minIdx = 0;
-                float minCost = openList[0].cost;
-                for (int i = 1; i < openList.Count; i++)
+                HeapEntry top = HeapPop(_openHeap);
+                if (top.FCost >= bestGoalCost)
                 {
-                    if (openList[i].cost < minCost)
-                    {
-                        minCost = openList[i].cost;
-                        minIdx = i;
-                    }
+                    break;
                 }
 
-                GraphNode current = openList[minIdx].node;
-                openList.RemoveAt(minIdx);
-
-                if (visited.Contains(current))
+                GraphNode current = top.Node;
+                if (!_visited.Add(current))
                 {
                     continue;
                 }
 
-                visited.Add(current);
-
+                float minCost = top.GCost;
                 if (minCost >= bestGoalCost)
                 {
-                    break;
+                    continue;
                 }
 
                 if (!graph.TryGetLane(current.LaneId, out TrafficLaneDefinition lane) ||
@@ -201,16 +297,23 @@ namespace CampusBusDriver.Core.Traffic
                     }
 
                     var nextNode = new GraphNode(tr.ToLaneId, tr.ToSampleIndex);
-                    if (visited.Contains(nextNode))
+                    if (_visited.Contains(nextNode))
                     {
                         continue;
                     }
 
-                    if (!distByNode.TryGetValue(nextNode, out float existingCost) || nextCost < existingCost)
+                    if (!_distByNode.TryGetValue(nextNode, out float existingCost) || nextCost < existingCost)
                     {
-                        distByNode[nextNode] = nextCost;
-                        prevByNode[nextNode] = new PrevStep(true, current, tr, wrapped);
-                        openList.Add((nextNode, nextCost));
+                        float nextH = ComputeHeuristicMeters(graph, nextNode, goalPosition, maxGoalSnapDist);
+                        float nextF = nextCost + nextH;
+                        if (nextF >= bestGoalCost)
+                        {
+                            continue;
+                        }
+
+                        _distByNode[nextNode] = nextCost;
+                        _prevByNode[nextNode] = new PrevStep(true, current, tr, wrapped);
+                        HeapPush(_openHeap, new HeapEntry(nextNode, nextCost, nextF));
                     }
                 }
             }
@@ -227,13 +330,69 @@ namespace CampusBusDriver.Core.Traffic
                 bestGoalPrevNode,
                 bestGoalSampleIndex,
                 bestGoalWrapped,
-                prevByNode,
                 outWaypoints);
 
             return outWaypoints.Count >= 2;
         }
 
-        private static bool TryFindStartNode(
+        private void EnsureGraphCache(TrafficNetworkGraph graph)
+        {
+            if (ReferenceEquals(_cachedGraph, graph) && _cachedLaneBounds != null)
+            {
+                return;
+            }
+
+            _cachedGraph = graph;
+            _goalCache.Clear();
+
+            IReadOnlyList<TrafficLaneDefinition> lanes = graph.Lanes;
+            _cachedLaneBounds = new LaneBoundsXZ[lanes.Count];
+            for (int l = 0; l < lanes.Count; l++)
+            {
+                TrafficLaneDefinition lane = lanes[l];
+                if (lane == null || lane.Samples == null || lane.Samples.Count == 0)
+                {
+                    _cachedLaneBounds[l] = default;
+                    continue;
+                }
+
+                float minX = float.MaxValue;
+                float maxX = float.MinValue;
+                float minZ = float.MaxValue;
+                float maxZ = float.MinValue;
+
+                for (int s = 0; s < lane.Samples.Count; s++)
+                {
+                    TrafficPoint3 p = lane.Samples[s].Position;
+                    if (p.X < minX) minX = p.X;
+                    if (p.X > maxX) maxX = p.X;
+                    if (p.Z < minZ) minZ = p.Z;
+                    if (p.Z > maxZ) maxZ = p.Z;
+                }
+
+                _cachedLaneBounds[l] = new LaneBoundsXZ(true, minX, maxX, minZ, maxZ);
+            }
+        }
+
+        private static float ComputeHeuristicMeters(
+            TrafficNetworkGraph graph,
+            GraphNode node,
+            TrafficPoint3 goalPosition,
+            float maxGoalSnapDist)
+        {
+            if (!graph.TryGetLane(node.LaneId, out TrafficLaneDefinition lane) ||
+                lane.Samples == null ||
+                node.SampleIndex < 0 ||
+                node.SampleIndex >= lane.Samples.Count)
+            {
+                return 0f;
+            }
+
+            float dist = DistanceXZ(lane.Samples[node.SampleIndex].Position, goalPosition) - maxGoalSnapDist;
+            return dist > 0f ? dist : 0f;
+        }
+
+        private bool TryFindStartNode(
             TrafficNetworkGraph graph,
             TrafficPoint3 pos,
             TrafficPoint3 forwardXZ,
@@ -246,35 +405,26 @@ namespace CampusBusDriver.Core.Traffic
             GraphNode bestAligned = default;
             bool foundAligned = false;
 
-            float bestAnyScore = float.MaxValue;
-            GraphNode bestAny = default;
-            bool foundAny = false;
-
             IReadOnlyList<TrafficLaneDefinition> lanes = graph.Lanes;
             for (int l = 0; l < lanes.Count; l++)
             {
-                TrafficLaneDefinition lane = lanes[l];
-                if (lane == null || lane.Samples == null || lane.Samples.Count == 0)
+                if (!_cachedLaneBounds[l].ContainsWithPadding(pos, DefaultMaxSnapDistanceMeters))
                 {
                     continue;
                 }
 
-                for (int s = 0; s < lane.Samples.Count; s++)
+                TrafficLaneDefinition lane = lanes[l];
+                IReadOnlyList<TrafficLaneSample> samples = lane.Samples;
+                for (int s = 0; s < samples.Count; s++)
                 {
-                    TrafficLaneSample sample = lane.Samples[s];
-                    float dist = DistanceXZ(pos, sample.Position);
-                    if (dist < bestAnyScore)
-                    {
-                        bestAnyScore = dist;
-                        bestAny = new GraphNode(lane.LaneId, s);
-                        foundAny = true;
-                    }
-
-                    if (dist > DefaultMaxSnapDistanceMeters)
+                    TrafficLaneSample sample = samples[s];
+                    float distSqr = DistanceSqrXZ(pos, sample.Position);
+                    if (distSqr > DefaultMaxSnapDistanceMetersSq)
                     {
                         continue;
                     }
 
+                    float dist = (float)Math.Sqrt(distSqr);
                     float headingPenalty = 0f;
                     if (hasHeading)
                     {
@@ -300,68 +450,158 @@ namespace CampusBusDriver.Core.Traffic
                 return true;
             }
 
-            startNode = bestAny;
-            return foundAny;
-        }
-
-        private static Dictionary<string, GoalCandidate> FindGoalCandidates(
-            TrafficNetworkGraph graph,
-            TrafficPoint3 goalPos)
-        {
-            var perLaneNearest = new List<(string laneId, int sampleIndex, float dist)>(16);
-            IReadOnlyList<TrafficLaneDefinition> lanes = graph.Lanes;
-
+            float bestAnyDistSqr = float.MaxValue;
+            GraphNode bestAny = default;
+            bool foundAny = false;
             for (int l = 0; l < lanes.Count; l++)
             {
-                TrafficLaneDefinition lane = lanes[l];
-                if (lane == null || lane.Samples == null || lane.Samples.Count == 0)
+                if (!_cachedLaneBounds[l].IsValid || _cachedLaneBounds[l].MinDistSqrXZ(pos) >= bestAnyDistSqr)
                 {
                     continue;
                 }
 
-                float bestDist = float.MaxValue;
-                int bestSample = -1;
-                for (int s = 0; s < lane.Samples.Count; s++)
+                TrafficLaneDefinition lane = lanes[l];
+                IReadOnlyList<TrafficLaneSample> samples = lane.Samples;
+                for (int s = 0; s < samples.Count; s++)
                 {
-                    float d = DistanceXZ(goalPos, lane.Samples[s].Position);
-                    if (d < bestDist)
+                    float distSqr = DistanceSqrXZ(pos, samples[s].Position);
+                    if (distSqr < bestAnyDistSqr)
                     {
-                        bestDist = d;
+                        bestAnyDistSqr = distSqr;
+                        bestAny = new GraphNode(lane.LaneId, s);
+                        foundAny = true;
+                    }
+                }
+            }
+
+            startNode = bestAny;
+            return foundAny;
+        }
+
+        private CachedGoalData GetOrBuildGoalCandidates(
+            TrafficNetworkGraph graph,
+            TrafficPoint3 goalPos)
+        {
+            var key = new GoalCacheKey(goalPos.X, goalPos.Z);
+            if (_goalCache.TryGetValue(key, out CachedGoalData cached))
+            {
+                return cached;
+            }
+
+            _perLaneNearest.Clear();
+            IReadOnlyList<TrafficLaneDefinition> lanes = graph.Lanes;
+
+            for (int l = 0; l < lanes.Count; l++)
+            {
+                if (!_cachedLaneBounds[l].IsValid)
+                {
+                    continue;
+                }
+
+                TrafficLaneDefinition lane = lanes[l];
+                IReadOnlyList<TrafficLaneSample> samples = lane.Samples;
+                float bestDistSqr = float.MaxValue;
+                int bestSample = -1;
+                for (int s = 0; s < samples.Count; s++)
+                {
+                    float dSqr = DistanceSqrXZ(goalPos, samples[s].Position);
+                    if (dSqr < bestDistSqr)
+                    {
+                        bestDistSqr = dSqr;
                         bestSample = s;
                     }
                 }
 
                 if (bestSample >= 0)
                 {
-                    perLaneNearest.Add((lane.LaneId, bestSample, bestDist));
+                    _perLaneNearest.Add((lane.LaneId, bestSample, bestDistSqr));
                 }
             }
 
-            perLaneNearest.Sort((a, b) => a.dist.CompareTo(b.dist));
+            _perLaneNearest.Sort((a, b) => a.distSqr.CompareTo(b.distSqr));
 
-            var candidates = new Dictionary<string, GoalCandidate>(StringComparer.Ordinal);
-            if (perLaneNearest.Count == 0)
+            var candidates = new Dictionary<string, GoalCandidate>(8, StringComparer.Ordinal);
+            if (_perLaneNearest.Count == 0)
             {
-                return candidates;
+                return new CachedGoalData(candidates, 0f);
             }
 
-            float threshold = Math.Max(22f, perLaneNearest[0].dist + 14f);
-            int maxCandidates = Math.Min(6, perLaneNearest.Count);
-            for (int i = 0; i < perLaneNearest.Count; i++)
+            float minDist = (float)Math.Sqrt(_perLaneNearest[0].distSqr);
+            float threshold = Math.Max(22f, minDist + 14f);
+            float maxSnapDist = minDist;
+            int maxCandidates = Math.Min(6, _perLaneNearest.Count);
+            for (int i = 0; i < _perLaneNearest.Count; i++)
             {
-                var item = perLaneNearest[i];
-                if (i >= maxCandidates && item.dist > threshold)
+                var item = _perLaneNearest[i];
+                float dist = (float)Math.Sqrt(item.distSqr);
+                if (i >= maxCandidates && dist > threshold)
                 {
                     break;
                 }
 
-                if (i == 0 || item.dist <= threshold)
+                if (i == 0 || dist <= threshold)
                 {
-                    candidates[item.laneId] = new GoalCandidate(item.sampleIndex, item.dist);
+                    candidates[item.laneId] = new GoalCandidate(item.sampleIndex, dist);
+                    if (dist > maxSnapDist)
+                    {
+                        maxSnapDist = dist;
+                    }
                 }
             }
 
-            return candidates;
+            var result = new CachedGoalData(candidates, maxSnapDist);
+            if (_goalCache.Count >= MaxGoalCacheEntries)
+            {
+                _goalCache.Clear();
+            }
+            _goalCache[key] = result;
+            return result;
+        }
+
+        private static void HeapPush(List<HeapEntry> heap, HeapEntry entry)
+        {
+            heap.Add(entry);
+            int idx = heap.Count - 1;
+            while (idx > 0)
+            {
+                int parent = (idx - 1) >> 1;
+                if (heap[parent].FCost <= entry.FCost)
+                {
+                    break;
+                }
+                heap[idx] = heap[parent];
+                idx = parent;
+            }
+            heap[idx] = entry;
+        }
+
+        private static HeapEntry HeapPop(List<HeapEntry> heap)
+        {
+            HeapEntry min = heap[0];
+            int lastIdx = heap.Count - 1;
+            HeapEntry last = heap[lastIdx];
+            heap.RemoveAt(lastIdx);
+
+            if (lastIdx > 0)
+            {
+                int idx = 0;
+                int half = lastIdx >> 1;
+                while (idx < half)
+                {
+                    int left = (idx << 1) + 1;
+                    int right = left + 1;
+                    int smallest = (right < lastIdx && heap[right].FCost < heap[left].FCost) ? right : left;
+                    if (last.FCost <= heap[smallest].FCost)
+                    {
+                        break;
+                    }
+                    heap[idx] = heap[smallest];
+                    idx = smallest;
+                }
+                heap[idx] = last;
+            }
+
+            return min;
         }
 
         private static bool TryComputeAlongLaneDistance(
@@ -401,34 +641,32 @@ namespace CampusBusDriver.Core.Traffic
             return false;
         }
 
-        private static void ReconstructPath(
+        private void ReconstructPath(
             TrafficNetworkGraph graph,
             TrafficPoint3 startPosition,
             TrafficPoint3 goalPosition,
             GraphNode goalPrevNode,
             int goalSampleIndex,
             bool goalWrapped,
-            Dictionary<GraphNode, PrevStep> prevByNode,
             List<TrafficPoint3> outWaypoints)
         {
-            var steps = new List<(GraphNode from, int toSample, bool wrapped, TrafficLaneTransition tr)>(16);
-
-            steps.Add((goalPrevNode, goalSampleIndex, goalWrapped, null));
+            _reconstructSteps.Clear();
+            _reconstructSteps.Add((goalPrevNode, goalSampleIndex, goalWrapped, null));
 
             GraphNode cursor = goalPrevNode;
-            while (prevByNode.TryGetValue(cursor, out PrevStep prev) && prev.HasPrev)
+            while (_prevByNode.TryGetValue(cursor, out PrevStep prev) && prev.HasPrev)
             {
-                steps.Add((prev.PrevNode, prev.TransitionUsed.FromSampleIndex, prev.WrappedLoop, prev.TransitionUsed));
+                _reconstructSteps.Add((prev.PrevNode, prev.TransitionUsed.FromSampleIndex, prev.WrappedLoop, prev.TransitionUsed));
                 cursor = prev.PrevNode;
             }
 
-            steps.Reverse();
+            _reconstructSteps.Reverse();
 
             AddWaypointFiltered(outWaypoints, startPosition);
 
-            for (int i = 0; i < steps.Count; i++)
+            for (int i = 0; i < _reconstructSteps.Count; i++)
             {
-                var step = steps[i];
+                var step = _reconstructSteps[i];
                 if (graph.TryGetLane(step.from.LaneId, out TrafficLaneDefinition lane) &&
                     lane.Samples != null &&
                     lane.Samples.Count > 0)
@@ -498,6 +736,13 @@ namespace CampusBusDriver.Core.Traffic
             float dx = a.X - b.X;
             float dz = a.Z - b.Z;
             return (float)Math.Sqrt(dx * dx + dz * dz);
+        }
+
+        private static float DistanceSqrXZ(TrafficPoint3 a, TrafficPoint3 b)
+        {
+            float dx = a.X - b.X;
+            float dz = a.Z - b.Z;
+            return dx * dx + dz * dz;
         }
     }
 }
