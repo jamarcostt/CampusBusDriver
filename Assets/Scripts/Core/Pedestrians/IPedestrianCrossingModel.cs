@@ -1,4 +1,5 @@
 using System;
+using CampusBusDriver.Core.Tuning;
 
 namespace CampusBusDriver.Core.Pedestrians
 {
@@ -65,5 +66,14 @@ namespace CampusBusDriver.Core.Pedestrians
         /// Restablece el estado inicial del peatón en el bordillo indicado.
         /// </summary>
         void Reset(bool startAtOppositeCurb = false);
+
+        /// <summary>
+        /// Reconfigura y restablece la instancia para un cruce único sin asignar un nuevo modelo.
+        /// </summary>
+        void ResetForSingleCrossing(
+            PedestrianTuning tuning,
+            double crossingLengthMeters,
+            bool startAtOppositeCurb,
+            double waitAtCurbSeconds);
     }
 }
