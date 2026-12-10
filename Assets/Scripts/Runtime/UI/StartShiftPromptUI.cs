@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Events;
@@ -11,6 +12,7 @@ using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Session;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Runtime.UI
 {
@@ -202,6 +204,15 @@ namespace CampusBusDriver.Runtime.UI
             {
                 BeginCountdownSequence();
             }
+
+            if (!HasStarted &&
+                _promptPanel != null &&
+                _promptPanel.activeInHierarchy &&
+                _startButton != null &&
+                _startButton.gameObject.activeInHierarchy)
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(_startButton);
+            }
         }
 
         private void OnDisable()
@@ -239,6 +250,27 @@ namespace CampusBusDriver.Runtime.UI
 
         private void Update()
         {
+            if (!HasStarted &&
+                _promptPanel != null &&
+                _promptPanel.activeInHierarchy &&
+                _startButton != null &&
+                _startButton.gameObject.activeInHierarchy &&
+                _startButton.IsInteractable())
+            {
+                if (EventSystem.current != null &&
+                    EventSystem.current.currentSelectedGameObject == null &&
+                    GamepadUiNavigationHelper.IsGamepadNavigationActiveThisFrame())
+                {
+                    GamepadUiNavigationHelper.SelectFirstInteractable(_startButton);
+                }
+
+                if (Gamepad.current != null && Gamepad.current.buttonSouth.wasPressedThisFrame)
+                {
+                    StartShift();
+                    return;
+                }
+            }
+
             ShiftStartCountdownMachine machine = EnsureMachine();
             ShiftStartCountdownPhase phase = machine.Snapshot.Phase;
             if (phase == ShiftStartCountdownPhase.NotInitialized || phase == ShiftStartCountdownPhase.Completed)
@@ -355,6 +387,15 @@ namespace CampusBusDriver.Runtime.UI
             if (!HasStarted && !_hasBeganSequence)
             {
                 BeginCountdownSequence();
+            }
+
+            if (!HasStarted &&
+                _promptPanel != null &&
+                _promptPanel.activeInHierarchy &&
+                _startButton != null &&
+                _startButton.gameObject.activeInHierarchy)
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(_startButton);
             }
         }
 

@@ -12,6 +12,7 @@ using CampusBusDriver.Core.Stops;
 using CampusBusDriver.Core.Stress;
 using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.UI.Components;
@@ -128,6 +129,14 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private Image _hornIcon;
         [SerializeField] private GameObject _hornKeyBadge;
 
+        [Header("Input Prompt Badges")]
+        [SerializeField] private GameObject _doorsKeyBadge;
+        [SerializeField] private GameObject _speedLimiterKeyBadge;
+        [SerializeField] private GameObject _doorsGamepadBadge;
+        [SerializeField] private GameObject _hornGamepadBadge;
+        [SerializeField] private GameObject _speedLimiterGamepadBadge;
+        [SerializeField] private GameObject _repositionGamepadContainer;
+
         [Header("Speed Limiter & Stop Request UI")]
         [SerializeField] private Image _speedLimiterBgImage;
         [SerializeField] private Image _speedLimiterAlertRingImage;
@@ -177,6 +186,7 @@ namespace CampusBusDriver.Runtime.UI
         private int _boardedThisStop;
         private int _alightedThisStop;
         private bool _isSubscribed;
+        private bool _isInputModeSubscribed;
         private float _doorsOpenDurationSeconds;
         private bool _isStressMaxed;
         private AudioSource _clockAlarmSource;
@@ -246,6 +256,9 @@ namespace CampusBusDriver.Runtime.UI
         private int _lastInfoRemainingStops = int.MinValue;
         private int _lastInfoTotalStops = int.MinValue;
         private int _lastInfoReputationTenths = int.MinValue;
+
+        private bool _hasLastInputPromptMode;
+        private bool _lastPromptWasGamepad;
 
         /// <summary>Tema visual resuelto para el HUD.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -337,12 +350,15 @@ namespace CampusBusDriver.Runtime.UI
         private void OnEnable()
         {
             SubscribeEvents();
+            SubscribeInputDeviceMode();
             RefreshAll();
+            ApplyInputPromptMode(InputDeviceModeTracker.IsGamepadActive, force: true);
         }
 
         private void OnDisable()
         {
             UnsubscribeEvents();
+            UnsubscribeInputDeviceMode();
             StopClockTickTock();
             StopNextStopAnnouncement();
         }
@@ -350,6 +366,7 @@ namespace CampusBusDriver.Runtime.UI
         private void OnDestroy()
         {
             UnsubscribeEvents();
+            UnsubscribeInputDeviceMode();
         }
 
         private void Update()
@@ -448,6 +465,9 @@ namespace CampusBusDriver.Runtime.UI
             _lastInfoRemainingStops = int.MinValue;
             _lastInfoTotalStops = int.MinValue;
             _lastInfoReputationTenths = int.MinValue;
+
+            _hasLastInputPromptMode = false;
+            _lastPromptWasGamepad = false;
         }
 
         /// <summary>
@@ -563,6 +583,29 @@ namespace CampusBusDriver.Runtime.UI
         }
 
         /// <summary>
+        /// Configura manualmente los badges de prompt de teclado/gamepad para tests EditMode.
+        /// </summary>
+        public void SetInputPromptReferences(
+            GameObject doorsKeyBadge,
+            GameObject hornKeyBadge,
+            GameObject speedLimiterKeyBadge,
+            GameObject doorsGamepadBadge,
+            GameObject hornGamepadBadge,
+            GameObject speedLimiterGamepadBadge,
+            GameObject repositionGamepadContainer)
+        {
+            _doorsKeyBadge = doorsKeyBadge;
+            _hornKeyBadge = hornKeyBadge;
+            _speedLimiterKeyBadge = speedLimiterKeyBadge;
+            _doorsGamepadBadge = doorsGamepadBadge;
+            _hornGamepadBadge = hornGamepadBadge;
+            _speedLimiterGamepadBadge = speedLimiterGamepadBadge;
+            _repositionGamepadContainer = repositionGamepadContainer;
+
+            ApplyInputPromptMode(InputDeviceModeTracker.IsGamepadActive, force: true);
+        }
+
+        /// <summary>
         /// Actualiza todos los textos del HUD con el estado actual de los controladores.
         /// </summary>
         public void RefreshAll()
@@ -579,6 +622,7 @@ namespace CampusBusDriver.Runtime.UI
             UpdateStressFromSession();
             UpdateHornFromSession();
             UpdateShiftInfoPanel();
+            ApplyInputPromptMode(InputDeviceModeTracker.IsGamepadActive, force: true);
         }
 
         private void ResolveReferences()
@@ -601,6 +645,128 @@ namespace CampusBusDriver.Runtime.UI
             if (_speedLimiterValueText == null)
             {
                 _speedLimiterValueText = transform.Find("Panel_StatusIndicators/Indicator_SpeedLimiter/Text_SpeedLimiterValue")?.GetComponent<TMP_Text>();
+            }
+
+            if (_doorsKeyBadge == null)
+            {
+                _doorsKeyBadge = ResolveChildGameObject("Panel_StatusIndicators/Indicator_Doors/Badge_DoorsKey");
+            }
+
+            if (_doorsGamepadBadge == null)
+            {
+                _doorsGamepadBadge = ResolveChildGameObject("Panel_StatusIndicators/Indicator_Doors/Badge_DoorsGamepad");
+            }
+
+            if (_hornKeyBadge == null)
+            {
+                _hornKeyBadge = ResolveChildGameObject("Panel_StatusIndicators/Indicator_Horn/Badge_HornKey");
+            }
+
+            if (_hornGamepadBadge == null)
+            {
+                _hornGamepadBadge = ResolveChildGameObject("Panel_StatusIndicators/Indicator_Horn/Badge_HornGamepad");
+            }
+
+            if (_speedLimiterKeyBadge == null)
+            {
+                _speedLimiterKeyBadge = ResolveChildGameObject("Panel_StatusIndicators/Indicator_SpeedLimiter/Badge_Key_X");
+            }
+
+            if (_speedLimiterGamepadBadge == null)
+            {
+                _speedLimiterGamepadBadge = ResolveChildGameObject("Panel_StatusIndicators/Indicator_SpeedLimiter/Badge_SpeedLimiterGamepad");
+            }
+
+            if (_repositionGamepadContainer == null)
+            {
+                _repositionGamepadContainer = ResolveChildGameObject("Panel_RepositionNotification/Container_RepositionGamepad");
+            }
+        }
+
+        private GameObject ResolveChildGameObject(string relativePath)
+        {
+            Transform child = transform.Find(relativePath);
+            return child != null ? child.gameObject : null;
+        }
+
+        private void SubscribeInputDeviceMode()
+        {
+            if (_isInputModeSubscribed)
+            {
+                return;
+            }
+
+            InputDeviceModeTracker.OnModeChanged -= HandleInputDeviceModeChanged;
+            InputDeviceModeTracker.OnModeChanged += HandleInputDeviceModeChanged;
+            _isInputModeSubscribed = true;
+        }
+
+        private void UnsubscribeInputDeviceMode()
+        {
+            if (!_isInputModeSubscribed)
+            {
+                return;
+            }
+
+            InputDeviceModeTracker.OnModeChanged -= HandleInputDeviceModeChanged;
+            _isInputModeSubscribed = false;
+        }
+
+        private void HandleInputDeviceModeChanged(InputDeviceMode mode)
+        {
+            ApplyInputPromptMode(mode == InputDeviceMode.Gamepad);
+        }
+
+        /// <summary>
+        /// Alterna la visibilidad de los prompts de teclado/ratón frente a los de gamepad.
+        /// </summary>
+        public void ApplyInputPromptMode(bool isGamepad, bool force = false)
+        {
+            if (!force && _hasLastInputPromptMode && _lastPromptWasGamepad == isGamepad)
+            {
+                return;
+            }
+
+            SetActiveIfChanged(_doorsKeyBadge, !isGamepad);
+            SetActiveIfChanged(_doorsGamepadBadge, isGamepad);
+            SetActiveIfChanged(_hornKeyBadge, !isGamepad);
+            SetActiveIfChanged(_hornGamepadBadge, isGamepad);
+            SetActiveIfChanged(_speedLimiterKeyBadge, !isGamepad);
+            SetActiveIfChanged(_speedLimiterGamepadBadge, isGamepad);
+
+            if (_repositionPromptText != null)
+            {
+                SetActiveIfChanged(_repositionPromptText.gameObject, !isGamepad);
+            }
+
+            SetActiveIfChanged(_repositionGamepadContainer, isGamepad);
+
+            if (_repositionGamepadContainer != null && isGamepad)
+            {
+                RectTransform containerRect = _repositionGamepadContainer.transform as RectTransform;
+                if (containerRect != null && _repositionGamepadContainer.activeInHierarchy)
+                {
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(containerRect);
+                }
+            }
+
+            if (_hornStatusText != null)
+            {
+                HornSnapshot snapshot = _sessionController != null && _sessionController.Horn != null
+                    ? _sessionController.Horn.Snapshot
+                    : new HornSnapshot(true, 0.0, 3.0, 1.0);
+                UpdateHornStatusText(snapshot, isGamepad);
+            }
+
+            _hasLastInputPromptMode = true;
+            _lastPromptWasGamepad = isGamepad;
+        }
+
+        private static void SetActiveIfChanged(GameObject target, bool active)
+        {
+            if (target != null && target.activeSelf != active)
+            {
+                target.SetActive(active);
             }
         }
 
@@ -1568,9 +1734,8 @@ namespace CampusBusDriver.Runtime.UI
 
             if ((readyChanged || tenthsChanged) && _hornStatusText != null)
             {
-                _hornStatusText.text = snapshot.IsReady
-                    ? "Claxon [H]: LISTO"
-                    : string.Format(CultureInfo.InvariantCulture, "Claxon [H]: {0:F1}s", snapshot.RemainingCooldownSeconds);
+                bool isGamepad = _hasLastInputPromptMode ? _lastPromptWasGamepad : InputDeviceModeTracker.IsGamepadActive;
+                UpdateHornStatusText(snapshot, isGamepad);
             }
 
             if (fillChanged && _hornCooldownFill != null)
@@ -1606,6 +1771,15 @@ namespace CampusBusDriver.Runtime.UI
                         _repositionPromptText.outlineWidth = 0.25f;
                         _repositionPromptText.outlineColor = new Color32(18, 17, 15, 255);
                     }
+
+                    if (InputDeviceModeTracker.IsGamepadActive && _repositionGamepadContainer != null)
+                    {
+                        RectTransform containerRect = _repositionGamepadContainer.transform as RectTransform;
+                        if (containerRect != null && _repositionGamepadContainer.activeInHierarchy)
+                        {
+                            LayoutRebuilder.ForceRebuildLayoutImmediate(containerRect);
+                        }
+                    }
                 }
 
                 float t = (Mathf.Sin(Time.time * _promptPulseSpeed) + 1f) * 0.5f;
@@ -1615,6 +1789,26 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _repositionPromptGroup.alpha = 0f;
                 _repositionPromptGroup.gameObject.SetActive(false);
+            }
+        }
+
+        private void UpdateHornStatusText(HornSnapshot snapshot, bool isGamepad)
+        {
+            if (_hornStatusText == null)
+            {
+                return;
+            }
+
+            if (snapshot.IsReady)
+            {
+                _hornStatusText.text = isGamepad ? "Claxon [△]: LISTO" : "Claxon [H]: LISTO";
+            }
+            else
+            {
+                _hornStatusText.text = string.Format(
+                    CultureInfo.InvariantCulture,
+                    isGamepad ? "Claxon [△]: {0:F1}s" : "Claxon [H]: {0:F1}s",
+                    snapshot.RemainingCooldownSeconds);
             }
         }
 

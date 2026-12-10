@@ -1,11 +1,14 @@
 using System;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Help;
 using CampusBusDriver.Core.Persistence;
+using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Persistence;
 using CampusBusDriver.Runtime.Progression;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Runtime.UI
 {
@@ -46,6 +49,8 @@ namespace CampusBusDriver.Runtime.UI
         public event Action OnClosedToPauseMenu;
         public event Action OnClosedToStartShift;
 
+        public static int LastClosedFrame { get; private set; } = -1;
+
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
         public bool IsVisible => _stateMachine != null && _stateMachine.IsOpen;
         public bool ClosedThisFrame => _closedFrame == Time.frameCount;
@@ -72,10 +77,12 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             BindUi();
+            InputDeviceModeTracker.OnModeChanged += HandleInputDeviceModeChanged;
         }
 
         private void OnDestroy()
         {
+            InputDeviceModeTracker.OnModeChanged -= HandleInputDeviceModeChanged;
             UnbindUi();
         }
 
@@ -86,9 +93,21 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            if ((Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) ||
+                GamepadUiNavigationHelper.WasCancelPressedThisFrame())
             {
                 CloseHelp();
+                return;
+            }
+
+            if (_scrollRect != null && Gamepad.current != null)
+            {
+                float rightStickY = Gamepad.current.rightStick.y.ReadValue();
+                if (Mathf.Abs(rightStickY) > 0.15f)
+                {
+                    _scrollRect.verticalNormalizedPosition = Mathf.Clamp01(
+                        _scrollRect.verticalNormalizedPosition + (rightStickY * 1.15f * Time.unscaledDeltaTime));
+                }
             }
         }
 
@@ -189,6 +208,10 @@ namespace CampusBusDriver.Runtime.UI
             ApplySnapshot(snapshot);
             Canvas.ForceUpdateCanvases();
             ResetScrollToTop();
+            if (InputDeviceModeTracker.IsGamepadActive)
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(_backButton, _startShiftButton);
+            }
         }
 
         public bool TryOpenAtShiftStart()
@@ -202,6 +225,10 @@ namespace CampusBusDriver.Runtime.UI
             ApplySnapshot(snapshot);
             Canvas.ForceUpdateCanvases();
             ResetScrollToTop();
+            if (InputDeviceModeTracker.IsGamepadActive)
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(_startShiftButton, _dontShowAgainToggle, _backButton);
+            }
             return true;
         }
 
@@ -214,6 +241,7 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             _closedFrame = Time.frameCount;
+            LastClosedFrame = _closedFrame;
 
             if (result.ShouldPersistHideShiftStartHelp)
             {
@@ -247,7 +275,39 @@ namespace CampusBusDriver.Runtime.UI
 
             EnsureStateMachine().Close();
             _closedFrame = Time.frameCount;
+            LastClosedFrame = _closedFrame;
             ApplySnapshot(EnsureStateMachine().Snapshot);
+        }
+
+        private void HandleInputDeviceModeChanged(InputDeviceMode mode)
+        {
+            if (!IsVisible)
+            {
+                return;
+            }
+
+            if (mode == InputDeviceMode.KeyboardMouse)
+            {
+                GamepadUiNavigationHelper.ClearSelectionUnlessInputFieldFocused();
+                return;
+            }
+
+            EventSystem eventSystem = EventSystem.current;
+            if (eventSystem == null ||
+                (eventSystem.currentSelectedGameObject != null &&
+                 eventSystem.currentSelectedGameObject.activeInHierarchy))
+            {
+                return;
+            }
+
+            if (CurrentSnapshot.Mode == HelpPanelMode.PauseMenu)
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(_backButton, _startShiftButton);
+            }
+            else
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(_startShiftButton, _dontShowAgainToggle, _backButton);
+            }
         }
 
         private void HandleDontShowAgainChanged(bool isChecked)

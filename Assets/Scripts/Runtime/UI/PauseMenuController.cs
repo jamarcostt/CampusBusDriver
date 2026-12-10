@@ -1,14 +1,18 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Persistence;
 using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Runtime.UI
 {
@@ -67,6 +71,12 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private TMP_Text _masterVolumeValueText;
         [SerializeField] private TMP_Text _musicVolumeValueText;
         [SerializeField] private TMP_Text _sfxVolumeValueText;
+        [SerializeField] private Slider _cameraSensitivitySlider;
+        [SerializeField] private TMP_Text _cameraSensitivityValueText;
+        [SerializeField] private Slider _gamepadCameraSensitivitySlider;
+        [SerializeField] private TMP_Text _gamepadCameraSensitivityValueText;
+        [SerializeField] private Toggle _inverseSteeringToggle;
+        [SerializeField] private BusInputReader _busInputReader;
         [SerializeField] private Button _settingsBackButton;
         [SerializeField] private CareerManager _careerManager;
 
@@ -76,12 +86,16 @@ namespace CampusBusDriver.Runtime.UI
 
         private bool _isSettingsOpen;
         private bool _isSyncingSettingsUi;
+        private readonly List<Selectable> _navigationBuffer = new List<Selectable>(8);
 
         /// <summary>Tema visual resuelto para el menú de pausa.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
 
         /// <summary>Indica si el juego se encuentra actualmente en pausa.</summary>
         public bool IsPaused { get; private set; }
+
+        /// <summary>Último frame en el que se cerró el menú de pausa mediante Resume().</summary>
+        public static int ClosedFrame { get; private set; }
 
         /// <summary>Panel contenedor de la interfaz de pausa.</summary>
         public GameObject PausePanel => _pausePanel;
@@ -137,6 +151,11 @@ namespace CampusBusDriver.Runtime.UI
                 _cameraFollow = FindAnyObjectByType<CameraFollow>();
             }
 
+            if (_busInputReader == null)
+            {
+                _busInputReader = FindAnyObjectByType<BusInputReader>();
+            }
+
             if (_helpPanelController == null)
             {
                 _helpPanelController = FindAnyObjectByType<HelpPanelController>();
@@ -156,6 +175,9 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _careerManager = FindAnyObjectByType<CareerManager>();
             }
+
+            InputDeviceModeTracker.OnModeChanged += HandleInputDeviceModeChanged;
+            ConfigureExplicitPauseNavigation();
         }
 
         private void Start()
@@ -166,6 +188,7 @@ namespace CampusBusDriver.Runtime.UI
 
         private void OnDestroy()
         {
+            InputDeviceModeTracker.OnModeChanged -= HandleInputDeviceModeChanged;
             UnbindButtons();
 
             if (IsPaused)
@@ -201,9 +224,27 @@ namespace CampusBusDriver.Runtime.UI
                 }
             }
 
+            if (GamepadUiNavigationHelper.WasStartPressedThisFrame())
+            {
+                pauseTriggered = true;
+            }
+
             if (pauseTriggered)
             {
                 TogglePause();
+                return;
+            }
+
+            if (IsPaused && GamepadUiNavigationHelper.WasCancelPressedThisFrame())
+            {
+                if (_isSettingsOpen)
+                {
+                    CloseSettings();
+                }
+                else
+                {
+                    Resume();
+                }
             }
         }
 
@@ -318,6 +359,18 @@ namespace CampusBusDriver.Runtime.UI
                 _cameraFollow.IsMenuOpen = true;
                 _cameraFollow.RecenterSmooth();
             }
+
+            if (InputDeviceModeTracker.IsGamepadActive)
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(
+                    _resumeButton,
+                    _settingsButton,
+                    _helpButton,
+                    _restartButton,
+                    _abandonButton);
+            }
+
+            ConfigureExplicitPauseNavigation();
         }
 
         /// <summary>
@@ -351,6 +404,10 @@ namespace CampusBusDriver.Runtime.UI
             if (IsPaused && _pausePanel != null)
             {
                 _pausePanel.SetActive(true);
+                if (InputDeviceModeTracker.IsGamepadActive)
+                {
+                    GamepadUiNavigationHelper.SelectFirstInteractable(_helpButton, _resumeButton);
+                }
             }
         }
 
@@ -375,6 +432,7 @@ namespace CampusBusDriver.Runtime.UI
                 _pauseCardRoot.SetActive(true);
             }
 
+            ClosedFrame = Time.frameCount;
             IsPaused = false;
 
             if (_pausePanel != null)
@@ -401,6 +459,7 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             Time.timeScale = 1f;
+            ClosedFrame = Time.frameCount;
             IsPaused = false;
 
             if (_cameraFollow != null)
@@ -426,6 +485,7 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             Time.timeScale = 1f;
+            ClosedFrame = Time.frameCount;
             IsPaused = false;
 
             if (_pausePanel != null)
@@ -468,6 +528,15 @@ namespace CampusBusDriver.Runtime.UI
 
             _settingsPanel.SetActive(true);
             SyncSettingsUi();
+            ConfigureExplicitPauseNavigation();
+            if (InputDeviceModeTracker.IsGamepadActive)
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(
+                    _masterVolumeSlider,
+                    _musicVolumeSlider,
+                    _sfxVolumeSlider,
+                    _settingsBackButton);
+            }
         }
 
         /// <summary>
@@ -487,6 +556,51 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _pauseCardRoot.SetActive(true);
             }
+
+            if (IsPaused && InputDeviceModeTracker.IsGamepadActive)
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(_settingsButton, _resumeButton);
+            }
+        }
+
+        private void HandleInputDeviceModeChanged(InputDeviceMode mode)
+        {
+            if (!IsPaused || (_helpPanelController != null && _helpPanelController.IsVisible))
+            {
+                return;
+            }
+
+            if (mode == InputDeviceMode.KeyboardMouse)
+            {
+                GamepadUiNavigationHelper.ClearSelectionUnlessInputFieldFocused();
+                return;
+            }
+
+            EventSystem eventSystem = EventSystem.current;
+            if (eventSystem == null ||
+                (eventSystem.currentSelectedGameObject != null &&
+                 eventSystem.currentSelectedGameObject.activeInHierarchy))
+            {
+                return;
+            }
+
+            if (_isSettingsOpen)
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(
+                    _masterVolumeSlider,
+                    _musicVolumeSlider,
+                    _sfxVolumeSlider,
+                    _settingsBackButton);
+            }
+            else
+            {
+                GamepadUiNavigationHelper.SelectFirstInteractable(
+                    _resumeButton,
+                    _settingsButton,
+                    _helpButton,
+                    _restartButton,
+                    _abandonButton);
+            }
         }
 
         private void SyncSettingsUi()
@@ -496,9 +610,27 @@ namespace CampusBusDriver.Runtime.UI
                 _careerManager = FindAnyObjectByType<CareerManager>();
             }
 
-            SaveSettingsData current = _careerManager != null && _careerManager.Settings != null
+            bool hasCareerSettings = _careerManager != null && _careerManager.Settings != null;
+            SaveSettingsData current = hasCareerSettings
                 ? _careerManager.Settings
                 : SaveSettingsData.CreateDefault();
+
+            float cameraSensitivity = current.CameraSensitivity;
+            float gamepadSensitivity = current.GamepadCameraSensitivity;
+            bool inverseSteering = current.InverseSteering;
+            if (!hasCareerSettings)
+            {
+                if (_cameraFollow != null)
+                {
+                    cameraSensitivity = _cameraFollow.SensitivityMultiplier;
+                    gamepadSensitivity = _cameraFollow.GamepadSensitivityMultiplier;
+                }
+
+                if (_busInputReader != null)
+                {
+                    inverseSteering = _busInputReader.InvertSteering;
+                }
+            }
 
             _isSyncingSettingsUi = true;
             try
@@ -506,6 +638,13 @@ namespace CampusBusDriver.Runtime.UI
                 SyncSlider(_masterVolumeSlider, current.MasterVolume, _masterVolumeValueText);
                 SyncSlider(_musicVolumeSlider, current.MusicVolume, _musicVolumeValueText);
                 SyncSlider(_sfxVolumeSlider, current.SfxVolume, _sfxVolumeValueText);
+                SyncSensitivitySlider(_cameraSensitivitySlider, cameraSensitivity, _cameraSensitivityValueText);
+                SyncSensitivitySlider(_gamepadCameraSensitivitySlider, gamepadSensitivity, _gamepadCameraSensitivityValueText);
+
+                if (_inverseSteeringToggle != null)
+                {
+                    _inverseSteeringToggle.SetIsOnWithoutNotify(inverseSteering);
+                }
             }
             finally
             {
@@ -529,7 +668,33 @@ namespace CampusBusDriver.Runtime.UI
             }
         }
 
+        private static void SyncSensitivitySlider(Slider slider, float value, TMP_Text label)
+        {
+            float clamped = Mathf.Clamp(value, SaveSettingsValidator.MinCameraSensitivity, SaveSettingsValidator.MaxCameraSensitivity);
+            if (slider != null)
+            {
+                slider.minValue = SaveSettingsValidator.MinCameraSensitivity;
+                slider.maxValue = SaveSettingsValidator.MaxCameraSensitivity;
+                slider.SetValueWithoutNotify(clamped);
+            }
+
+            if (label != null)
+            {
+                label.text = string.Format(CultureInfo.InvariantCulture, "{0:0.00}x", clamped);
+            }
+        }
+
         private void HandleSettingsSliderChanged(float _)
+        {
+            if (_isSyncingSettingsUi)
+            {
+                return;
+            }
+
+            ApplySettingsFromSliders();
+        }
+
+        private void HandleSettingsToggleChanged(bool _)
         {
             if (_isSyncingSettingsUi)
             {
@@ -553,14 +718,22 @@ namespace CampusBusDriver.Runtime.UI
             float master = _masterVolumeSlider != null ? _masterVolumeSlider.value : baseSettings.MasterVolume;
             float music = _musicVolumeSlider != null ? _musicVolumeSlider.value : baseSettings.MusicVolume;
             float sfx = _sfxVolumeSlider != null ? _sfxVolumeSlider.value : baseSettings.SfxVolume;
+            float cameraSens = _cameraSensitivitySlider != null ? _cameraSensitivitySlider.value : baseSettings.CameraSensitivity;
+            float gamepadSens = _gamepadCameraSensitivitySlider != null ? _gamepadCameraSensitivitySlider.value : baseSettings.GamepadCameraSensitivity;
+            bool inverseSteering = _inverseSteeringToggle != null ? _inverseSteeringToggle.isOn : baseSettings.InverseSteering;
 
             baseSettings.MasterVolume = Mathf.Clamp(master, SaveSettingsValidator.MinVolume, SaveSettingsValidator.MaxVolume);
             baseSettings.MusicVolume = Mathf.Clamp(music, SaveSettingsValidator.MinVolume, SaveSettingsValidator.MaxVolume);
             baseSettings.SfxVolume = Mathf.Clamp(sfx, SaveSettingsValidator.MinVolume, SaveSettingsValidator.MaxVolume);
+            baseSettings.CameraSensitivity = Mathf.Clamp(cameraSens, SaveSettingsValidator.MinCameraSensitivity, SaveSettingsValidator.MaxCameraSensitivity);
+            baseSettings.GamepadCameraSensitivity = Mathf.Clamp(gamepadSens, SaveSettingsValidator.MinCameraSensitivity, SaveSettingsValidator.MaxCameraSensitivity);
+            baseSettings.InverseSteering = inverseSteering;
 
             if (_masterVolumeValueText != null) _masterVolumeValueText.text = string.Format(CultureInfo.InvariantCulture, "{0:P0}", baseSettings.MasterVolume);
             if (_musicVolumeValueText != null) _musicVolumeValueText.text = string.Format(CultureInfo.InvariantCulture, "{0:P0}", baseSettings.MusicVolume);
             if (_sfxVolumeValueText != null) _sfxVolumeValueText.text = string.Format(CultureInfo.InvariantCulture, "{0:P0}", baseSettings.SfxVolume);
+            if (_cameraSensitivityValueText != null) _cameraSensitivityValueText.text = string.Format(CultureInfo.InvariantCulture, "{0:0.00}x", baseSettings.CameraSensitivity);
+            if (_gamepadCameraSensitivityValueText != null) _gamepadCameraSensitivityValueText.text = string.Format(CultureInfo.InvariantCulture, "{0:0.00}x", baseSettings.GamepadCameraSensitivity);
 
             if (_careerManager != null)
             {
@@ -569,6 +742,27 @@ namespace CampusBusDriver.Runtime.UI
             else
             {
                 AudioListener.volume = baseSettings.MasterVolume;
+            }
+
+            if (_cameraFollow == null)
+            {
+                _cameraFollow = FindAnyObjectByType<CameraFollow>();
+            }
+
+            if (_cameraFollow != null)
+            {
+                _cameraFollow.ApplySensitivityMultiplier(baseSettings.CameraSensitivity);
+                _cameraFollow.ApplyGamepadSensitivityMultiplier(baseSettings.GamepadCameraSensitivity);
+            }
+
+            if (_busInputReader == null)
+            {
+                _busInputReader = FindAnyObjectByType<BusInputReader>();
+            }
+
+            if (_busInputReader != null)
+            {
+                _busInputReader.InvertSteering = baseSettings.InverseSteering;
             }
         }
 
@@ -597,6 +791,9 @@ namespace CampusBusDriver.Runtime.UI
             if (_masterVolumeSlider != null) _masterVolumeSlider.onValueChanged.AddListener(HandleSettingsSliderChanged);
             if (_musicVolumeSlider != null) _musicVolumeSlider.onValueChanged.AddListener(HandleSettingsSliderChanged);
             if (_sfxVolumeSlider != null) _sfxVolumeSlider.onValueChanged.AddListener(HandleSettingsSliderChanged);
+            if (_cameraSensitivitySlider != null) _cameraSensitivitySlider.onValueChanged.AddListener(HandleSettingsSliderChanged);
+            if (_gamepadCameraSensitivitySlider != null) _gamepadCameraSensitivitySlider.onValueChanged.AddListener(HandleSettingsSliderChanged);
+            if (_inverseSteeringToggle != null) _inverseSteeringToggle.onValueChanged.AddListener(HandleSettingsToggleChanged);
 
             if (_restartButton != null)
             {
@@ -640,6 +837,9 @@ namespace CampusBusDriver.Runtime.UI
             if (_masterVolumeSlider != null) _masterVolumeSlider.onValueChanged.RemoveListener(HandleSettingsSliderChanged);
             if (_musicVolumeSlider != null) _musicVolumeSlider.onValueChanged.RemoveListener(HandleSettingsSliderChanged);
             if (_sfxVolumeSlider != null) _sfxVolumeSlider.onValueChanged.RemoveListener(HandleSettingsSliderChanged);
+            if (_cameraSensitivitySlider != null) _cameraSensitivitySlider.onValueChanged.RemoveListener(HandleSettingsSliderChanged);
+            if (_gamepadCameraSensitivitySlider != null) _gamepadCameraSensitivitySlider.onValueChanged.RemoveListener(HandleSettingsSliderChanged);
+            if (_inverseSteeringToggle != null) _inverseSteeringToggle.onValueChanged.RemoveListener(HandleSettingsToggleChanged);
 
             if (_restartButton != null)
             {
@@ -655,6 +855,63 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _helpPanelController.OnClosedToPauseMenu -= ReturnFromHelp;
             }
+        }
+
+        private void ConfigureExplicitPauseNavigation()
+        {
+            ConfigureVerticalExplicitChain(
+                _resumeButton,
+                _helpButton,
+                _settingsButton,
+                _restartButton,
+                _abandonButton);
+
+            ConfigureVerticalExplicitChain(
+                _masterVolumeSlider,
+                _musicVolumeSlider,
+                _sfxVolumeSlider,
+                _cameraSensitivitySlider,
+                _gamepadCameraSensitivitySlider,
+                _inverseSteeringToggle,
+                _settingsBackButton);
+        }
+
+        private void ConfigureVerticalExplicitChain(params Selectable[] candidates)
+        {
+            _navigationBuffer.Clear();
+            if (candidates == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                Selectable candidate = candidates[i];
+                if (candidate != null && candidate.gameObject.activeSelf && candidate.IsInteractable())
+                {
+                    _navigationBuffer.Add(candidate);
+                }
+            }
+
+            int count = _navigationBuffer.Count;
+            if (count == 0)
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                Selectable current = _navigationBuffer[i];
+                Navigation nav = current.navigation;
+                nav.mode = Navigation.Mode.Explicit;
+                nav.selectOnUp = _navigationBuffer[(i - 1 + count) % count];
+                nav.selectOnDown = _navigationBuffer[(i + 1) % count];
+                nav.selectOnLeft = null;
+                nav.selectOnRight = null;
+                current.navigation = nav;
+            }
+
+            _navigationBuffer.Clear();
         }
     }
 }

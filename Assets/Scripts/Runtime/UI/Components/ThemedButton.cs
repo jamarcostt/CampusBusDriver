@@ -1,4 +1,5 @@
 using System;
+using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Progression;
 using TMPro;
 using UnityEngine;
@@ -14,7 +15,10 @@ namespace CampusBusDriver.Runtime.UI.Components
         IPointerEnterHandler,
         IPointerExitHandler,
         IPointerDownHandler,
-        IPointerUpHandler
+        IPointerUpHandler,
+        ISelectHandler,
+        IDeselectHandler,
+        ISubmitHandler
     {
         [SerializeField] private CampusUiThemeAsset _theme;
         [SerializeField] private ButtonRole _role = ButtonRole.Primary;
@@ -26,17 +30,18 @@ namespace CampusBusDriver.Runtime.UI.Components
         [SerializeField] private bool _simulatedHoverForPreview;
         [SerializeField] private bool _preserveExistingColors;
 
+        private readonly UiButtonFeedbackMotor _motor = new UiButtonFeedbackMotor();
         private Button _button;
         private Image _image;
         private RectTransform _rectTransform;
 
         private bool _isHovered;
+        private bool _isSelected;
         private bool _isPressed;
         private bool _lastInteractable = true;
-        private float _targetScale = 1f;
-        private float _startScale = 1f;
-        private float _scaleElapsed;
-        private float _scaleDuration = 0.1f;
+        private bool _motorInitialized;
+        private bool _clickBound;
+        private bool _modeSubscribed;
 
         public event Action OnHoverSound;
         public event Action OnClickSound;
@@ -56,35 +61,58 @@ namespace CampusBusDriver.Runtime.UI.Components
         private void Awake()
         {
             EnsureCached();
+            EnsureMotorInitialized();
             if (_button != null)
             {
-                _button.onClick.AddListener(HandleButtonClicked);
+                if (!_clickBound)
+                {
+                    _button.onClick.AddListener(HandleButtonClicked);
+                    _clickBound = true;
+                }
                 _lastInteractable = _button.interactable;
             }
 
             ApplyTheme(_theme);
         }
 
+        private void OnEnable()
+        {
+            EnsureCached();
+            EnsureMotorInitialized();
+            if (!_modeSubscribed)
+            {
+                InputDeviceModeTracker.OnModeChanged += HandleInputModeChanged;
+                _modeSubscribed = true;
+            }
+        }
+
         private void OnDestroy()
         {
-            if (_button != null)
+            if (_modeSubscribed)
+            {
+                InputDeviceModeTracker.OnModeChanged -= HandleInputModeChanged;
+                _modeSubscribed = false;
+            }
+
+            if (_button != null && _clickBound)
             {
                 _button.onClick.RemoveListener(HandleButtonClicked);
+                _clickBound = false;
             }
         }
 
         private void OnDisable()
         {
-            _isHovered = false;
-            _isPressed = false;
-            _targetScale = 1f;
-            _startScale = 1f;
-            _scaleElapsed = _scaleDuration;
-
-            if (_rectTransform != null)
+            if (_modeSubscribed)
             {
-                _rectTransform.localScale = Vector3.one;
+                InputDeviceModeTracker.OnModeChanged -= HandleInputModeChanged;
+                _modeSubscribed = false;
             }
+
+            _isHovered = false;
+            _isSelected = false;
+            _isPressed = false;
+            _motor.ResetVisualsImmediate();
 
             if (!_preserveExistingColors)
             {
@@ -106,6 +134,7 @@ namespace CampusBusDriver.Runtime.UI.Components
                 if (!_lastInteractable)
                 {
                     _isHovered = false;
+                    _isSelected = false;
                     _isPressed = false;
                 }
 
@@ -113,20 +142,9 @@ namespace CampusBusDriver.Runtime.UI.Components
                 {
                     ApplyForegroundColors(Theme);
                 }
-
-                UpdateScaleTarget();
             }
 
-            if (_rectTransform == null || _scaleElapsed >= _scaleDuration)
-            {
-                return;
-            }
-
-            _scaleElapsed += Time.unscaledDeltaTime;
-            float normalized = Mathf.Clamp01(_scaleElapsed / _scaleDuration);
-            float curved = Theme.HoverCurve.Evaluate(normalized);
-            float currentScale = Mathf.LerpUnclamped(_startScale, _targetScale, curved);
-            _rectTransform.localScale = new Vector3(currentScale, currentScale, 1f);
+            _motor.Tick(Time.unscaledDeltaTime);
         }
 
         public void Configure(
@@ -155,16 +173,19 @@ namespace CampusBusDriver.Runtime.UI.Components
             _theme = theme;
             _preserveExistingColors = true;
             EnsureCached();
+            EnsureMotorInitialized();
+            _motor.SetTheme(Theme);
             if (_button != null)
             {
                 _lastInteractable = _button.interactable;
             }
-            UpdateScaleTarget();
+            _motor.ApplyImmediate();
         }
 
         public void SetInteractable(bool interactable)
         {
             EnsureCached();
+            EnsureMotorInitialized();
             if (_button != null)
             {
                 _button.interactable = interactable;
@@ -174,11 +195,9 @@ namespace CampusBusDriver.Runtime.UI.Components
             if (!interactable)
             {
                 _isHovered = false;
+                _isSelected = false;
                 _isPressed = false;
-                if (_rectTransform != null)
-                {
-                    _rectTransform.localScale = Vector3.one;
-                }
+                _motor.ResetVisualsImmediate();
             }
 
             if (!_preserveExistingColors)
@@ -190,12 +209,14 @@ namespace CampusBusDriver.Runtime.UI.Components
         public void SetSimulatedHoverForPreview(bool hovered)
         {
             EnsureCached();
+            EnsureMotorInitialized();
             _simulatedHoverForPreview = hovered;
+            _motor.SetSimulatedHover(hovered);
             if (!_preserveExistingColors)
             {
                 ApplyForegroundColors(Theme);
             }
-            UpdateScaleTarget();
+            _motor.ApplyImmediate();
         }
 
         public void ApplyTheme(CampusUiThemeAsset theme = null)
@@ -206,6 +227,10 @@ namespace CampusBusDriver.Runtime.UI.Components
             }
 
             EnsureCached();
+            if (_motorInitialized)
+            {
+                _motor.SetTheme(Theme);
+            }
             ApplyThemeInternal(_theme, allowAddComponent: true);
         }
 
@@ -234,17 +259,19 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         public void OnPointerEnter(PointerEventData eventData)
         {
+            EnsureCached();
+            EnsureMotorInitialized();
             if (_button == null || !_button.interactable)
             {
                 return;
             }
 
             _isHovered = true;
+            _motor.OnPointerEnter();
             if (!_preserveExistingColors)
             {
                 ApplyForegroundColors(Theme);
             }
-            UpdateScaleTarget();
 
             OnHoverSound?.Invoke();
             if (_audioSource != null && _hoverClip != null)
@@ -257,36 +284,78 @@ namespace CampusBusDriver.Runtime.UI.Components
         {
             _isHovered = false;
             _isPressed = false;
+            _motor.OnPointerExit();
             if (!_preserveExistingColors)
             {
                 ApplyForegroundColors(Theme);
             }
-            UpdateScaleTarget();
         }
 
         public void OnPointerDown(PointerEventData eventData)
         {
+            EnsureCached();
+            EnsureMotorInitialized();
             if (_button == null || !_button.interactable)
             {
                 return;
             }
 
             _isPressed = true;
+            _motor.OnPointerDown();
             if (!_preserveExistingColors)
             {
                 ApplyForegroundColors(Theme);
             }
-            UpdateScaleTarget();
         }
 
         public void OnPointerUp(PointerEventData eventData)
         {
             _isPressed = false;
+            _motor.OnPointerUp();
             if (!_preserveExistingColors)
             {
                 ApplyForegroundColors(Theme);
             }
-            UpdateScaleTarget();
+        }
+
+        public void OnSelect(BaseEventData eventData)
+        {
+            EnsureCached();
+            EnsureMotorInitialized();
+            if (_button == null || !_button.interactable)
+            {
+                return;
+            }
+
+            _isSelected = true;
+            _motor.OnSelect();
+            if (!_preserveExistingColors)
+            {
+                ApplyForegroundColors(Theme);
+            }
+        }
+
+        public void OnDeselect(BaseEventData eventData)
+        {
+            _isSelected = false;
+            _isPressed = false;
+            _motor.OnDeselect();
+            if (!_preserveExistingColors)
+            {
+                ApplyForegroundColors(Theme);
+            }
+        }
+
+        public void OnSubmit(BaseEventData eventData)
+        {
+            EnsureCached();
+            EnsureMotorInitialized();
+            if (_button == null || !_button.interactable)
+            {
+                return;
+            }
+
+            _motor.TriggerClickPulse();
         }
 
         private void HandleButtonClicked()
@@ -295,6 +364,8 @@ namespace CampusBusDriver.Runtime.UI.Components
             {
                 return;
             }
+
+            _motor.TriggerClickPulse();
 
             OnClickSound?.Invoke();
             if (_audioSource != null && _clickClip != null)
@@ -307,10 +378,15 @@ namespace CampusBusDriver.Runtime.UI.Components
             }
         }
 
+        private void HandleInputModeChanged(InputDeviceMode mode)
+        {
+            _motor.OnInputModeChanged();
+        }
+
         private void ApplyForegroundColors(CampusUiThemeAsset resolved)
         {
             bool interactable = _button == null || _button.interactable;
-            bool isHighlighted = interactable && (_isHovered || _isPressed || _simulatedHoverForPreview);
+            bool isHighlighted = interactable && (_isHovered || _isSelected || _isPressed || _simulatedHoverForPreview);
             Color fgColor = resolved.GetButtonForegroundColor(_role, isHighlighted, interactable);
 
             if (_label != null)
@@ -332,37 +408,16 @@ namespace CampusBusDriver.Runtime.UI.Components
             }
         }
 
-        private void UpdateScaleTarget()
+        private void EnsureMotorInitialized()
         {
-            CampusUiThemeAsset resolved = Theme;
-            bool interactable = _button != null && _button.interactable;
-
-            float desiredScale = 1f;
-            float duration = resolved.HoverTransitionSeconds;
-
-            if (interactable)
-            {
-                if (_isPressed)
-                {
-                    desiredScale = resolved.PressScale;
-                    duration = resolved.PressTransitionSeconds;
-                }
-                else if (_isHovered || _simulatedHoverForPreview)
-                {
-                    desiredScale = resolved.HoverScale;
-                    duration = resolved.HoverTransitionSeconds;
-                }
-            }
-
-            if (Mathf.Approximately(desiredScale, _targetScale))
+            if (_motorInitialized)
             {
                 return;
             }
 
-            _startScale = _rectTransform != null ? _rectTransform.localScale.x : 1f;
-            _targetScale = desiredScale;
-            _scaleDuration = Mathf.Max(0.01f, duration);
-            _scaleElapsed = 0f;
+            _motor.Initialize(this, _button, Theme);
+            _motor.SetSimulatedHover(_simulatedHoverForPreview);
+            _motorInitialized = true;
         }
 
         private void EnsureCached()

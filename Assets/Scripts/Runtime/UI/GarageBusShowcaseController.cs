@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Runtime.Bus;
@@ -76,12 +77,7 @@ namespace CampusBusDriver.Runtime.UI
 
         private void Update()
         {
-            if (!Application.isPlaying || _isManualDragActive)
-            {
-                return;
-            }
-
-            if (!_rotateInPlayMode || _showcaseRoot == null)
+            if (!Application.isPlaying || _isManualDragActive || _showcaseRoot == null)
             {
                 return;
             }
@@ -92,6 +88,25 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             float dt = Time.unscaledDeltaTime;
+            if (Gamepad.current != null)
+            {
+                float stickX = Gamepad.current.rightStick.x.ReadValue();
+                if (Mathf.Abs(stickX) > 0.18f)
+                {
+                    _currentAutoRotateSpeed = Mathf.Lerp(
+                        _currentAutoRotateSpeed,
+                        0f,
+                        1f - Mathf.Exp(-_autoRotateBlendSpeed * dt));
+                    _showcaseRoot.Rotate(Vector3.up, 90f * stickX * dt, Space.Self);
+                    return;
+                }
+            }
+
+            if (!_rotateInPlayMode)
+            {
+                return;
+            }
+
             _currentAutoRotateSpeed = Mathf.Lerp(
                 _currentAutoRotateSpeed,
                 _rotateSpeedDegreesPerSecond,
