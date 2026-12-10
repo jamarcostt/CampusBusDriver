@@ -1382,6 +1382,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
                 new Vector2(24f, 0f), new Vector2(46f, 46f),
                 20f);
+            headerBackBtn.navigation = new Navigation { mode = Navigation.Mode.None };
 
             // Bloque Conductor (x = 86, ancho 240 -> 86..326)
             CreateIconImage(
@@ -1530,6 +1531,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
                 new Vector2(56f, -48f), new Vector2(72f, 72f),
                 30f);
+            profilesBackBtn.navigation = new Navigation { mode = Navigation.Mode.None };
 
             CreateText(
                 profilesPanel.transform,
@@ -3396,6 +3398,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
                 new Vector2(56f, -40f), new Vector2(68f, 68f),
                 28f);
+            annualCalendarBackBtn.navigation = new Navigation { mode = Navigation.Mode.None };
 
             TextMeshProUGUI annualCalendarTitleText = CreateText(
                 annualCalendarPanel.transform,
@@ -4817,6 +4820,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(22f, 0f), new Vector2(130f, 44f),
                 ButtonRole.Neutral,
                 18f);
+            backBtn.navigation = new Navigation { mode = Navigation.Mode.None };
 
             CreateIconImage(
                 headerBar.transform,

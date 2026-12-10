@@ -82,6 +82,25 @@ namespace CampusBusDriver.Editor.Scaffolding
             EnsureIconsGenerated(forceRegenerate: true);
         }
 
+        public static string RegenerateGamepadButtonIconsOnly(string argsJson = null)
+        {
+            if (!Directory.Exists(IconsFolder))
+            {
+                Directory.CreateDirectory(IconsFolder);
+            }
+
+            WriteIfNeeded(GamepadSquareFile, forceRegenerate: true, RenderGamepadSquare);
+            WriteIfNeeded(GamepadTriangleFile, forceRegenerate: true, RenderGamepadTriangle);
+            WriteIfNeeded(GamepadCrossFile, forceRegenerate: true, RenderGamepadCross);
+
+            AssetDatabase.Refresh();
+            EnsureSpriteImporter(GetAssetPath(GamepadSquareFile));
+            EnsureSpriteImporter(GetAssetPath(GamepadTriangleFile));
+            EnsureSpriteImporter(GetAssetPath(GamepadCrossFile));
+
+            return "{\"ok\":true,\"regenerated\":[\"hud-gamepad-square.png\",\"hud-gamepad-triangle.png\",\"hud-gamepad-cross.png\"]}";
+        }
+
         public static void EnsureIconsGenerated(bool forceRegenerate = false)
         {
             if (!Directory.Exists(IconsFolder))
@@ -729,33 +748,34 @@ namespace CampusBusDriver.Editor.Scaffolding
 
         private static float RenderGamepadSquare(float x, float y)
         {
-            // Cuadrado hueco centrado en 128x128 con esquinas suavemente redondeadas.
-            float outer = SdfRoundedBox(x - 64f, y - 64f, 42f, 42f, 4f);
-            float inner = SdfRoundedBox(x - 64f, y - 64f, 30f, 30f, 2f);
+            // Cuadrado hueco centrado en 128x128 (88x88 px, grosor de trazo 18 px).
+            float outer = SdfRoundedBox(x - 64f, y - 64f, 44f, 44f, 4f);
+            float inner = SdfRoundedBox(x - 64f, y - 64f, 26f, 26f, 2f);
             return Mathf.Max(outer, -inner);
         }
 
         private static float RenderGamepadTriangle(float x, float y)
         {
-            // Triángulo equilátero hueco apuntando arriba, centrado en (64, 64), R = 46px.
-            const float radius = 46f;
-            const float cos30 = 0.8660254f;
-            float ax = 64f - radius * cos30;
-            float ay = 64f - radius * 0.5f;
-            float bx = 64f + radius * cos30;
+            // Triángulo equilátero hueco ampliado (lado 100 px, altura ~92.6 px con redondeo, grosor 17.5 px)
+            // centrado visualmente en 128x128 para igualar el peso óptico de Cuadrado y Cruz.
+            const float side = 100f;
+            const float height = side * 0.8660254f; // 86.60254 px
+            float ax = 64f - side * 0.5f;           // 14f
+            float ay = 64f - height * 0.5f;         // 20.69873f
+            float bx = 64f + side * 0.5f;           // 114f
             float by = ay;
             float cx = 64f;
-            float cy = 64f + radius;
+            float cy = ay + height;                 // 107.30127f
 
             float d = SdfTriangle(x, y, ax, ay, bx, by, cx, cy);
-            return Mathf.Max(d - 2.0f, -(d + 9.5f));
+            return Mathf.Max(d - 3.0f, -(d + 14.5f));
         }
 
         private static float RenderGamepadCross(float x, float y)
         {
-            // Equis centrada en (64, 64) con brazos gruesos y remate redondeado.
-            float diag1 = SdfSegment(x, y, 30f, 30f, 98f, 98f) - 6.0f;
-            float diag2 = SdfSegment(x, y, 30f, 98f, 98f, 30f) - 6.0f;
+            // Equis centrada en (64, 64) (caja 88x88 px, grosor de trazo 18 px).
+            float diag1 = SdfSegment(x, y, 29f, 29f, 99f, 99f) - 9.0f;
+            float diag2 = SdfSegment(x, y, 29f, 99f, 99f, 29f) - 9.0f;
             return Mathf.Min(diag1, diag2);
         }
 
