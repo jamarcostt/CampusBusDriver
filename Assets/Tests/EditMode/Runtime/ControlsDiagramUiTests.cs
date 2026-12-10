@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
@@ -24,6 +25,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
     {
         private const string MainMenuScenePath = "Assets/Scenes/MainMenuScene.unity";
         private const string IntegratedScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
+        private const string GamepadSilhouetteTexturePath = "Assets/UI/Textures/Tex_Controls_GamepadSilhouette.png";
 
         private static readonly string[] RequiredKeyNames =
         {
@@ -52,6 +54,22 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             "Label_FaceRight",
             "Label_FaceBottom",
             "Label_FaceLeft"
+        };
+
+        private static readonly string[] RequiredGamepadArrowNames =
+        {
+            "Arrow_LeftTrigger",
+            "Arrow_DpadUp",
+            "Arrow_DpadLeft",
+            "Arrow_DpadDown",
+            "Arrow_LeftStick",
+            "Arrow_RightStick",
+            "Arrow_Start",
+            "Arrow_RightTrigger",
+            "Arrow_FaceTop",
+            "Arrow_FaceRight",
+            "Arrow_FaceBottom",
+            "Arrow_FaceLeft"
         };
 
         private static readonly string[] StatsKpiCardNames =
@@ -144,9 +162,141 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test]
+        public void GamepadSilhouetteTexture_HasExpectedDimensionsAndRefinedContour()
+        {
+            Assert.That(
+                File.Exists(GamepadSilhouetteTexturePath),
+                Is.True,
+                $"Debe existir la textura '{GamepadSilhouetteTexturePath}'.");
+
+            byte[] pngBytes = File.ReadAllBytes(GamepadSilhouetteTexturePath);
+            Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            try
+            {
+                Assert.That(
+                    tex.LoadImage(pngBytes),
+                    Is.True,
+                    $"No se pudo decodificar '{GamepadSilhouetteTexturePath}'.");
+
+                Assert.That(tex.width, Is.EqualTo(512), "El ancho de Tex_Controls_GamepadSilhouette debe ser 512 px.");
+                Assert.That(tex.height, Is.EqualTo(360), "El alto de Tex_Controls_GamepadSilhouette debe ser 360 px.");
+
+                Color[] pixels = tex.GetPixels();
+                int maxOpaqueY = -1;
+                int opaqueWidthAtY85 = 0;
+
+                for (int y = 0; y < tex.height; y++)
+                {
+                    int rowOffset = y * tex.width;
+                    for (int x = 0; x < tex.width; x++)
+                    {
+                        if (pixels[rowOffset + x].a <= 0.5f)
+                        {
+                            continue;
+                        }
+
+                        if (y > maxOpaqueY)
+                        {
+                            maxOpaqueY = y;
+                        }
+
+                        if (y == 85)
+                        {
+                            opaqueWidthAtY85++;
+                        }
+                    }
+                }
+
+                Assert.That(
+                    maxOpaqueY,
+                    Is.GreaterThan(310).And.LessThanOrEqualTo(338),
+                    $"Los gatillos (alpha > 0.5) no deben sobresalir por encima de y=338 (maxOpaqueY={maxOpaqueY}).");
+
+                Assert.That(
+                    opaqueWidthAtY85,
+                    Is.GreaterThanOrEqualTo(200).And.LessThanOrEqualTo(260),
+                    $"El ancho opaco de los agarres en y=85 debe ser coherente con SDF r1=64, r2=50 (opaqueWidthAtY85={opaqueWidthAtY85}).");
+
+                int[] stickCenterXs = { 192, 320 };
+                for (int i = 0; i < stickCenterXs.Length; i++)
+                {
+                    int stickX = stickCenterXs[i];
+                    for (int y = 132; y <= 135; y++)
+                    {
+                        float alpha = pixels[(y * tex.width) + stickX].a;
+                        Assert.That(
+                            alpha,
+                            Is.GreaterThan(0.5f),
+                            $"El cuerpo bajo el joystick en ({stickX}, {y}) debe ser opaco (alpha > 0.5f, actual={alpha:F3}).");
+                    }
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+        }
+
+        [Test, Category("Scene")]
+        public void Diagram_GamepadControls_PreservesAllTwelveArrowsAndLabels_InBothScenes()
+        {
+            Assert.That(RequiredGamepadArrowNames.Length, Is.EqualTo(12));
+            Assert.That(RequiredGamepadLabelNames.Length, Is.EqualTo(12));
+
+            WithSceneAdditive(MainMenuScenePath, scene =>
+            {
+                GameObject settingsModal = FindObjectInScene(scene, "Panel_SettingsModal");
+                Assert.That(settingsModal, Is.Not.Null, "Falta Panel_SettingsModal en MainMenuScene.");
+
+                GameObject settingsControlsCard = FindDescendantByName(settingsModal, "Card_SettingsControls");
+                Assert.That(settingsControlsCard, Is.Not.Null, "Falta Card_SettingsControls en MainMenuScene.");
+
+                GameObject diagramGamepad = FindChildOrDescendant(settingsControlsCard, "Diagram_GamepadControls");
+                Assert.That(diagramGamepad, Is.Not.Null, "Falta Diagram_GamepadControls en MainMenuScene.");
+
+                AssertGamepadDiagramArrowsAndLabelsIntact(diagramGamepad, "MainMenuScene/Card_SettingsControls");
+            });
+
+            WithSceneAdditive(IntegratedScenePath, scene =>
+            {
+                GameObject helpModal = FindObjectInScene(scene, "Panel_HelpModal");
+                Assert.That(helpModal, Is.Not.Null, "Falta Panel_HelpModal en CaceresCampusIntegrated.");
+
+                GameObject helpControlsCard = FindDescendantByName(helpModal, "Card_HelpControls");
+                Assert.That(helpControlsCard, Is.Not.Null, "Falta Card_HelpControls en CaceresCampusIntegrated.");
+
+                GameObject diagramGamepad = FindChildOrDescendant(helpControlsCard, "Diagram_GamepadControls");
+                Assert.That(diagramGamepad, Is.Not.Null, "Falta Diagram_GamepadControls en CaceresCampusIntegrated.");
+
+                AssertGamepadDiagramArrowsAndLabelsIntact(diagramGamepad, "CaceresCampusIntegrated/Card_HelpControls");
+            });
+        }
+
+        private static void AssertGamepadDiagramArrowsAndLabelsIntact(GameObject diagramGamepad, string contextLabel)
+        {
+            for (int i = 0; i < RequiredGamepadArrowNames.Length; i++)
+            {
+                string arrowName = RequiredGamepadArrowNames[i];
+                GameObject arrowGo = FindDescendantByName(diagramGamepad, arrowName);
+                Assert.That(arrowGo, Is.Not.Null, $"Falta flecha '{arrowName}' en {contextLabel}/Diagram_GamepadControls.");
+                Assert.That(arrowGo.GetComponent<RectTransform>(), Is.Not.Null, $"'{arrowName}' debe tener RectTransform en {contextLabel}.");
+            }
+
+            for (int i = 0; i < RequiredGamepadLabelNames.Length; i++)
+            {
+                string labelName = RequiredGamepadLabelNames[i];
+                GameObject labelGo = FindDescendantByName(diagramGamepad, labelName);
+                Assert.That(labelGo, Is.Not.Null, $"Falta etiqueta '{labelName}' en {contextLabel}/Diagram_GamepadControls.");
+                TMP_Text tmp = labelGo.GetComponent<TMP_Text>();
+                Assert.That(tmp, Is.Not.Null, $"'{labelName}' debe tener TMP_Text en {contextLabel}.");
+                Assert.That(tmp.text, Is.Not.Empty, $"'{labelName}' no debe estar vacía en {contextLabel}.");
+            }
+        }
+
+        [Test, Category("Scene")]
         public void MainMenuScene_SettingsControlsDiagram_IncludesSpeedLimiterKeyX_WithAllNineControls()
         {
-            WithSceneSingle(MainMenuScenePath, scene =>
+            WithSceneAdditive(MainMenuScenePath, scene =>
             {
                 Assert.That(scene.IsValid() && scene.isLoaded, Is.True, "MainMenuScene debe cargarse correctamente.");
 
@@ -200,10 +350,10 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             });
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void CaceresIntegratedScene_HelpModal_ContainsControlsCardBetweenMechanicsAndIndicators()
         {
-            WithSceneSingle(IntegratedScenePath, scene =>
+            WithSceneAdditive(IntegratedScenePath, scene =>
             {
                 Assert.That(scene.IsValid() && scene.isLoaded, Is.True, "CaceresCampusIntegrated debe cargarse correctamente.");
 
@@ -458,19 +608,22 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             return Rect.MinMaxRect(minX, minY, maxX, maxY);
         }
 
-        private static void WithSceneSingle(string scenePath, Action<Scene> assertions)
+        private static void WithSceneAdditive(string scenePath, Action<Scene> assertions)
         {
-            SceneSetup[] previousSetup = EditorSceneManager.GetSceneManagerSetup();
+            Scene existing = SceneManager.GetSceneByPath(scenePath);
+            bool wasAlreadyLoaded = existing.IsValid() && existing.isLoaded;
+            Scene loaded = wasAlreadyLoaded
+                ? existing
+                : EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
             try
             {
-                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
-                assertions(scene);
+                assertions(loaded);
             }
             finally
             {
-                if (previousSetup != null && previousSetup.Any(s => !string.IsNullOrEmpty(s.path)))
+                if (!wasAlreadyLoaded && loaded.IsValid() && loaded.isLoaded)
                 {
-                    EditorSceneManager.RestoreSceneManagerSetup(previousSetup);
+                    EditorSceneManager.CloseScene(loaded, true);
                 }
             }
         }

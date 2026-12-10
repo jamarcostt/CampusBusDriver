@@ -9,6 +9,20 @@ using UnityEngine;
 namespace CampusBusDriver.Editor.Tooling
 {
     /// <summary>
+    /// Argumentos opcionales para filtrar la ejecución de tests EditMode.
+    /// </summary>
+    [Serializable]
+    public sealed class LiveTestRunArgs
+    {
+        public string[] groupNames;
+        public string[] testNames;
+        public string[] categoryNames;
+        public string[] excludeCategories;
+        public string[] assemblyNames;
+        public int maxMessageChars;
+    }
+
+    /// <summary>
     /// Resumen serializable de un test fallido.
     /// </summary>
     [Serializable]
@@ -25,6 +39,7 @@ namespace CampusBusDriver.Editor.Tooling
     public sealed class LiveTestStatus
     {
         public string state = "idle";
+        public string filter;
         public int total;
         public int passed;
         public int failed;
@@ -66,22 +81,97 @@ namespace CampusBusDriver.Editor.Tooling
                     return Fail("El Editor está en Play Mode. Sal del modo Play para ejecutar tests EditMode.");
                 }
 
+                LiveTestRunArgs args = ParseArgs(argsJson);
+                string filterSummary = BuildFilterSummary(args);
+
                 _status = new LiveTestStatus
                 {
                     state = "running",
+                    filter = filterSummary,
                     startedAtUtc = DateTime.UtcNow.ToString("o")
                 };
                 Save(_status);
 
                 _api = ScriptableObject.CreateInstance<TestRunnerApi>();
-                _callbacks = new LiveCallbacks();
-                _api.RegisterCallbacks(_callbacks);
-                _api.Execute(new ExecutionSettings(new Filter { testMode = TestMode.EditMode }));
+                _callbacks = new LiveCallbacks(args.maxMessageChars);
+
+                if (args.excludeCategories == null || args.excludeCategories.Length == 0)
+                {
+                    var filter = new Filter { testMode = TestMode.EditMode };
+                    if (args.groupNames != null && args.groupNames.Length > 0)
+                    {
+                        filter.groupNames = args.groupNames;
+                    }
+
+                    if (args.testNames != null && args.testNames.Length > 0)
+                    {
+                        filter.testNames = args.testNames;
+                    }
+
+                    if (args.categoryNames != null && args.categoryNames.Length > 0)
+                    {
+                        filter.categoryNames = args.categoryNames;
+                    }
+
+                    if (args.assemblyNames != null && args.assemblyNames.Length > 0)
+                    {
+                        filter.assemblyNames = args.assemblyNames;
+                    }
+
+                    _api.RegisterCallbacks(_callbacks);
+                    _api.Execute(new ExecutionSettings(filter));
+                }
+                else
+                {
+                    _api.RetrieveTestList(TestMode.EditMode, root =>
+                    {
+                        try
+                        {
+                            var matchedNames = new List<string>();
+                            if (root != null)
+                            {
+                                CollectMatchedTests(
+                                    root,
+                                    args,
+                                    parentExcluded: false,
+                                    parentCategoryMatched: false,
+                                    currentAssembly: null,
+                                    matchedNames: matchedNames);
+                            }
+
+                            if (matchedNames.Count == 0)
+                            {
+                                _status.state = "completed";
+                                _status.total = 0;
+                                _status.finishedAtUtc = DateTime.UtcNow.ToString("o");
+                                Save(_status);
+                                CleanupRunnerDeferred();
+                                return;
+                            }
+
+                            if (_api != null && _callbacks != null)
+                            {
+                                _api.RegisterCallbacks(_callbacks);
+                                _api.Execute(new ExecutionSettings(new Filter
+                                {
+                                    testMode = TestMode.EditMode,
+                                    testNames = matchedNames.ToArray()
+                                }));
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Fail(ex.ToString());
+                            CleanupRunnerDeferred();
+                        }
+                    });
+                }
 
                 return Save(_status);
             }
             catch (Exception ex)
             {
+                CleanupRunnerDeferred();
                 return Fail(ex.ToString());
             }
         }
@@ -151,6 +241,238 @@ namespace CampusBusDriver.Editor.Tooling
             return JsonUtility.ToJson(status);
         }
 
+        private static LiveTestRunArgs ParseArgs(string argsJson)
+        {
+            LiveTestRunArgs parsed = null;
+            if (!string.IsNullOrWhiteSpace(argsJson))
+            {
+                try
+                {
+                    parsed = JsonUtility.FromJson<LiveTestRunArgs>(argsJson);
+                }
+                catch
+                {
+                    parsed = null;
+                }
+            }
+
+            parsed ??= new LiveTestRunArgs();
+            parsed.groupNames = NormalizeArray(parsed.groupNames);
+            parsed.testNames = NormalizeArray(parsed.testNames);
+            parsed.categoryNames = NormalizeArray(parsed.categoryNames);
+            parsed.excludeCategories = NormalizeArray(parsed.excludeCategories);
+            parsed.assemblyNames = NormalizeArray(parsed.assemblyNames);
+            return parsed;
+        }
+
+        private static string[] NormalizeArray(string[] values)
+        {
+            if (values == null || values.Length == 0)
+            {
+                return null;
+            }
+
+            var cleaned = new List<string>(values.Length);
+            foreach (string value in values)
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    cleaned.Add(value.Trim());
+                }
+            }
+
+            return cleaned.Count > 0 ? cleaned.ToArray() : null;
+        }
+
+        private static string BuildFilterSummary(LiveTestRunArgs args)
+        {
+            var parts = new List<string>();
+            if (args.groupNames != null && args.groupNames.Length > 0)
+            {
+                parts.Add("group=" + string.Join(",", args.groupNames));
+            }
+
+            if (args.testNames != null && args.testNames.Length > 0)
+            {
+                parts.Add("test=" + string.Join(",", args.testNames));
+            }
+
+            if (args.categoryNames != null && args.categoryNames.Length > 0)
+            {
+                parts.Add("cat=" + string.Join(",", args.categoryNames));
+            }
+
+            if (args.excludeCategories != null && args.excludeCategories.Length > 0)
+            {
+                parts.Add("excl=" + string.Join(",", args.excludeCategories));
+            }
+
+            if (args.assemblyNames != null && args.assemblyNames.Length > 0)
+            {
+                parts.Add("asm=" + string.Join(",", args.assemblyNames));
+            }
+
+            return parts.Count > 0 ? string.Join("; ", parts) : "all";
+        }
+
+        private static void CollectMatchedTests(
+            ITestAdaptor node,
+            LiveTestRunArgs args,
+            bool parentExcluded,
+            bool parentCategoryMatched,
+            string currentAssembly,
+            List<string> matchedNames)
+        {
+            bool isExcluded = parentExcluded || HasAnyCategory(node.Categories, args.excludeCategories);
+            if (isExcluded)
+            {
+                return;
+            }
+
+            bool categoryMatched = parentCategoryMatched || HasAnyCategory(node.Categories, args.categoryNames);
+
+            string resolvedAssembly = currentAssembly;
+            if (node.TypeInfo != null && node.TypeInfo.Assembly != null)
+            {
+                resolvedAssembly = node.TypeInfo.Assembly.GetName().Name;
+            }
+            else if (node.IsSuite && !string.IsNullOrEmpty(node.Name) &&
+                     node.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            {
+                resolvedAssembly = Path.GetFileNameWithoutExtension(node.Name);
+            }
+
+            if (node.HasChildren)
+            {
+                foreach (ITestAdaptor child in node.Children)
+                {
+                    CollectMatchedTests(child, args, isExcluded, categoryMatched, resolvedAssembly, matchedNames);
+                }
+
+                return;
+            }
+
+            if (args.categoryNames != null && args.categoryNames.Length > 0 && !categoryMatched)
+            {
+                return;
+            }
+
+            if (args.groupNames != null && args.groupNames.Length > 0 && !MatchesAnySubstring(node, args.groupNames))
+            {
+                return;
+            }
+
+            if (args.testNames != null && args.testNames.Length > 0 && !MatchesAnyExact(node, args.testNames))
+            {
+                return;
+            }
+
+            if (args.assemblyNames != null && args.assemblyNames.Length > 0 && !MatchesAssembly(resolvedAssembly, args.assemblyNames))
+            {
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(node.FullName))
+            {
+                matchedNames.Add(node.FullName);
+            }
+        }
+
+        private static bool HasAnyCategory(string[] nodeCategories, string[] targetCategories)
+        {
+            if (nodeCategories == null || nodeCategories.Length == 0 ||
+                targetCategories == null || targetCategories.Length == 0)
+            {
+                return false;
+            }
+
+            foreach (string nodeCat in nodeCategories)
+            {
+                foreach (string target in targetCategories)
+                {
+                    if (string.Equals(nodeCat, target, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool MatchesAnySubstring(ITestAdaptor node, string[] groupNames)
+        {
+            foreach (string group in groupNames)
+            {
+                if ((!string.IsNullOrEmpty(node.FullName) &&
+                     node.FullName.IndexOf(group, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    (!string.IsNullOrEmpty(node.Name) &&
+                     node.Name.IndexOf(group, StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool MatchesAnyExact(ITestAdaptor node, string[] testNames)
+        {
+            foreach (string testName in testNames)
+            {
+                if (string.Equals(node.FullName, testName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(node.Name, testName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool MatchesAssembly(string resolvedAssembly, string[] assemblyNames)
+        {
+            if (string.IsNullOrEmpty(resolvedAssembly))
+            {
+                return false;
+            }
+
+            foreach (string asm in assemblyNames)
+            {
+                string cleanAsm = asm.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                    ? Path.GetFileNameWithoutExtension(asm)
+                    : asm;
+
+                if (string.Equals(resolvedAssembly, cleanAsm, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void CleanupRunnerDeferred()
+        {
+            var api = _api;
+            var callbacks = _callbacks;
+            _api = null;
+            _callbacks = null;
+
+            EditorApplication.delayCall += () =>
+            {
+                if (api != null)
+                {
+                    if (callbacks != null)
+                    {
+                        api.UnregisterCallbacks(callbacks);
+                    }
+
+                    UnityEngine.Object.DestroyImmediate(api);
+                }
+            };
+        }
+
         private static string StatusPath =>
             Path.Combine(ProjectRoot, "Temp", StatusFileName);
 
@@ -159,6 +481,13 @@ namespace CampusBusDriver.Editor.Tooling
 
         private sealed class LiveCallbacks : ICallbacks
         {
+            private readonly int _maxMessageChars;
+
+            public LiveCallbacks(int maxMessageChars)
+            {
+                _maxMessageChars = maxMessageChars;
+            }
+
             public void RunStarted(ITestAdaptor testsToRun)
             {
             }
@@ -168,6 +497,7 @@ namespace CampusBusDriver.Editor.Tooling
                 var status = new LiveTestStatus
                 {
                     state = "completed",
+                    filter = _status != null ? _status.filter : null,
                     total = result.PassCount + result.FailCount + result.SkipCount + result.InconclusiveCount,
                     passed = result.PassCount,
                     failed = result.FailCount,
@@ -178,9 +508,10 @@ namespace CampusBusDriver.Editor.Tooling
                     finishedAtUtc = DateTime.UtcNow.ToString("o")
                 };
 
-                CollectFailures(result, status.failures);
+                CollectFailures(result, status.failures, _maxMessageChars);
                 _status = status;
                 Save(status);
+                CleanupRunnerDeferred();
             }
 
             public void TestStarted(ITestAdaptor test)
@@ -191,13 +522,16 @@ namespace CampusBusDriver.Editor.Tooling
             {
             }
 
-            private static void CollectFailures(ITestResultAdaptor node, List<LiveTestFailure> failures)
+            private static void CollectFailures(
+                ITestResultAdaptor node,
+                List<LiveTestFailure> failures,
+                int maxMessageChars)
             {
                 if (node.HasChildren)
                 {
                     foreach (ITestResultAdaptor child in node.Children)
                     {
-                        CollectFailures(child, failures);
+                        CollectFailures(child, failures, maxMessageChars);
                     }
 
                     return;
@@ -205,10 +539,17 @@ namespace CampusBusDriver.Editor.Tooling
 
                 if (node.TestStatus == TestStatus.Failed)
                 {
+                    string message = node.Message ?? string.Empty;
+                    message = message.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ').Trim();
+                    if (maxMessageChars > 0 && message.Length > maxMessageChars)
+                    {
+                        message = message.Substring(0, maxMessageChars);
+                    }
+
                     failures.Add(new LiveTestFailure
                     {
                         name = node.FullName,
-                        message = node.Message
+                        message = message
                     });
                 }
             }

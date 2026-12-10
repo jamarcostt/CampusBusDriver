@@ -281,7 +281,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(npcVisual.BodyPivot.localPosition, Is.Not.EqualTo(closePose), "UpdateVisual(dt) directo debe actualizar la pose.");
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void CaceresIntegratedScene_PerformanceInvariants_ParkVegetationHasNoColliders_AndRenderSettingsOptimized()
         {
             Scene scene = OpenForInspection(IntegratedScenePath, out bool openedByTest);
@@ -396,7 +396,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             }
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void CaceresIntegratedScene_Phase2Optimizations_LayersRoadSurface_SedanLod_StaticCombining_AndOcclusionBaked()
         {
             // 1. Capas registradas y matriz de colisiones
@@ -543,7 +543,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             }
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void CaceresIntegratedScene_LightingShaderUrpSubCanvasesAndHierarchyBudget_AreConfigured()
         {
             // 1. Shader CampusStylizedLit soporta _ADDITIONAL_LIGHTS y _FORWARD_PLUS
@@ -642,6 +642,83 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(subCanvas.overrideSorting, Is.False, $"El sub-Canvas de '{panelGo.name}' debe tener overrideSorting == false.");
             Assert.That(panelGo.GetComponent<GraphicRaycaster>(), Is.Null,
                 $"'{panelGo.name}' no debe tener GraphicRaycaster.");
+        }
+
+        [Test]
+        public void LowPolyNpcVisual_SharedPalette_ReusesSharedMaterialWithoutMaterialPropertyBlock()
+        {
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Material templateMat = new Material(urpLit);
+            _createdAssets.Add(templateMat);
+
+            LowPolyNpcVisual npc1 = CreateNpcVisual("PerfTest_Npc1", templateMat);
+            LowPolyNpcVisual npc2 = CreateNpcVisual("PerfTest_Npc2", templateMat);
+            LowPolyNpcVisual npc3 = CreateNpcVisual("PerfTest_Npc3", templateMat);
+
+            Color colorA = new Color(0.20f, 0.45f, 0.75f, 1f);
+            Color colorB = new Color(0.85f, 0.30f, 0.25f, 1f);
+
+            npc1.SetTorsoColor(colorA);
+            npc2.SetTorsoColor(colorA);
+            npc3.SetTorsoColor(colorB);
+
+            Material mat1 = npc1.TorsoRenderer.sharedMaterial;
+            Material mat2 = npc2.TorsoRenderer.sharedMaterial;
+            Material mat3 = npc3.TorsoRenderer.sharedMaterial;
+
+            Assert.That(mat1, Is.Not.Null);
+            Assert.That(mat1, Is.SameAs(mat2), "Dos NPCs con el mismo color deben compartir exactamente la misma instancia de Material.");
+            Assert.That(mat3, Is.Not.SameAs(mat1), "Un NPC con otro color debe usar otro material de la paleta compartida.");
+            Assert.That(npc1.TorsoRenderer.HasPropertyBlock(), Is.False, "LowPolyNpcVisual no debe usar MaterialPropertyBlock.");
+            Assert.That(npc2.TorsoRenderer.HasPropertyBlock(), Is.False, "LowPolyNpcVisual no debe usar MaterialPropertyBlock.");
+            Assert.That(npc3.TorsoRenderer.HasPropertyBlock(), Is.False, "LowPolyNpcVisual no debe usar MaterialPropertyBlock.");
+        }
+
+        [Test, Category("Scene")]
+        public void CaceresIntegratedScene_HudSubCanvases_HaveCanvasAndNoGraphicRaycaster()
+        {
+            Scene scene = OpenForInspection(IntegratedScenePath, out bool openedByTest);
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True);
+                GameObject canvasHud = FindObjectInScene(scene, "Canvas_HUD");
+                Assert.That(canvasHud, Is.Not.Null, "Falta Canvas_HUD en la escena integrada.");
+
+                string[] panelNames =
+                {
+                    "Panel_Minimap",
+                    "Panel_ShiftClock",
+                    "Panel_RepositionNotification",
+                    "Panel_ShiftInfo"
+                };
+
+                for (int i = 0; i < panelNames.Length; i++)
+                {
+                    GameObject panel = FindDescendantByName(canvasHud, panelNames[i]);
+                    Assert.That(panel, Is.Not.Null, $"Falta el panel '{panelNames[i]}' bajo Canvas_HUD.");
+                    Assert.That(panel.GetComponent<Canvas>(), Is.Not.Null, $"'{panelNames[i]}' debe tener su propio sub-Canvas.");
+                    Assert.That(panel.GetComponent<GraphicRaycaster>(), Is.Null, $"'{panelNames[i]}' no debe tener GraphicRaycaster.");
+                }
+            }
+            finally
+            {
+                CloseIfOpened(scene, openedByTest);
+            }
+        }
+
+        private LowPolyNpcVisual CreateNpcVisual(string name, Material templateMat)
+        {
+            GameObject root = new GameObject(name);
+            _createdObjects.Add(root);
+            GameObject torso = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            torso.name = "Torso";
+            torso.transform.SetParent(root.transform, false);
+            Renderer torsoRenderer = torso.GetComponent<Renderer>();
+            torsoRenderer.sharedMaterial = templateMat;
+
+            LowPolyNpcVisual visual = root.AddComponent<LowPolyNpcVisual>();
+            SetPrivateField(visual, "_torsoRenderer", torsoRenderer);
+            return visual;
         }
 
         private static GameObject FindDescendantByName(GameObject root, string name)
