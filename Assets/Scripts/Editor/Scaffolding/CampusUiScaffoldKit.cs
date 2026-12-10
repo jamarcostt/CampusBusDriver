@@ -1,4 +1,5 @@
 using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -630,6 +631,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             slider.wholeNumbers = wholeNumbers;
             slider.value = min;
 
+            UiSelectableFocusRing sliderFocusRing = sliderGo.GetComponent<UiSelectableFocusRing>()
+                ?? sliderGo.AddComponent<UiSelectableFocusRing>();
+            sliderFocusRing.Configure(resolved);
+
             valueText = CreateLabel(
                 rowCard.transform,
                 "Text_Value",
@@ -743,6 +748,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             colors.fadeDuration = resolved.HoverTransitionSeconds;
             toggle.colors = colors;
             toggle.isOn = false;
+
+            UiSelectableFocusRing toggleFocusRing = toggleGo.GetComponent<UiSelectableFocusRing>()
+                ?? toggleGo.AddComponent<UiSelectableFocusRing>();
+            toggleFocusRing.Configure(resolved);
 
             return toggle;
         }
@@ -1117,6 +1126,345 @@ namespace CampusBusDriver.Editor.Scaffolding
             return diagramGo;
         }
 
+        public static GameObject CreateControlsTabSelector(
+            Transform cardParent,
+            CampusUiThemeAsset theme,
+            out Button keyboardTabBtn,
+            out Button gamepadTabBtn)
+        {
+            CampusUiThemeAsset resolved = CampusUiThemeAsset.Resolve(theme);
+
+            GameObject selectorGo = CreateUiObject("Selector_ControlsTabs", cardParent);
+            RectTransform selectorRt = selectorGo.GetComponent<RectTransform>();
+            selectorRt.anchorMin = new Vector2(1f, 1f);
+            selectorRt.anchorMax = new Vector2(1f, 1f);
+            selectorRt.pivot = new Vector2(1f, 1f);
+            selectorRt.anchoredPosition = new Vector2(-24f, -14f);
+            selectorRt.sizeDelta = new Vector2(236f, 40f);
+
+            keyboardTabBtn = CreateControlsTabButton(selectorGo.transform, "Btn_TabKeyboard", "TECLADO", new Vector2(0f, 0f), resolved);
+            gamepadTabBtn = CreateControlsTabButton(selectorGo.transform, "Btn_TabGamepad", "MANDO", new Vector2(124f, 0f), resolved);
+
+            return selectorGo;
+        }
+
+        private static Button CreateControlsTabButton(
+            Transform parent,
+            string name,
+            string label,
+            Vector2 anchoredPosition,
+            CampusUiThemeAsset theme)
+        {
+            GameObject btnGo = CreateUiObject(name, parent);
+            RectTransform rt = btnGo.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = anchoredPosition;
+            rt.sizeDelta = new Vector2(112f, 40f);
+
+            Sprite skin = theme.PillSkin != null ? theme.PillSkin : theme.ButtonSkin;
+            Image bg = btnGo.AddComponent<Image>();
+            CampusUiTheme.ApplyImageSkin(
+                bg,
+                skin,
+                Color.white,
+                skin != null ? Image.Type.Sliced : Image.Type.Simple);
+            bg.raycastTarget = true;
+
+            Button btn = btnGo.AddComponent<Button>();
+            btn.targetGraphic = bg;
+            btn.transition = Selectable.Transition.ColorTint;
+            ColorBlock colors = btn.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(0.95f, 0.95f, 0.95f, 1f);
+            colors.pressedColor = new Color(0.85f, 0.85f, 0.85f, 1f);
+            colors.selectedColor = Color.white;
+            colors.disabledColor = new Color(0.75f, 0.75f, 0.75f, 0.5f);
+            colors.colorMultiplier = 1f;
+            colors.fadeDuration = theme.HoverTransitionSeconds;
+            btn.colors = colors;
+
+            UiButtonHoverAnimator hoverAnimator = btnGo.AddComponent<UiButtonHoverAnimator>();
+            hoverAnimator.Configure(theme);
+
+            CreateLabel(
+                btnGo.transform,
+                "Text_Label",
+                label,
+                18f,
+                TextRole.Label,
+                TextAlignmentOptions.Center,
+                theme.TextOnDark,
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(0.5f, 0.5f),
+                Vector2.zero,
+                Vector2.zero,
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            return btn;
+        }
+
+        public static GameObject CreateGamepadControlsDiagram(
+            Transform parent,
+            CampusUiThemeAsset theme,
+            Sprite gamepadSilhouetteSprite)
+        {
+            CampusUiThemeAsset resolved = CampusUiThemeAsset.Resolve(theme);
+
+            GameObject diagramGo = new GameObject("Diagram_GamepadControls", typeof(RectTransform));
+            diagramGo.transform.SetParent(parent, false);
+            RectTransform diagramRt = diagramGo.GetComponent<RectTransform>();
+            diagramRt.anchorMin = new Vector2(0.5f, 0f);
+            diagramRt.anchorMax = new Vector2(0.5f, 1f);
+            diagramRt.pivot = new Vector2(0.5f, 0.5f);
+            diagramRt.anchoredPosition = Vector2.zero;
+            diagramRt.sizeDelta = new Vector2(982f, 0f);
+
+            Transform diagramParent = diagramGo.transform;
+
+            // Silueta centrada del mando (aspecto 512:360 -> 368x259)
+            GameObject silhouetteGo = CreateUiObject("Image_GamepadSilhouette", diagramParent);
+            RectTransform silRt = silhouetteGo.GetComponent<RectTransform>();
+            silRt.anchorMin = new Vector2(0f, 1f);
+            silRt.anchorMax = new Vector2(0f, 1f);
+            silRt.pivot = new Vector2(0.5f, 0.5f);
+            silRt.anchoredPosition = new Vector2(491f, -228f);
+            silRt.sizeDelta = new Vector2(368f, 259f);
+
+            Image silImg = silhouetteGo.AddComponent<Image>();
+            silImg.sprite = gamepadSilhouetteSprite;
+            silImg.preserveAspect = true;
+            silImg.color = Color.white;
+            silImg.raycastTarget = false;
+
+            Color arrowGreen = new Color(0x2B / 255f, 0x6A / 255f, 0x4A / 255f, 1f);
+            Color haloCream = new Color(0xEA / 255f, 0xE3 / 255f, 0xD2 / 255f, 1f);
+
+            // Flechas — lado izquierdo
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_LeftTrigger",
+                new[] { new Vector2(282f, -119f), new Vector2(366f, -119f) },
+                arrowGreen,
+                haloCream,
+                false);
+
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_DpadUp",
+                new[] { new Vector2(399f, -170f), new Vector2(399f, -154f), new Vector2(282f, -154f) },
+                arrowGreen,
+                haloCream,
+                true);
+
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_DpadLeft",
+                new[] { new Vector2(374f, -187f), new Vector2(282f, -187f) },
+                arrowGreen,
+                haloCream,
+                true);
+
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_DpadDown",
+                new[] { new Vector2(399f, -206f), new Vector2(399f, -225f), new Vector2(282f, -225f) },
+                arrowGreen,
+                haloCream,
+                true);
+
+            // Flechas — sticks inferiores
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_LeftStick",
+                new[] { new Vector2(445f, -278f), new Vector2(445f, -378f) },
+                arrowGreen,
+                haloCream,
+                true);
+
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_RightStick",
+                new[] { new Vector2(537f, -278f), new Vector2(537f, -378f) },
+                arrowGreen,
+                haloCream,
+                true);
+
+            // Flechas — superior y lado derecho
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_Start",
+                new[] { new Vector2(517f, -162f), new Vector2(517f, -80f), new Vector2(690f, -80f) },
+                arrowGreen,
+                haloCream,
+                true);
+
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_RightTrigger",
+                new[] { new Vector2(690f, -119f), new Vector2(616f, -119f) },
+                arrowGreen,
+                haloCream,
+                false);
+
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_FaceTop",
+                new[] { new Vector2(578f, -159f), new Vector2(596f, -152f), new Vector2(690f, -152f) },
+                arrowGreen,
+                haloCream,
+                true);
+
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_FaceRight",
+                new[] { new Vector2(608f, -187f), new Vector2(690f, -187f) },
+                arrowGreen,
+                haloCream,
+                true);
+
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_FaceBottom",
+                new[] { new Vector2(578f, -216f), new Vector2(606f, -236f), new Vector2(690f, -236f) },
+                arrowGreen,
+                haloCream,
+                true);
+
+            CreateDiagramPolylineArrow(
+                diagramParent,
+                "Arrow_FaceLeft",
+                new[] { new Vector2(541f, -200f), new Vector2(541f, -264f), new Vector2(556f, -280f), new Vector2(690f, -280f) },
+                arrowGreen,
+                haloCream,
+                true);
+
+            // 12 Etiquetas exactas
+            CreateDiagramLabel(diagramParent, "Label_LeftTrigger", "FRENAR / MARCHA ATRÁS\nGATILLO IZQUIERDO", new Vector2(145f, -119f), new Vector2(250f, 44f), 18f, TextAlignmentOptions.MidlineRight, resolved);
+            CreateDiagramLabel(diagramParent, "Label_DpadUp", "RECOLOCAR AUTOBÚS", new Vector2(145f, -154f), new Vector2(250f, 26f), 18f, TextAlignmentOptions.MidlineRight, resolved);
+            CreateDiagramLabel(diagramParent, "Label_DpadLeft", "NAVEGAR POR EL MENÚ", new Vector2(145f, -187f), new Vector2(250f, 28f), 18f, TextAlignmentOptions.MidlineRight, resolved);
+            CreateDiagramLabel(diagramParent, "Label_DpadDown", "ZOOM", new Vector2(145f, -225f), new Vector2(250f, 26f), 18f, TextAlignmentOptions.MidlineRight, resolved);
+
+            CreateDiagramLabel(diagramParent, "Label_LeftStick", "VOLANTE DEL BUS", new Vector2(424f, -396f), new Vector2(170f, 26f), 18f, TextAlignmentOptions.Center, resolved);
+            CreateDiagramLabel(diagramParent, "Label_RightStick", "CÁMARA", new Vector2(556f, -396f), new Vector2(120f, 26f), 18f, TextAlignmentOptions.Center, resolved);
+
+            CreateDiagramLabel(diagramParent, "Label_Start", "MENÚ DE PAUSA (START)", new Vector2(825f, -80f), new Vector2(250f, 26f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
+            CreateDiagramLabel(diagramParent, "Label_RightTrigger", "ACELERAR\nGATILLO DERECHO", new Vector2(825f, -119f), new Vector2(250f, 44f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
+            CreateDiagramLabel(diagramParent, "Label_FaceTop", "CLAXON", new Vector2(825f, -152f), new Vector2(250f, 26f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
+            CreateDiagramLabel(diagramParent, "Label_FaceRight", "FRENO DE MANO\n/ VOLVER", new Vector2(825f, -187f), new Vector2(250f, 44f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
+            CreateDiagramLabel(diagramParent, "Label_FaceBottom", "LIMITADOR DE VELOCIDAD\n/ ACEPTAR", new Vector2(825f, -236f), new Vector2(250f, 44f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
+            CreateDiagramLabel(diagramParent, "Label_FaceLeft", "ABRIR LA PUERTA", new Vector2(825f, -280f), new Vector2(250f, 26f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
+
+            return diagramGo;
+        }
+
+        public static ControlsTabSwitcher AttachControlsTabsAndDiagrams(
+            GameObject cardRoot,
+            CampusUiThemeAsset theme,
+            Sprite keycapSkin,
+            Sprite gamepadSilhouette)
+        {
+            if (cardRoot == null)
+            {
+                return null;
+            }
+
+            CampusUiThemeAsset resolved = CampusUiThemeAsset.Resolve(theme);
+            Transform cardTransform = cardRoot.transform;
+
+            for (int i = cardTransform.childCount - 1; i >= 0; i--)
+            {
+                Transform child = cardTransform.GetChild(i);
+                if (child == null)
+                {
+                    continue;
+                }
+
+                if (child.name == "Selector_ControlsTabs" ||
+                    child.name == "Diagram_Controls" ||
+                    child.name == "Diagram_GamepadControls")
+                {
+                    UnityEngine.Object.DestroyImmediate(child.gameObject);
+                }
+            }
+
+            GameObject keyboardDiagram = CreateControlsDiagram(cardTransform, resolved, keycapSkin);
+            GameObject gamepadDiagram = CreateGamepadControlsDiagram(cardTransform, resolved, gamepadSilhouette);
+            CreateControlsTabSelector(cardTransform, resolved, out Button keyboardTabBtn, out Button gamepadTabBtn);
+
+            ControlsTabSwitcher switcher = cardRoot.GetComponent<ControlsTabSwitcher>();
+            if (switcher == null)
+            {
+                switcher = cardRoot.AddComponent<ControlsTabSwitcher>();
+            }
+
+            switcher.Configure(keyboardTabBtn, gamepadTabBtn, keyboardDiagram, gamepadDiagram, resolved);
+            return switcher;
+        }
+
+        private static void CreateDiagramPolylineArrow(
+            Transform parent,
+            string name,
+            Vector2[] points,
+            Color arrowColor,
+            Color haloColor,
+            bool withHalo)
+        {
+            if (points == null || points.Length < 2)
+            {
+                return;
+            }
+
+            GameObject arrowGo = new GameObject(name, typeof(RectTransform));
+            arrowGo.transform.SetParent(parent, false);
+            RectTransform arrowRt = arrowGo.GetComponent<RectTransform>();
+            arrowRt.anchorMin = new Vector2(0f, 1f);
+            arrowRt.anchorMax = new Vector2(0f, 1f);
+            arrowRt.pivot = new Vector2(0.5f, 0.5f);
+            arrowRt.anchoredPosition = Vector2.zero;
+            arrowRt.sizeDelta = Vector2.zero;
+
+            const float thickness = 2.5f;
+            const float haloThickness = thickness + 3f;
+            const float headLength = 7f;
+            const float headAngle = 140f;
+
+            Vector2 lastStart = points[points.Length - 2];
+            Vector2 lastEnd = points[points.Length - 1];
+            Vector2 lastDelta = lastEnd - lastStart;
+            float lastAngle = Mathf.Atan2(lastDelta.y, lastDelta.x) * Mathf.Rad2Deg;
+
+            if (withHalo)
+            {
+                for (int i = 0; i < points.Length - 1; i++)
+                {
+                    Vector2 delta = points[i + 1] - points[i];
+                    float len = delta.magnitude;
+                    float ang = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
+                    CreateDiagramSegment(arrowGo.transform, $"HaloSeg_{i}", points[i], len, haloThickness, ang, haloColor);
+                }
+
+                CreateDiagramSegment(arrowGo.transform, "HaloTipA", lastEnd, headLength, haloThickness, lastAngle + headAngle, haloColor);
+                CreateDiagramSegment(arrowGo.transform, "HaloTipB", lastEnd, headLength, haloThickness, lastAngle - headAngle, haloColor);
+            }
+
+            for (int i = 0; i < points.Length - 1; i++)
+            {
+                Vector2 delta = points[i + 1] - points[i];
+                float len = delta.magnitude;
+                float ang = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
+                CreateDiagramSegment(arrowGo.transform, $"Seg_{i}", points[i], len, thickness, ang, arrowColor);
+            }
+
+            CreateDiagramSegment(arrowGo.transform, "TipA", lastEnd, headLength, thickness, lastAngle + headAngle, arrowColor);
+            CreateDiagramSegment(arrowGo.transform, "TipB", lastEnd, headLength, thickness, lastAngle - headAngle, arrowColor);
+        }
+
         private static void CreateDiagramKeycap(
             Transform parent,
             string name,
@@ -1323,6 +1671,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0.5f, 0.5f),
                 Vector2.zero,
                 new Vector2(iconSize, iconSize));
+
+            UiButtonHoverAnimator hoverAnimator = btnGo.GetComponent<UiButtonHoverAnimator>()
+                ?? btnGo.AddComponent<UiButtonHoverAnimator>();
+            hoverAnimator.Configure(theme);
 
             return button;
         }

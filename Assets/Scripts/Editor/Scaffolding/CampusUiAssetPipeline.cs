@@ -19,6 +19,7 @@ namespace CampusBusDriver.Editor.Scaffolding
         public const string ThemeAssetPath = "Assets/UI/Theme/CampusUiTheme.asset";
         public const string IconsRootDir = "Assets/UI/Icons";
         public const string TexturesDir = "Assets/UI/Textures";
+        public const string GamepadSilhouettePath = TexturesDir + "/Tex_Controls_GamepadSilhouette.png";
         public const string SdfFontsDir = "Assets/UI/Fonts/SDF";
         public const string LicensesDir = "Assets/UI/Fonts/Licencias";
         public const string ReferenceDir = "Assets/UI/Reference";
@@ -944,6 +945,204 @@ namespace CampusBusDriver.Editor.Scaffolding
             {
                 prop.objectReferenceValue = sprite;
             }
+        }
+
+        public static string RegenerateGamepadSilhouetteOnly(string argsJson = null)
+        {
+            EnsureFolder(TexturesDir);
+            Sprite sprite = GenerateAndImportGamepadSilhouetteSprite();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            return sprite != null
+                ? $"OK: {GamepadSilhouettePath} ({sprite.rect.width}x{sprite.rect.height})"
+                : $"ERROR: Failed to generate {GamepadSilhouettePath}";
+        }
+
+        public static Sprite GenerateAndImportGamepadSilhouetteSprite()
+        {
+            EnsureFolder(TexturesDir);
+
+            const int width = 512;
+            const int height = 360;
+            const string assetPath = GamepadSilhouettePath;
+
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            var pixels = new Color32[width * height];
+
+            Color bodyColor = new Color(0x23 / 255f, 0x21 / 255f, 0x1E / 255f, 1f);
+            Color accentDarkColor = new Color(0x4A / 255f, 0x46 / 255f, 0x40 / 255f, 1f);
+            Color lightControlColor = new Color(0xE5 / 255f, 0xE0 / 255f, 0xD5 / 255f, 1f);
+
+            const float centerX = width * 0.5f;
+
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    Vector2 p = new Vector2(x + 0.5f, y + 0.5f);
+
+                    // Gatillos superiores (L/R)
+                    float dTriggerL = SdRoundedBox(p - new Vector2(128f, 328f), new Vector2(28f, 14f), 9f);
+                    float dTriggerR = SdRoundedBox(p - new Vector2(384f, 328f), new Vector2(28f, 14f), 9f);
+                    float dTriggers = Mathf.Min(dTriggerL, dTriggerR);
+
+                    // Cuerpo principal: caja central + grips ergonómicos suavizados
+                    float dCenter = SdRoundedBox(p - new Vector2(centerX, 224f), new Vector2(154f, 100f), 64f);
+                    float dGripL = SdUnevenCapsule(p, new Vector2(114f, 236f), new Vector2(76f, 68f), 54f, 38f);
+                    float dGripR = SdUnevenCapsule(p, new Vector2(398f, 236f), new Vector2(436f, 68f), 54f, 38f);
+                    float dBody = SmoothMin(dCenter, Mathf.Min(dGripL, dGripR), 20f);
+
+                    float aTriggers = Mathf.Clamp01(0.6f - dTriggers);
+                    float aBody = Mathf.Clamp01(0.6f - dBody);
+                    float outAlpha = Mathf.Max(aTriggers, aBody);
+
+                    if (outAlpha <= 0f)
+                    {
+                        pixels[y * width + x] = new Color32(0, 0, 0, 0);
+                        continue;
+                    }
+
+                    Color col = accentDarkColor;
+                    col = Color.Lerp(col, bodyColor, aBody);
+
+                    // Cruceta izquierda (D-Pad)
+                    float dDpadH = SdRoundedBox(p - new Vector2(128f, 242f), new Vector2(30f, 10f), 2f);
+                    float dDpadV = SdRoundedBox(p - new Vector2(128f, 242f), new Vector2(10f, 30f), 2f);
+                    float dDpad = Mathf.Min(dDpadH, dDpadV);
+                    float aDpad = Mathf.Clamp01(0.6f - dDpad) * aBody;
+                    col = Color.Lerp(col, lightControlColor, aDpad);
+
+                    // Botones centrales '-' y '▶'
+                    float dMinus = SdRoundedBox(p - new Vector2(222f, 256f), new Vector2(13f, 5f), 2.5f);
+                    float dPlay = SdTriangleRight(p - new Vector2(292f, 256f), 24f, 20f) - 1.5f;
+                    float dCenterBtns = Mathf.Min(dMinus, dPlay);
+                    float aCenterBtns = Mathf.Clamp01(0.6f - dCenterBtns) * aBody;
+                    col = Color.Lerp(col, lightControlColor, aCenterBtns);
+
+                    // 4 botones en rombo (derecha)
+                    float dBtnN = Vector2.Distance(p, new Vector2(382f, 276f)) - 15.5f;
+                    float dBtnS = Vector2.Distance(p, new Vector2(382f, 208f)) - 15.5f;
+                    float dBtnW = Vector2.Distance(p, new Vector2(348f, 242f)) - 15.5f;
+                    float dBtnE = Vector2.Distance(p, new Vector2(416f, 242f)) - 15.5f;
+                    float dFaceBtns = Mathf.Min(Mathf.Min(dBtnN, dBtnS), Mathf.Min(dBtnW, dBtnE));
+                    float aFaceBtns = Mathf.Clamp01(0.6f - dFaceBtns) * aBody;
+                    col = Color.Lerp(col, lightControlColor, aFaceBtns);
+
+                    // 2 sticks inferiores (aro oscuro + centro claro)
+                    float dStickL = Vector2.Distance(p, new Vector2(192f, 148f));
+                    float dStickR = Vector2.Distance(p, new Vector2(320f, 148f));
+                    float dStickMin = Mathf.Min(dStickL, dStickR);
+                    float aStickRing = Mathf.Clamp01(0.6f - (dStickMin - 34f)) * aBody;
+                    float aStickCap = Mathf.Clamp01(0.6f - (dStickMin - 20f)) * aBody;
+                    col = Color.Lerp(col, accentDarkColor, aStickRing);
+                    col = Color.Lerp(col, lightControlColor, aStickCap);
+
+                    col.a = outAlpha;
+                    pixels[y * width + x] = (Color32)col;
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, false);
+
+            byte[] pngBytes = texture.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(texture);
+
+            File.WriteAllBytes(assetPath, pngBytes);
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
+
+            TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (importer != null)
+            {
+                importer.textureType = TextureImporterType.Sprite;
+                importer.spriteImportMode = SpriteImportMode.Single;
+                importer.spriteBorder = Vector4.zero;
+                importer.mipmapEnabled = false;
+                importer.textureCompression = TextureImporterCompression.Uncompressed;
+                importer.filterMode = FilterMode.Bilinear;
+                importer.alphaIsTransparency = true;
+                importer.spritePixelsPerUnit = 100f;
+                importer.wrapMode = TextureWrapMode.Clamp;
+
+                var settings = new TextureImporterSettings();
+                importer.ReadTextureSettings(settings);
+                settings.spriteMeshType = SpriteMeshType.FullRect;
+                settings.spriteAlignment = (int)SpriteAlignment.Center;
+                importer.SetTextureSettings(settings);
+
+                importer.SaveAndReimport();
+            }
+
+            return AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
+        }
+
+        private static float SdRoundedBox(Vector2 p, Vector2 halfSize, float radius)
+        {
+            Vector2 q = new Vector2(Mathf.Abs(p.x), Mathf.Abs(p.y)) - halfSize + new Vector2(radius, radius);
+            return Mathf.Min(Mathf.Max(q.x, q.y), 0f) + Vector2.Max(q, Vector2.zero).magnitude - radius;
+        }
+
+        private static float SdUnevenCapsule(Vector2 p, Vector2 pa, Vector2 pb, float r1, float r2)
+        {
+            Vector2 ba = pb - pa;
+            float l2 = Vector2.Dot(ba, ba);
+            if (l2 < 1e-5f)
+            {
+                return Vector2.Distance(p, pa) - Mathf.Max(r1, r2);
+            }
+
+            float rr = r1 - r2;
+            float a2 = l2 - rr * rr;
+            float il2 = 1f / l2;
+
+            Vector2 paP = p - pa;
+            float y = Vector2.Dot(paP, ba);
+            float z = y - l2;
+            Vector2 xVec = paP * l2 - ba * y;
+            float x2 = Vector2.Dot(xVec, xVec);
+            float y2 = y * y * l2;
+            float z2 = z * z * l2;
+
+            float k = Mathf.Sign(rr) * rr * rr * x2;
+            if (Mathf.Sign(z) * a2 * z2 > k)
+            {
+                return Mathf.Sqrt(x2 + z2) * il2 - r2;
+            }
+            if (Mathf.Sign(y) * a2 * y2 < k)
+            {
+                return Mathf.Sqrt(x2 + y2) * il2 - r1;
+            }
+            return (Mathf.Sqrt(x2 * a2 * il2) + y * rr) * il2 - r1;
+        }
+
+        private static float SdTriangleRight(Vector2 p, float width, float height)
+        {
+            Vector2 a = new Vector2(-width * 0.5f, -height * 0.5f);
+            Vector2 b = new Vector2(width * 0.5f, 0f);
+            Vector2 c = new Vector2(-width * 0.5f, height * 0.5f);
+
+            Vector2 e0 = b - a, v0 = p - a;
+            Vector2 e1 = c - b, v1 = p - b;
+            Vector2 e2 = a - c, v2 = p - c;
+
+            Vector2 pq0 = v0 - e0 * Mathf.Clamp01(Vector2.Dot(v0, e0) / Vector2.Dot(e0, e0));
+            Vector2 pq1 = v1 - e1 * Mathf.Clamp01(Vector2.Dot(v1, e1) / Vector2.Dot(e1, e1));
+            Vector2 pq2 = v2 - e2 * Mathf.Clamp01(Vector2.Dot(v2, e2) / Vector2.Dot(e2, e2));
+
+            float s = Mathf.Sign(e0.x * e2.y - e0.y * e2.x);
+            Vector2 d = Vector2.Min(
+                Vector2.Min(
+                    new Vector2(Vector2.Dot(pq0, pq0), s * (v0.x * e0.y - v0.y * e0.x)),
+                    new Vector2(Vector2.Dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))),
+                new Vector2(Vector2.Dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x)));
+
+            return -Mathf.Sqrt(d.x) * Mathf.Sign(d.y);
+        }
+
+        private static float SmoothMin(float a, float b, float k)
+        {
+            float h = Mathf.Clamp01(0.5f + 0.5f * (b - a) / k);
+            return Mathf.Lerp(b, a, h) - k * h * (1f - h);
         }
 
         private static void EnsureFolder(string folderPath)

@@ -38,6 +38,10 @@ namespace CampusBusDriver.Editor.Scaffolding
         public const string ClockMinuteHandFile = "hud-clock-minute-hand.png";
         public const string ClockPivotFile = "hud-clock-pivot.png";
         public const string TrendTriangleFile = "hud-trend-triangle.png";
+        public const string GamepadSquareFile = "hud-gamepad-square.png";
+        public const string GamepadTriangleFile = "hud-gamepad-triangle.png";
+        public const string GamepadCrossFile = "hud-gamepad-cross.png";
+        public const string GamepadDpadUpFile = "hud-gamepad-dpad-up.png";
 
         private static readonly string[] RequiredIcons =
         {
@@ -60,7 +64,11 @@ namespace CampusBusDriver.Editor.Scaffolding
             ClockHourHandFile,
             ClockMinuteHandFile,
             ClockPivotFile,
-            TrendTriangleFile
+            TrendTriangleFile,
+            GamepadSquareFile,
+            GamepadTriangleFile,
+            GamepadCrossFile,
+            GamepadDpadUpFile
         };
 
         [MenuItem("CampusBusDriver/UI/Generate Circular HUD Icons")]
@@ -102,6 +110,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             anyWritten |= WriteIfNeeded(ClockMinuteHandFile, ClockSpriteSize, forceRegenerate, RenderClockMinuteHand);
             anyWritten |= WriteIfNeeded(ClockPivotFile, ClockSpriteSize, forceRegenerate, RenderClockPivot);
             anyWritten |= WriteIfNeeded(TrendTriangleFile, TrendTriangleSpriteSize, forceRegenerate, RenderTrendTriangle);
+            anyWritten |= WriteIfNeeded(GamepadSquareFile, forceRegenerate, RenderGamepadSquare);
+            anyWritten |= WriteIfNeeded(GamepadTriangleFile, forceRegenerate, RenderGamepadTriangle);
+            anyWritten |= WriteIfNeeded(GamepadCrossFile, forceRegenerate, RenderGamepadCross);
+            anyWritten |= WriteRgbaIfNeeded(GamepadDpadUpFile, Size, forceRegenerate, RenderGamepadDpadUp);
 
             if (anyWritten)
             {
@@ -151,6 +163,37 @@ namespace CampusBusDriver.Editor.Scaffolding
                     float alpha = Mathf.Clamp01(0.5f - sdf);
                     byte a = (byte)Mathf.RoundToInt(alpha * 255f);
                     pixels[y * size + x] = new Color32(255, 255, 255, a);
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply(false, false);
+
+            byte[] pngBytes = tex.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(tex);
+
+            File.WriteAllBytes(assetPath, pngBytes);
+            return true;
+        }
+
+        private static bool WriteRgbaIfNeeded(string fileName, int size, bool forceRegenerate, Func<float, float, Color32> rgbaEvaluator)
+        {
+            string assetPath = GetAssetPath(fileName);
+            if (!forceRegenerate && File.Exists(assetPath))
+            {
+                return false;
+            }
+
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            Color32[] pixels = new Color32[size * size];
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float px = x + 0.5f;
+                    float py = y + 0.5f;
+                    pixels[y * size + x] = rgbaEvaluator(px, py);
                 }
             }
 
@@ -682,6 +725,67 @@ namespace CampusBusDriver.Editor.Scaffolding
             // Triángulo equilátero centrado en 32x32 apuntando arriba, con esquinas suavizadas (r = 1px).
             // Lado = 22px, altura = 22 * sqrt(3)/2 = 19.05256px.
             return SdfTriangle(x, y, 5f, 7f, 27f, 7f, 16f, 26.05256f) - 1.0f;
+        }
+
+        private static float RenderGamepadSquare(float x, float y)
+        {
+            // Cuadrado hueco centrado en 128x128 con esquinas suavemente redondeadas.
+            float outer = SdfRoundedBox(x - 64f, y - 64f, 42f, 42f, 4f);
+            float inner = SdfRoundedBox(x - 64f, y - 64f, 30f, 30f, 2f);
+            return Mathf.Max(outer, -inner);
+        }
+
+        private static float RenderGamepadTriangle(float x, float y)
+        {
+            // Triángulo equilátero hueco apuntando arriba, centrado en (64, 64), R = 46px.
+            const float radius = 46f;
+            const float cos30 = 0.8660254f;
+            float ax = 64f - radius * cos30;
+            float ay = 64f - radius * 0.5f;
+            float bx = 64f + radius * cos30;
+            float by = ay;
+            float cx = 64f;
+            float cy = 64f + radius;
+
+            float d = SdfTriangle(x, y, ax, ay, bx, by, cx, cy);
+            return Mathf.Max(d - 2.0f, -(d + 9.5f));
+        }
+
+        private static float RenderGamepadCross(float x, float y)
+        {
+            // Equis centrada en (64, 64) con brazos gruesos y remate redondeado.
+            float diag1 = SdfSegment(x, y, 30f, 30f, 98f, 98f) - 6.0f;
+            float diag2 = SdfSegment(x, y, 30f, 98f, 98f, 30f) - 6.0f;
+            return Mathf.Min(diag1, diag2);
+        }
+
+        private static Color32 RenderGamepadDpadUp(float x, float y)
+        {
+            // Cruceta de 4 flechas pentagonales estilo DualShock apuntando hacia el centro (64, 64).
+            float dx = x - 64f;
+            float dy = y - 64f;
+
+            float sdfTop = SdfDpadArrow(dx, dy);
+            float sdfBottom = SdfDpadArrow(dx, -dy);
+            float sdfRight = SdfDpadArrow(dy, dx);
+            float sdfLeft = SdfDpadArrow(dy, -dx);
+
+            float alphaTop = Mathf.Clamp01(0.5f - sdfTop);
+            if (alphaTop > 0f)
+            {
+                return new Color32(245, 166, 35, (byte)Mathf.RoundToInt(alphaTop * 255f));
+            }
+
+            float sdfOthers = Mathf.Min(sdfBottom, Mathf.Min(sdfLeft, sdfRight));
+            float alphaOthers = Mathf.Clamp01(0.5f - sdfOthers);
+            return new Color32(255, 255, 255, (byte)Mathf.RoundToInt(alphaOthers * 255f));
+        }
+
+        private static float SdfDpadArrow(float lx, float ly)
+        {
+            float body = SdfRoundedBox(lx, ly - 41f, 16f, 13f, 2f);
+            float tip = SdfTriangle(lx, ly, -16f, 28.5f, 16f, 28.5f, 0f, 14f);
+            return Mathf.Min(body, tip) - 1.5f;
         }
     }
 }
