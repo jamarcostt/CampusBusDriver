@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -259,6 +260,24 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private TMP_Text _statAbandonedValueText;
         [SerializeField] private TMP_Text[] _statsKpiValues;
 
+        [SerializeField, Min(0.5f)] private float _minLoadingScreenSeconds = 1.8f;
+
+        private bool _isLoadingShift;
+        private GameObject _loadingOverlayGo;
+        private RectTransform _loadingSpinnerRt;
+        private RectTransform _loadingBarFillRt;
+        private TMP_Text _loadingPercentText;
+        private Texture2D _loadingSpinnerTexture;
+        private Sprite _loadingSpinnerSprite;
+
+        private GameObject _weekDayPopupGo;
+        private Image _weekDayPopupAccentBar;
+        private TMP_Text _weekDayPopupTitleText;
+        private TMP_Text _weekDayPopupHoursText;
+        private TMP_Text _weekDayPopupEventTitleText;
+        private TMP_Text _weekDayPopupEventBodyText;
+        private int _lastPopupDayIndex = -1;
+
         [Header("Settings UI (INT-04)")]
         [SerializeField] private Slider _masterVolumeSlider;
         [SerializeField] private Slider _musicVolumeSlider;
@@ -473,6 +492,18 @@ namespace CampusBusDriver.Runtime.UI
             InputDeviceModeTracker.OnModeChanged -= HandleInputDeviceModeChanged;
             UnsubscribeManagerEvents();
             UnwireStaticUiListeners();
+
+            if (_loadingSpinnerSprite != null)
+            {
+                Destroy(_loadingSpinnerSprite);
+                _loadingSpinnerSprite = null;
+            }
+
+            if (_loadingSpinnerTexture != null)
+            {
+                Destroy(_loadingSpinnerTexture);
+                _loadingSpinnerTexture = null;
+            }
         }
 
         private void HandleInputDeviceModeChanged(InputDeviceMode mode)
@@ -590,6 +621,10 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         private void ApplySection(MainMenuSection section)
         {
+            if (section != MainMenuSection.Hub)
+            {
+                HideWeekDayDetailPopup();
+            }
             if (section == MainMenuSection.Settings && CurrentSection != MainMenuSection.Settings)
             {
                 bool hasCareer = _careerManager != null && _careerManager.HasActiveCareer;
@@ -858,8 +893,283 @@ namespace CampusBusDriver.Runtime.UI
         public void SelectCalendarDay(int index)
         {
             EnsureInitialized();
-            _selectedCalendarDayIndex = Mathf.Clamp(index, 0, CalendarDisplayDays - 1);
+            int clamped = Mathf.Clamp(index, 0, CalendarDisplayDays - 1);
+            bool toggleOff = _weekDayPopupGo != null && _weekDayPopupGo.activeSelf && _lastPopupDayIndex == clamped;
+            _selectedCalendarDayIndex = clamped;
             RefreshHubAndCalendarUI();
+
+            if (toggleOff)
+            {
+                HideWeekDayDetailPopup();
+            }
+            else
+            {
+                ShowWeekDayDetailPopup(clamped);
+            }
+        }
+
+        private void HideWeekDayDetailPopup()
+        {
+            if (_weekDayPopupGo != null)
+            {
+                _weekDayPopupGo.SetActive(false);
+            }
+            _lastPopupDayIndex = -1;
+        }
+
+        private void ShowWeekDayDetailPopup(int dayIndex)
+        {
+            CareerState career = _careerManager != null ? _careerManager.ActiveCareer : null;
+            if (career == null)
+            {
+                HideWeekDayDetailPopup();
+                return;
+            }
+
+            EnsureWeekDayDetailPopupCreated();
+            if (_weekDayPopupGo == null)
+            {
+                return;
+            }
+
+            CampusUiThemeAsset theme = Theme;
+            IReadOnlyList<WeekDayPreview> week = SeasonSchedulePreview.BuildCurrentWeek(career.Calendar, career.BaseSeed);
+
+            _lastPopupDayIndex = dayIndex;
+            _weekDayPopupGo.SetActive(true);
+
+            if (dayIndex < week.Count)
+            {
+                WeekDayPreview selected = week[dayIndex];
+                DailyEventDefinition ev = selected.DailyEvent ?? DailyEventDefinition.None;
+                bool isAdverse = IsAdverseEvent(ev);
+                bool hasSpecial = !string.Equals(ev.Id, DailyEventDefinition.None.Id, StringComparison.Ordinal);
+
+                string stateTag = selected.IsCurrent
+                    ? "HOY"
+                    : (selected.IsCompleted ? "COMPLETADA" : "PREVISTA");
+
+                string hoursStr = (_calendarDayHoursTexts != null &&
+                                   dayIndex < _calendarDayHoursTexts.Length &&
+                                   _calendarDayHoursTexts[dayIndex] != null &&
+                                   !string.IsNullOrWhiteSpace(_calendarDayHoursTexts[dayIndex].text))
+                    ? _calendarDayHoursTexts[dayIndex].text
+                    : ShiftSchedule.SelectVariableScheduleForDay(selected.DaySeed, GameplayTuning.Default.Shift).FormatRange24h();
+
+                if (_weekDayPopupAccentBar != null)
+                {
+                    _weekDayPopupAccentBar.color = isAdverse
+                        ? theme.AlertRed
+                        : (hasSpecial ? theme.SignalAmber : theme.BusGreenSoft);
+                }
+
+                if (_weekDayPopupTitleText != null)
+                {
+                    _weekDayPopupTitleText.text = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0} · {1}",
+                        selected.DayName.ToUpperInvariant(),
+                        stateTag);
+                }
+
+                if (_weekDayPopupHoursText != null)
+                {
+                    _weekDayPopupHoursText.text = $"Horario: {hoursStr}  (Jornada {selected.ShiftNumber})";
+                }
+
+                if (_weekDayPopupEventTitleText != null)
+                {
+                    _weekDayPopupEventTitleText.text = hasSpecial ? $"Incidencia: {ev.Title}" : "Sin incidencias · Jornada Normal";
+                    _weekDayPopupEventTitleText.color = isAdverse
+                        ? theme.AlertRed
+                        : (hasSpecial ? theme.OchreAccent : theme.BusGreen);
+                }
+
+                if (_weekDayPopupEventBodyText != null)
+                {
+                    _weekDayPopupEventBodyText.text = DailyEventExplanationFormatter.GetNumberedExplanation(ev);
+                }
+            }
+            else
+            {
+                string dayName = FullSpanishDayNames[dayIndex];
+                if (_weekDayPopupAccentBar != null)
+                {
+                    _weekDayPopupAccentBar.color = theme.OffDutyGrey;
+                }
+
+                if (_weekDayPopupTitleText != null)
+                {
+                    _weekDayPopupTitleText.text = $"{dayName.ToUpperInvariant()} · FIN DE SEMANA";
+                }
+
+                if (_weekDayPopupHoursText != null)
+                {
+                    _weekDayPopupHoursText.text = "Horario: Sin servicio";
+                }
+
+                if (_weekDayPopupEventTitleText != null)
+                {
+                    _weekDayPopupEventTitleText.text = "Sin incidencias · Descanso semanal";
+                    _weekDayPopupEventTitleText.color = theme.InkMuted;
+                }
+
+                if (_weekDayPopupEventBodyText != null)
+                {
+                    _weekDayPopupEventBodyText.text = "Las cocheras permanecen cerradas durante el fin de semana. No hay turno programado.";
+                }
+            }
+        }
+
+        private void EnsureWeekDayDetailPopupCreated()
+        {
+            if (_weekDayPopupGo != null)
+            {
+                return;
+            }
+
+            Transform parentTf = _hubPanel != null ? _hubPanel.transform : null;
+            if (parentTf == null)
+            {
+                Canvas rootCanvas = GetComponentInParent<Canvas>();
+                if (rootCanvas == null) rootCanvas = FindAnyObjectByType<Canvas>();
+                parentTf = rootCanvas != null ? rootCanvas.transform : null;
+            }
+
+            if (parentTf == null)
+            {
+                return;
+            }
+
+            CampusUiThemeAsset theme = Theme;
+
+            _weekDayPopupGo = new GameObject("Panel_WeekDayDetailPopup", typeof(RectTransform), typeof(Image));
+            _weekDayPopupGo.transform.SetParent(parentTf, false);
+            _weekDayPopupGo.transform.SetAsLastSibling();
+
+            RectTransform rt = _weekDayPopupGo.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(28f, -104f);
+            rt.sizeDelta = new Vector2(390f, 248f);
+
+            Sprite cardSkin = theme.PaperSkin != null ? theme.PaperSkin : theme.PanelSkin;
+            Image bgImg = _weekDayPopupGo.GetComponent<Image>();
+            CampusUiTheme.ApplyImageSkin(
+                bgImg,
+                cardSkin,
+                theme.PaperSurface,
+                cardSkin != null ? Image.Type.Sliced : Image.Type.Simple);
+            bgImg.raycastTarget = true;
+            CampusUiTheme.ApplyBorder(_weekDayPopupGo, theme.PaperBorder, 2f);
+
+            GameObject accentGo = new GameObject("Accent_TopBar", typeof(RectTransform), typeof(Image));
+            accentGo.transform.SetParent(_weekDayPopupGo.transform, false);
+            RectTransform accentRt = accentGo.GetComponent<RectTransform>();
+            accentRt.anchorMin = new Vector2(0f, 1f);
+            accentRt.anchorMax = new Vector2(1f, 1f);
+            accentRt.pivot = new Vector2(0.5f, 1f);
+            accentRt.anchoredPosition = Vector2.zero;
+            accentRt.sizeDelta = new Vector2(0f, 6f);
+            _weekDayPopupAccentBar = accentGo.GetComponent<Image>();
+            _weekDayPopupAccentBar.color = theme.BusGreenSoft;
+            _weekDayPopupAccentBar.raycastTarget = false;
+
+            _weekDayPopupTitleText = CreateLoadingText(
+                _weekDayPopupGo.transform,
+                "Text_WeekDayPopupTitle",
+                "LUNES · HOY",
+                theme.GetFont(TextRole.SectionHeader),
+                20f,
+                FontStyles.Bold,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkDark,
+                new Vector2(0f, 1f),
+                new Vector2(166f, -30f),
+                new Vector2(296f, 28f));
+
+            GameObject closeBtnGo = new GameObject("Btn_WeekDayPopupClose", typeof(RectTransform), typeof(Image), typeof(Button));
+            closeBtnGo.transform.SetParent(_weekDayPopupGo.transform, false);
+            RectTransform closeRt = closeBtnGo.GetComponent<RectTransform>();
+            closeRt.anchorMin = new Vector2(1f, 1f);
+            closeRt.anchorMax = new Vector2(1f, 1f);
+            closeRt.pivot = new Vector2(1f, 1f);
+            closeRt.anchoredPosition = new Vector2(-12f, -14f);
+            closeRt.sizeDelta = new Vector2(28f, 28f);
+
+            Image closeImg = closeBtnGo.GetComponent<Image>();
+            CampusUiTheme.ApplyImageSkin(
+                closeImg,
+                theme.OutlineButtonSkin != null ? theme.OutlineButtonSkin : theme.ButtonSkin,
+                Color.white,
+                Image.Type.Sliced);
+            CampusUiTheme.ApplyBorder(closeBtnGo, theme.PaperBorder, 1.5f);
+
+            Button closeBtn = closeBtnGo.GetComponent<Button>();
+            var closeColors = closeBtn.colors;
+            closeColors.normalColor = theme.InkMuted;
+            closeColors.highlightedColor = theme.InkDark;
+            closeColors.pressedColor = theme.AlertRed;
+            closeBtn.colors = closeColors;
+            closeBtn.onClick.AddListener(HideWeekDayDetailPopup);
+            CampusUiThemeAsset.AttachClickSound(closeBtn, theme);
+
+            CreateLoadingText(
+                closeBtnGo.transform,
+                "Text_CloseX",
+                "X",
+                theme.GetFont(TextRole.Label),
+                16f,
+                FontStyles.Bold,
+                TextAlignmentOptions.Center,
+                theme.InkDark,
+                new Vector2(0.5f, 0.5f),
+                Vector2.zero,
+                new Vector2(24f, 24f));
+
+            _weekDayPopupHoursText = CreateLoadingText(
+                _weekDayPopupGo.transform,
+                "Text_WeekDayPopupHours",
+                "Horario: 09:00 - 12:00",
+                theme.GetFont(TextRole.Label),
+                17f,
+                FontStyles.Bold,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkMuted,
+                new Vector2(0f, 1f),
+                new Vector2(195f, -64f),
+                new Vector2(354f, 24f));
+
+            _weekDayPopupEventTitleText = CreateLoadingText(
+                _weekDayPopupGo.transform,
+                "Text_WeekDayPopupEventTitle",
+                "Sin incidencias",
+                theme.GetFont(TextRole.Label),
+                18f,
+                FontStyles.Bold,
+                TextAlignmentOptions.MidlineLeft,
+                theme.BusGreen,
+                new Vector2(0f, 1f),
+                new Vector2(195f, -98f),
+                new Vector2(354f, 26f));
+
+            _weekDayPopupEventBodyText = CreateLoadingText(
+                _weekDayPopupGo.transform,
+                "Text_WeekDayPopupEventBody",
+                string.Empty,
+                theme.GetFont(TextRole.Body),
+                16f,
+                FontStyles.Normal,
+                TextAlignmentOptions.TopLeft,
+                theme.InkDark,
+                new Vector2(0f, 1f),
+                new Vector2(195f, -176f),
+                new Vector2(354f, 114f),
+                wrap: true);
+            _weekDayPopupEventBodyText.lineSpacing = 4f;
+
+            _weekDayPopupGo.SetActive(false);
         }
 
         /// <summary>
@@ -1191,6 +1501,11 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void StartNextShift()
         {
+            if (_isLoadingShift)
+            {
+                return;
+            }
+
             EnsureInitialized();
 
             if (_careerManager != null && _careerManager.HasActiveCareer)
@@ -1201,9 +1516,406 @@ namespace CampusBusDriver.Runtime.UI
             if (!string.IsNullOrWhiteSpace(_gameplaySceneName) &&
                 Application.CanStreamedLevelBeLoaded(_gameplaySceneName))
             {
+                _isLoadingShift = true;
                 StopMenuMusic();
-                SceneManager.LoadScene(_gameplaySceneName);
+                StartCoroutine(LoadGameplaySceneRoutine());
             }
+        }
+
+        private IEnumerator LoadGameplaySceneRoutine()
+        {
+            ShowLoadingOverlay();
+            yield return null;
+
+            AsyncOperation loadOp = SceneManager.LoadSceneAsync(_gameplaySceneName);
+            if (loadOp == null)
+            {
+                _isLoadingShift = false;
+                yield break;
+            }
+
+            loadOp.allowSceneActivation = false;
+            float elapsed = 0f;
+            float displayedProgress = 0f;
+            float minDuration = Mathf.Max(0.5f, _minLoadingScreenSeconds);
+
+            while (!loadOp.isDone)
+            {
+                float dt = Time.unscaledDeltaTime;
+                elapsed += dt;
+
+                if (_loadingSpinnerRt != null)
+                {
+                    _loadingSpinnerRt.Rotate(0f, 0f, -260f * dt);
+                }
+
+                float asyncReady01 = Mathf.Clamp01(loadOp.progress / 0.9f);
+                float timed01 = Mathf.Clamp01(elapsed / minDuration);
+                float targetProgress = Mathf.Min(asyncReady01, timed01);
+                displayedProgress = Mathf.MoveTowards(displayedProgress, targetProgress, dt * 1.5f);
+                UpdateLoadingProgressVisual(displayedProgress);
+
+                if (!loadOp.allowSceneActivation &&
+                    loadOp.progress >= 0.9f &&
+                    elapsed >= minDuration &&
+                    displayedProgress >= 0.995f)
+                {
+                    UpdateLoadingProgressVisual(1f);
+                    loadOp.allowSceneActivation = true;
+                }
+
+                yield return null;
+            }
+
+            _isLoadingShift = false;
+        }
+
+        private void UpdateLoadingProgressVisual(float progress01)
+        {
+            float clamped = Mathf.Clamp01(progress01);
+            if (_loadingBarFillRt != null)
+            {
+                _loadingBarFillRt.anchorMax = new Vector2(clamped, 1f);
+            }
+
+            if (_loadingPercentText != null)
+            {
+                _loadingPercentText.text = $"{Mathf.RoundToInt(clamped * 100f)}%";
+            }
+        }
+
+        private void ShowLoadingOverlay()
+        {
+            Canvas rootCanvas = GetComponentInParent<Canvas>();
+            if (rootCanvas == null)
+            {
+                rootCanvas = FindAnyObjectByType<Canvas>();
+            }
+
+            if (rootCanvas == null)
+            {
+                return;
+            }
+
+            CampusUiThemeAsset theme = Theme;
+            DailyEventDefinition ev = _careerManager != null && _careerManager.HasActiveCareer
+                ? _careerManager.PreviewCurrentDailyEvent()
+                : DailyEventDefinition.None;
+            if (ev == null)
+            {
+                ev = DailyEventDefinition.None;
+            }
+
+            if (_loadingOverlayGo != null)
+            {
+                Destroy(_loadingOverlayGo);
+                _loadingOverlayGo = null;
+                _loadingSpinnerRt = null;
+                _loadingBarFillRt = null;
+                _loadingPercentText = null;
+            }
+
+            _loadingOverlayGo = new GameObject("Panel_LoadingOverlay", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster), typeof(Image));
+            _loadingOverlayGo.transform.SetParent(rootCanvas.transform, false);
+            _loadingOverlayGo.transform.SetAsLastSibling();
+
+            Canvas overlayCanvas = _loadingOverlayGo.GetComponent<Canvas>();
+            overlayCanvas.overrideSorting = true;
+            overlayCanvas.sortingOrder = 500;
+
+            RectTransform overlayRt = _loadingOverlayGo.GetComponent<RectTransform>();
+            overlayRt.anchorMin = Vector2.zero;
+            overlayRt.anchorMax = Vector2.one;
+            overlayRt.offsetMin = Vector2.zero;
+            overlayRt.offsetMax = Vector2.zero;
+
+            Image overlayBg = _loadingOverlayGo.GetComponent<Image>();
+            overlayBg.color = Color.black;
+            overlayBg.raycastTarget = true;
+
+            // Tarjeta central más grande con el estilo de papel del juego explicando el evento del día
+            GameObject cardGo = new GameObject("Card_LoadingEvent", typeof(RectTransform), typeof(Image));
+            cardGo.transform.SetParent(_loadingOverlayGo.transform, false);
+            RectTransform cardRt = cardGo.GetComponent<RectTransform>();
+            cardRt.anchorMin = new Vector2(0.5f, 0.5f);
+            cardRt.anchorMax = new Vector2(0.5f, 0.5f);
+            cardRt.pivot = new Vector2(0.5f, 0.5f);
+            cardRt.anchoredPosition = new Vector2(0f, 38f);
+            cardRt.sizeDelta = new Vector2(860f, 440f);
+
+            Sprite cardSkin = theme.PaperSkin != null ? theme.PaperSkin : theme.PanelSkin;
+            Image cardImg = cardGo.GetComponent<Image>();
+            CampusUiTheme.ApplyImageSkin(
+                cardImg,
+                cardSkin,
+                theme.PaperSurface,
+                cardSkin != null ? Image.Type.Sliced : Image.Type.Simple);
+            cardImg.raycastTarget = false;
+            CampusUiTheme.ApplyBorder(cardGo, theme.PaperBorder, 2f);
+
+            bool isAdverse = IsAdverseEvent(ev);
+            Color accentColor = isAdverse ? theme.SignalAmber : theme.BusGreenSoft;
+
+            GameObject accentGo = new GameObject("Accent_TopBar", typeof(RectTransform), typeof(Image));
+            accentGo.transform.SetParent(cardGo.transform, false);
+            RectTransform accentRt = accentGo.GetComponent<RectTransform>();
+            accentRt.anchorMin = new Vector2(0f, 1f);
+            accentRt.anchorMax = new Vector2(1f, 1f);
+            accentRt.pivot = new Vector2(0.5f, 1f);
+            accentRt.anchoredPosition = Vector2.zero;
+            accentRt.sizeDelta = new Vector2(0f, 10f);
+            Image accentImg = accentGo.GetComponent<Image>();
+            accentImg.color = accentColor;
+            accentImg.raycastTarget = false;
+
+            GameObject kickerLedGo = new GameObject("Display_LoadingEventLed", typeof(RectTransform), typeof(Image));
+            kickerLedGo.transform.SetParent(cardGo.transform, false);
+            RectTransform kickerLedRt = kickerLedGo.GetComponent<RectTransform>();
+            kickerLedRt.anchorMin = new Vector2(0.5f, 1f);
+            kickerLedRt.anchorMax = new Vector2(0.5f, 1f);
+            kickerLedRt.pivot = new Vector2(0.5f, 0.5f);
+            kickerLedRt.anchoredPosition = new Vector2(0f, -54f);
+            kickerLedRt.sizeDelta = new Vector2(480f, 54f);
+            kickerLedGo.GetComponent<Image>().raycastTarget = false;
+
+            GameObject dotGridGo = new GameObject("DotGridOverlay", typeof(RectTransform), typeof(Image));
+            dotGridGo.transform.SetParent(kickerLedGo.transform, false);
+            RectTransform dotGridRt = dotGridGo.GetComponent<RectTransform>();
+            dotGridRt.anchorMin = Vector2.zero;
+            dotGridRt.anchorMax = Vector2.one;
+            dotGridRt.offsetMin = new Vector2(3f, 3f);
+            dotGridRt.offsetMax = new Vector2(-3f, -3f);
+            Image dotGridImg = dotGridGo.GetComponent<Image>();
+            dotGridImg.raycastTarget = false;
+
+            GameObject kickerTextGo = new GameObject("Text_LoadingEventKicker", typeof(RectTransform), typeof(TextMeshProUGUI));
+            kickerTextGo.transform.SetParent(kickerLedGo.transform, false);
+            RectTransform kickerTextRt = kickerTextGo.GetComponent<RectTransform>();
+            kickerTextRt.anchorMin = Vector2.zero;
+            kickerTextRt.anchorMax = Vector2.one;
+            kickerTextRt.offsetMin = new Vector2(8f, 2f);
+            kickerTextRt.offsetMax = new Vector2(-8f, -2f);
+
+            TextMeshProUGUI kickerLedTmp = kickerTextGo.GetComponent<TextMeshProUGUI>();
+            kickerLedTmp.alignment = TextAlignmentOptions.Center;
+            kickerLedTmp.textWrappingMode = TextWrappingModes.NoWrap;
+            kickerLedTmp.overflowMode = TextOverflowModes.Overflow;
+            kickerLedTmp.raycastTarget = false;
+
+            LedDotMatrixDisplay kickerLedDisplay = kickerLedGo.AddComponent<LedDotMatrixDisplay>();
+            kickerLedDisplay.ConfigureReferences(theme, kickerLedTmp, null, dotGridImg, 28f);
+            kickerLedDisplay.SetDisplayText("EVENTO DE LA JORNADA");
+
+            CreateLoadingText(
+                cardGo.transform,
+                "Text_LoadingEventTitle",
+                ev.Title,
+                theme.GetFont(TextRole.Title),
+                40f,
+                FontStyles.Bold,
+                TextAlignmentOptions.Center,
+                theme.InkDark,
+                new Vector2(0.5f, 1f),
+                new Vector2(0f, -118f),
+                new Vector2(780f, 52f));
+
+            TMP_Text bodyText = CreateLoadingText(
+                cardGo.transform,
+                "Text_LoadingEventExplanation",
+                DailyEventExplanationFormatter.GetNumberedExplanation(ev),
+                theme.GetFont(TextRole.Body),
+                24f,
+                FontStyles.Normal,
+                TextAlignmentOptions.TopLeft,
+                theme.InkDark,
+                new Vector2(0.5f, 1f),
+                new Vector2(0f, -276f),
+                new Vector2(740f, 220f),
+                wrap: true);
+            bodyText.lineSpacing = 8f;
+
+            // Barra de carga debajo del recuadro central
+            GameObject barContainer = new GameObject("Panel_LoadingProgressBar", typeof(RectTransform));
+            barContainer.transform.SetParent(_loadingOverlayGo.transform, false);
+            RectTransform barContainerRt = barContainer.GetComponent<RectTransform>();
+            barContainerRt.anchorMin = new Vector2(0.5f, 0.5f);
+            barContainerRt.anchorMax = new Vector2(0.5f, 0.5f);
+            barContainerRt.pivot = new Vector2(0.5f, 0.5f);
+            barContainerRt.anchoredPosition = new Vector2(0f, -222f);
+            barContainerRt.sizeDelta = new Vector2(760f, 44f);
+
+            GameObject trackGo = new GameObject("Img_ProgressTrack", typeof(RectTransform), typeof(Image));
+            trackGo.transform.SetParent(barContainer.transform, false);
+            RectTransform trackRt = trackGo.GetComponent<RectTransform>();
+            trackRt.anchorMin = new Vector2(0f, 0.5f);
+            trackRt.anchorMax = new Vector2(1f, 0.5f);
+            trackRt.pivot = new Vector2(0.5f, 0.5f);
+            trackRt.offsetMin = new Vector2(0f, -10f);
+            trackRt.offsetMax = new Vector2(-84f, 10f);
+
+            Sprite pillSkin = theme.PillSkin != null ? theme.PillSkin : theme.PanelSkin;
+            Image trackImg = trackGo.GetComponent<Image>();
+            CampusUiTheme.ApplyImageSkin(
+                trackImg,
+                pillSkin,
+                theme.ProgressTrackBackground,
+                pillSkin != null ? Image.Type.Sliced : Image.Type.Simple);
+            trackImg.raycastTarget = false;
+            CampusUiTheme.ApplyBorder(trackGo, theme.BorderGranite, 1.5f);
+
+            GameObject fillGo = new GameObject("Img_ProgressFill", typeof(RectTransform), typeof(Image));
+            fillGo.transform.SetParent(trackGo.transform, false);
+            _loadingBarFillRt = fillGo.GetComponent<RectTransform>();
+            _loadingBarFillRt.anchorMin = Vector2.zero;
+            _loadingBarFillRt.anchorMax = new Vector2(0f, 1f);
+            _loadingBarFillRt.offsetMin = new Vector2(3f, 3f);
+            _loadingBarFillRt.offsetMax = new Vector2(-3f, -3f);
+
+            Image fillImg = fillGo.GetComponent<Image>();
+            CampusUiTheme.ApplyImageSkin(
+                fillImg,
+                pillSkin,
+                accentColor,
+                pillSkin != null ? Image.Type.Sliced : Image.Type.Simple);
+            fillImg.raycastTarget = false;
+
+            _loadingPercentText = CreateLoadingText(
+                barContainer.transform,
+                "Text_LoadingPercent",
+                "0%",
+                theme.GetFont(TextRole.Data),
+                22f,
+                FontStyles.Bold,
+                TextAlignmentOptions.MidlineRight,
+                theme.TextOnDark,
+                new Vector2(1f, 0.5f),
+                new Vector2(-36f, 0f),
+                new Vector2(72f, 36f));
+
+            // Indicador de carga en la esquina inferior derecha
+            GameObject cornerGo = new GameObject("Panel_LoadingCorner", typeof(RectTransform));
+            cornerGo.transform.SetParent(_loadingOverlayGo.transform, false);
+            RectTransform cornerRt = cornerGo.GetComponent<RectTransform>();
+            cornerRt.anchorMin = new Vector2(1f, 0f);
+            cornerRt.anchorMax = new Vector2(1f, 0f);
+            cornerRt.pivot = new Vector2(1f, 0f);
+            cornerRt.anchoredPosition = new Vector2(-42f, 34f);
+            cornerRt.sizeDelta = new Vector2(340f, 54f);
+
+            EnsureLoadingSpinnerSprite();
+            GameObject spinnerGo = new GameObject("Img_LoadingSpinner", typeof(RectTransform), typeof(Image));
+            spinnerGo.transform.SetParent(cornerGo.transform, false);
+            _loadingSpinnerRt = spinnerGo.GetComponent<RectTransform>();
+            _loadingSpinnerRt.anchorMin = new Vector2(1f, 0.5f);
+            _loadingSpinnerRt.anchorMax = new Vector2(1f, 0.5f);
+            _loadingSpinnerRt.pivot = new Vector2(0.5f, 0.5f);
+            _loadingSpinnerRt.anchoredPosition = new Vector2(-24f, 0f);
+            _loadingSpinnerRt.sizeDelta = new Vector2(44f, 44f);
+
+            Image spinnerImg = spinnerGo.GetComponent<Image>();
+            spinnerImg.sprite = _loadingSpinnerSprite;
+            spinnerImg.color = accentColor;
+            spinnerImg.preserveAspect = true;
+            spinnerImg.raycastTarget = false;
+
+            CreateLoadingText(
+                cornerGo.transform,
+                "Text_LoadingStatus",
+                "CARGANDO JORNADA...",
+                theme.GetFont(TextRole.Label),
+                21f,
+                FontStyles.Bold,
+                TextAlignmentOptions.MidlineRight,
+                theme.TextOnDark,
+                new Vector2(1f, 0.5f),
+                new Vector2(-186f, 0f),
+                new Vector2(260f, 36f));
+        }
+
+        private void EnsureLoadingSpinnerSprite()
+        {
+            if (_loadingSpinnerSprite != null)
+            {
+                return;
+            }
+
+            const int size = 64;
+            _loadingSpinnerTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear
+            };
+
+            float center = (size - 1) * 0.5f;
+            float outerR = 27f;
+            float innerR = 19f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - center;
+                    float dy = y - center;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (dist >= innerR && dist <= outerR)
+                    {
+                        float angleDeg = Mathf.Atan2(dy, dx) * Mathf.Rad2Deg;
+                        if (angleDeg < 0f) angleDeg += 360f;
+                        // Arco de 270 grados con degradado suave hacia la cola
+                        if (angleDeg <= 270f)
+                        {
+                            float edgeAlpha = Mathf.Clamp01(Mathf.Min(dist - innerR, outerR - dist));
+                            float trailAlpha = Mathf.Clamp01(angleDeg / 270f);
+                            _loadingSpinnerTexture.SetPixel(x, y, new Color(1f, 1f, 1f, edgeAlpha * (0.25f + 0.75f * trailAlpha)));
+                        }
+                        else
+                        {
+                            _loadingSpinnerTexture.SetPixel(x, y, Color.clear);
+                        }
+                    }
+                    else
+                    {
+                        _loadingSpinnerTexture.SetPixel(x, y, Color.clear);
+                    }
+                }
+            }
+
+            _loadingSpinnerTexture.Apply();
+            _loadingSpinnerSprite = Sprite.Create(_loadingSpinnerTexture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+        }
+
+        private static TMP_Text CreateLoadingText(
+            Transform parent,
+            string name,
+            string text,
+            TMP_FontAsset font,
+            float fontSize,
+            FontStyles fontStyle,
+            TextAlignmentOptions alignment,
+            Color color,
+            Vector2 anchor,
+            Vector2 anchoredPos,
+            Vector2 size,
+            bool wrap = false)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = anchor;
+            rt.anchorMax = anchor;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+
+            TextMeshProUGUI tmp = go.GetComponent<TextMeshProUGUI>();
+            if (font != null) tmp.font = font;
+            tmp.text = text;
+            tmp.fontSize = fontSize;
+            tmp.fontStyle = fontStyle;
+            tmp.alignment = alignment;
+            tmp.color = color;
+            tmp.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+            tmp.raycastTarget = false;
+            return tmp;
         }
 
         private void StartMenuMusic()

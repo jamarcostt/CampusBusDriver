@@ -848,6 +848,37 @@ namespace CampusBusDriver.Editor.Tooling
             return "OK: AddSpeedLimiterHelpTutorialToScene applied and saved CaceresCampusIntegrated.unity.";
         }
 
+        public static string EnsureShiftFeaturesHelpCardInScene(string argsJson = null)
+        {
+            var scene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Single);
+            var helpController = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.UI.HelpPanelController>(FindObjectsInactive.Include);
+            if (helpController == null) return "ERROR: HelpPanelController not found in scene.";
+
+            Transform mechanicsTf = null;
+            foreach (var t in helpController.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name == "Card_HelpMechanics")
+                {
+                    mechanicsTf = t;
+                    break;
+                }
+            }
+
+            if (mechanicsTf == null || mechanicsTf.parent == null)
+                return "ERROR: Card_HelpMechanics not found under HelpPanelController.";
+
+            var pm = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.UI.PauseMenuController>(FindObjectsInactive.Include);
+            var theme = pm != null ? pm.Theme : CampusBusDriver.Runtime.UI.CampusUiThemeAsset.Resolve(null);
+
+            CampusBusDriver.Editor.Scaffolding.DrivingHudScaffoldBuilder.EnsureShiftFeaturesHelpCard(mechanicsTf.parent, theme);
+
+            EditorUtility.SetDirty(mechanicsTf.parent.gameObject);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+
+            return "OK: EnsureShiftFeaturesHelpCardInScene applied and saved CaceresCampusIntegrated.unity.";
+        }
+
         private static void SetRectTopCenter(RectTransform rt, Vector2 anchoredPos, Vector2 size)
         {
             if (rt == null) return;
