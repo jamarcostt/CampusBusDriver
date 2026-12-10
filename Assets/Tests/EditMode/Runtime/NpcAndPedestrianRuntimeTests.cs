@@ -305,7 +305,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(tuning.Pedestrians.PassengerWalkSpeedMetersPerSecond, Is.EqualTo(1.6).Within(Tolerance));
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void CaceresCampusScene_ContainsStopPassengerVisualizerAndFourCrosswalks()
         {
             Assert.That(File.Exists(CaceresScenePath), Is.True, $"Debe existir la escena '{CaceresScenePath}'.");

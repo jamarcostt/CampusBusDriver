@@ -13,7 +13,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
     /// Verifica la eliminacion de franjas verdes decorativas solicitadas en MainMenuScene
     /// y CaceresCampusIntegrated preservando barras funcionales, controladores y audio.
     /// </summary>
-    [TestFixture]
+    [TestFixture, Category("Scene")]
     public sealed class UiDecorativeStripeRemovalTests
     {
         private const string MainMenuScenePath = "Assets/Scenes/MainMenuScene.unity";
@@ -34,7 +34,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void MainMenuScene_RequestedDecorativeGreenStripes_AreRemoved_WhilePreservingLayoutAndFunctionalBars()
         {
-            WithSceneSingle(MainMenuScenePath, scene =>
+            WithSceneAdditive(MainMenuScenePath, scene =>
             {
                 Assert.That(scene.IsValid() && scene.isLoaded, Is.True, "MainMenuScene debe cargarse correctamente.");
 
@@ -91,7 +91,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void CaceresIntegratedScene_PausePauseSettingsAndSummary_HaveNoTopStripe_AndKeepAudioAndControls()
         {
-            WithSceneSingle(IntegratedScenePath, scene =>
+            WithSceneAdditive(IntegratedScenePath, scene =>
             {
                 Assert.That(scene.IsValid() && scene.isLoaded, Is.True, "CaceresCampusIntegrated debe cargarse correctamente.");
 
@@ -141,19 +141,22 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             });
         }
 
-        private static void WithSceneSingle(string scenePath, Action<Scene> assertions)
+        private static void WithSceneAdditive(string scenePath, Action<Scene> assertions)
         {
-            SceneSetup[] previousSetup = EditorSceneManager.GetSceneManagerSetup();
+            Scene existing = SceneManager.GetSceneByPath(scenePath);
+            bool wasAlreadyLoaded = existing.IsValid() && existing.isLoaded;
+            Scene loaded = wasAlreadyLoaded
+                ? existing
+                : EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
             try
             {
-                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
-                assertions(scene);
+                assertions(loaded);
             }
             finally
             {
-                if (previousSetup != null && previousSetup.Any(s => !string.IsNullOrEmpty(s.path)))
+                if (!wasAlreadyLoaded && loaded.IsValid() && loaded.isLoaded)
                 {
-                    EditorSceneManager.RestoreSceneManagerSetup(previousSetup);
+                    EditorSceneManager.CloseScene(loaded, true);
                 }
             }
         }

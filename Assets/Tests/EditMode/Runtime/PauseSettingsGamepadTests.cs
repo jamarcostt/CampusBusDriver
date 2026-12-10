@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
+using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -24,7 +25,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
     /// geometría, ausencia de TopStripe, cableado de los 5 sliders + toggle de dirección inversa,
     /// animador del botón Volver y propagación a CameraFollow, BusInputReader y CareerManager.Settings.
     /// </summary>
-    [TestFixture]
+    [TestFixture, Category("Scene")]
     public sealed class PauseSettingsGamepadTests
     {
         private const string IntegratedScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
@@ -62,7 +63,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void CaceresIntegratedScene_PauseSettingsCard_LayoutWiringAndRuntimePropagation()
         {
-            WithSceneSingle(IntegratedScenePath, scene =>
+            WithSceneAdditive(IntegratedScenePath, (scene, wasAlreadyLoaded) =>
             {
                 Assert.That(scene.IsValid() && scene.isLoaded, Is.True, "CaceresCampusIntegrated debe cargarse correctamente.");
 
@@ -106,33 +107,149 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 Assert.That(cameraFollow, Is.Not.Null, "Falta CameraFollow en CaceresCampusIntegrated.");
                 Assert.That(inputReader, Is.Not.Null, "Falta BusInputReader en CaceresCampusIntegrated.");
 
-                _tempCareerGo = new GameObject("TempPauseSettingsCareerManager");
-                CareerManager careerManager = _tempCareerGo.AddComponent<CareerManager>();
-                careerManager.Initialize(new JsonSaveGameRepository(_tempDirectory));
+                Object origCareerRef = pauseSo.FindProperty("_careerManager").objectReferenceValue;
+                Object origCameraRef = pauseSo.FindProperty("_cameraFollow").objectReferenceValue;
+                Object origInputRef = pauseSo.FindProperty("_busInputReader").objectReferenceValue;
+                float origMouseSlider = mouseSensSlider.value;
+                float origGamepadSlider = gamepadSensSlider.value;
+                bool origInverseToggle = inverseSteeringToggle.isOn;
+                float origCamSens = cameraFollow.SensitivityMultiplier;
+                float origCamGamepadSens = cameraFollow.GamepadSensitivityMultiplier;
+                bool origInvertSteering = inputReader.InvertSteering;
 
-                pauseSo.FindProperty("_careerManager").objectReferenceValue = careerManager;
-                pauseSo.FindProperty("_cameraFollow").objectReferenceValue = cameraFollow;
-                pauseSo.FindProperty("_busInputReader").objectReferenceValue = inputReader;
-                pauseSo.ApplyModifiedPropertiesWithoutUndo();
+                try
+                {
+                    _tempCareerGo = new GameObject("TempPauseSettingsCareerManager");
+                    CareerManager careerManager = _tempCareerGo.AddComponent<CareerManager>();
+                    careerManager.Initialize(new JsonSaveGameRepository(_tempDirectory));
 
-                MethodInfo bindButtonsMethod = typeof(PauseMenuController).GetMethod(
-                    "BindButtons",
-                    BindingFlags.Instance | BindingFlags.NonPublic);
-                Assert.That(bindButtonsMethod, Is.Not.Null, "Debe existir PauseMenuController.BindButtons.");
-                bindButtonsMethod.Invoke(pauseMenu, null);
+                    pauseSo.FindProperty("_careerManager").objectReferenceValue = careerManager;
+                    pauseSo.FindProperty("_cameraFollow").objectReferenceValue = cameraFollow;
+                    pauseSo.FindProperty("_busInputReader").objectReferenceValue = inputReader;
+                    pauseSo.ApplyModifiedPropertiesWithoutUndo();
 
-                mouseSensSlider.value = 1.75f;
-                gamepadSensSlider.value = 2.25f;
-                inverseSteeringToggle.isOn = true;
+                    MethodInfo bindButtonsMethod = typeof(PauseMenuController).GetMethod(
+                        "BindButtons",
+                        BindingFlags.Instance | BindingFlags.NonPublic);
+                    Assert.That(bindButtonsMethod, Is.Not.Null, "Debe existir PauseMenuController.BindButtons.");
+                    bindButtonsMethod.Invoke(pauseMenu, null);
 
-                Assert.That(careerManager.Settings.CameraSensitivity, Is.EqualTo(1.75f).Within(FloatTolerance));
-                Assert.That(careerManager.Settings.GamepadCameraSensitivity, Is.EqualTo(2.25f).Within(FloatTolerance));
-                Assert.That(careerManager.Settings.InverseSteering, Is.True);
+                    mouseSensSlider.value = 1.75f;
+                    gamepadSensSlider.value = 2.25f;
+                    inverseSteeringToggle.isOn = true;
 
-                Assert.That(cameraFollow.SensitivityMultiplier, Is.EqualTo(1.75f).Within(FloatTolerance));
-                Assert.That(cameraFollow.GamepadSensitivityMultiplier, Is.EqualTo(2.25f).Within(FloatTolerance));
-                Assert.That(inputReader.InvertSteering, Is.True);
+                    Assert.That(careerManager.Settings.CameraSensitivity, Is.EqualTo(1.75f).Within(FloatTolerance));
+                    Assert.That(careerManager.Settings.GamepadCameraSensitivity, Is.EqualTo(2.25f).Within(FloatTolerance));
+                    Assert.That(careerManager.Settings.InverseSteering, Is.True);
+
+                    Assert.That(cameraFollow.SensitivityMultiplier, Is.EqualTo(1.75f).Within(FloatTolerance));
+                    Assert.That(cameraFollow.GamepadSensitivityMultiplier, Is.EqualTo(2.25f).Within(FloatTolerance));
+                    Assert.That(inputReader.InvertSteering, Is.True);
+                }
+                finally
+                {
+                    if (wasAlreadyLoaded)
+                    {
+                        mouseSensSlider.SetValueWithoutNotify(origMouseSlider);
+                        gamepadSensSlider.SetValueWithoutNotify(origGamepadSlider);
+                        inverseSteeringToggle.SetIsOnWithoutNotify(origInverseToggle);
+                        cameraFollow.ApplySensitivityMultiplier(origCamSens);
+                        cameraFollow.ApplyGamepadSensitivityMultiplier(origCamGamepadSens);
+                        inputReader.InvertSteering = origInvertSteering;
+
+                        pauseSo.FindProperty("_careerManager").objectReferenceValue = origCareerRef;
+                        pauseSo.FindProperty("_cameraFollow").objectReferenceValue = origCameraRef;
+                        pauseSo.FindProperty("_busInputReader").objectReferenceValue = origInputRef;
+                        pauseSo.ApplyModifiedPropertiesWithoutUndo();
+                    }
+                }
             });
+        }
+
+        [Test, Category("Scene")]
+        public void CaceresIntegratedScene_PauseSettingsCard_SensitivityLabelsDoNotOverlapSliders()
+        {
+            const float minMarginPx = 8f;
+
+            WithSceneAdditive(IntegratedScenePath, (scene, _) =>
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True, "CaceresCampusIntegrated debe cargarse correctamente.");
+
+                PauseMenuController pauseMenu = FindInScene<PauseMenuController>(scene);
+                Assert.That(pauseMenu, Is.Not.Null, "Falta PauseMenuController en CaceresCampusIntegrated.");
+                Assert.That(pauseMenu.PausePanel, Is.Not.Null, "PauseMenuController.PausePanel no debe ser null.");
+
+                Transform settingsCardTf = pauseMenu.PausePanel.transform.Find("Card_PauseSettings");
+                Assert.That(settingsCardTf, Is.Not.Null, "Falta Card_PauseSettings dentro de PausePanel.");
+
+                RectTransform settingsCardRt = settingsCardTf as RectTransform;
+                Assert.That(settingsCardRt, Is.Not.Null, "Card_PauseSettings debe tener RectTransform.");
+
+                Canvas.ForceUpdateCanvases();
+                LayoutRebuilder.ForceRebuildLayoutImmediate(settingsCardRt);
+
+                Transform mouseRow = settingsCardTf.Find("Row_MouseCameraSensitivity");
+                Assert.That(mouseRow, Is.Not.Null, "Falta Row_MouseCameraSensitivity en Card_PauseSettings.");
+                TMP_Text mouseLabel = mouseRow.Find("Text_Label")?.GetComponent<TMP_Text>();
+                Assert.That(mouseLabel, Is.Not.Null, "Falta Text_Label en Row_MouseCameraSensitivity.");
+                Assert.That(mouseLabel.text, Is.EqualTo("Sensibilidad Cámara (Ratón)"));
+                AssertRowLabelHasClearanceToSlider(mouseRow, minMarginPx, "Card_PauseSettings/Row_MouseCameraSensitivity");
+
+                Transform gamepadRow = settingsCardTf.Find("Row_GamepadCameraSensitivity");
+                Assert.That(gamepadRow, Is.Not.Null, "Falta Row_GamepadCameraSensitivity en Card_PauseSettings.");
+                TMP_Text gamepadLabel = gamepadRow.Find("Text_Label")?.GetComponent<TMP_Text>();
+                Assert.That(gamepadLabel, Is.Not.Null, "Falta Text_Label en Row_GamepadCameraSensitivity.");
+                Assert.That(gamepadLabel.text, Is.EqualTo("Sensibilidad Cámara (Mando)"));
+                AssertRowLabelHasClearanceToSlider(gamepadRow, minMarginPx, "Card_PauseSettings/Row_GamepadCameraSensitivity");
+            });
+        }
+
+        private static void AssertRowLabelHasClearanceToSlider(Transform row, float minMarginPx, string contextLabel)
+        {
+            RectTransform rowRt = row as RectTransform;
+            Assert.That(rowRt, Is.Not.Null, $"{contextLabel} debe tener RectTransform.");
+
+            Transform labelTf = row.Find("Text_Label");
+            Assert.That(labelTf, Is.Not.Null, $"Falta Text_Label en {contextLabel}.");
+            RectTransform labelRt = labelTf as RectTransform;
+            Assert.That(labelRt, Is.Not.Null, $"Text_Label en {contextLabel} debe tener RectTransform.");
+
+            Slider slider = row.GetComponentInChildren<Slider>(true);
+            Assert.That(slider, Is.Not.Null, $"Falta Slider en {contextLabel}.");
+            Assert.That(slider.transform, Is.Not.EqualTo(row), $"Slider en {contextLabel} debe estar en un hijo de la fila.");
+            RectTransform sliderRt = slider.GetComponent<RectTransform>();
+            Assert.That(sliderRt, Is.Not.Null, $"Slider en {contextLabel} debe tener RectTransform.");
+
+            Rect labelRect = GetLocalRectInSpace(rowRt, labelRt);
+            Rect sliderRect = GetLocalRectInSpace(rowRt, sliderRt);
+            float marginPx = sliderRect.xMin - labelRect.xMax;
+
+            Assert.That(
+                marginPx,
+                Is.GreaterThanOrEqualTo(minMarginPx),
+                $"{contextLabel}: Text_Label (xMax={labelRect.xMax:F2}) debe dejar >= {minMarginPx:F1} px antes del Slider (xMin={sliderRect.xMin:F2}), margen actual={marginPx:F2}.");
+        }
+
+        private static Rect GetLocalRectInSpace(RectTransform space, RectTransform target)
+        {
+            Vector3[] localCorners = new Vector3[4];
+            target.GetLocalCorners(localCorners);
+
+            float minX = float.PositiveInfinity;
+            float minY = float.PositiveInfinity;
+            float maxX = float.NegativeInfinity;
+            float maxY = float.NegativeInfinity;
+
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 inSpace = space.InverseTransformPoint(target.TransformPoint(localCorners[i]));
+                if (inSpace.x < minX) minX = inSpace.x;
+                if (inSpace.y < minY) minY = inSpace.y;
+                if (inSpace.x > maxX) maxX = inSpace.x;
+                if (inSpace.y > maxY) maxY = inSpace.y;
+            }
+
+            return Rect.MinMaxRect(minX, minY, maxX, maxY);
         }
 
         private static Slider AssertRowHasSlider(Transform parent, string rowName)
@@ -193,19 +310,22 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             return null;
         }
 
-        private static void WithSceneSingle(string scenePath, Action<Scene> assertions)
+        private static void WithSceneAdditive(string scenePath, Action<Scene, bool> assertions)
         {
-            SceneSetup[] previousSetup = EditorSceneManager.GetSceneManagerSetup();
+            Scene existing = SceneManager.GetSceneByPath(scenePath);
+            bool wasAlreadyLoaded = existing.IsValid() && existing.isLoaded;
+            Scene loaded = wasAlreadyLoaded
+                ? existing
+                : EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
             try
             {
-                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
-                assertions(scene);
+                assertions(loaded, wasAlreadyLoaded);
             }
             finally
             {
-                if (previousSetup != null && previousSetup.Any(s => !string.IsNullOrEmpty(s.path)))
+                if (!wasAlreadyLoaded && loaded.IsValid() && loaded.isLoaded)
                 {
-                    EditorSceneManager.RestoreSceneManagerSetup(previousSetup);
+                    EditorSceneManager.CloseScene(loaded, true);
                 }
             }
         }

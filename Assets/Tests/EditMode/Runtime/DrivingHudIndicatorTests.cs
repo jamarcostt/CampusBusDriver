@@ -820,7 +820,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(meanLuminance, Is.LessThan(0.25), $"Luminancia media del dial demasiado alta: {meanLuminance:F3}");
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void CaceresCampusIntegratedScene_SpeedLimiterTextAndHudButtons_MatchExpectedSetup()
         {
             const string scenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
@@ -862,7 +862,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             }
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void MainMenuScene_CalendarAndExitButtons_HaveEnabledHoverAnimatorAndNoThemedButton()
         {
             const string mainMenuPath = "Assets/Scenes/MainMenuScene.unity";
@@ -889,7 +889,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             }
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void IntegratedScene_SpeedLimiterHud_TracksBusRoadLimitAcrossRealNetworkLanes()
         {
             const string integratedScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
@@ -1032,7 +1032,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             }
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void CaceresCampusIntegratedScene_GamepadBadgesAndRepositionContainer_ArePresentAndWiredWithoutHelpPreviewBadges()
         {
             const string integratedScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";

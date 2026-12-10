@@ -574,7 +574,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(cameraFollow.SensitivityMultiplier, Is.EqualTo(2.0f).Within(FloatTolerance));
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void MainMenuScene_SettingsGameCard_HasGamepadSensitivitySliderWiredAndPersisted()
         {
             Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
@@ -876,7 +876,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(annualDetailEventText.text, Does.Contain(juneFirstWorkday.DailyEvent.Description));
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void MainMenuScene_ExistsWithGarageBusShowcaseCanvasAndBuildSettings()
         {
             Assert.That(File.Exists(MainMenuScenePath), Is.True, $"Debe existir la escena '{MainMenuScenePath}'.");
@@ -1254,7 +1254,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(careerManager.HasActiveCareer, Is.False);
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void MainMenuScene_HasNoDriverAvatarElements_AndKeepsActiveBusShowcase()
         {
             Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
@@ -1300,7 +1300,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(showcase.CosmeticsVisualizer, Is.Not.Null, "BusCosmeticsVisualizer debe estar enlazado en el garaje.");
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void MainMenuScene_GarageActionCardsAndNavigation_AreWiredToCustomizeUpgradesAndAnnualCalendar()
         {
             Assert.That(File.Exists(PlusIconPath), Is.True, $"Debe existir '{PlusIconPath}'.");
@@ -1468,7 +1468,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             }
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void MainMenuScene_EventStampsAndTypography_IconsAssignedAndNoTextBelow18PxAt1080p()
         {
             var expectedEventIconPaths = new[]
@@ -1584,7 +1584,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 "Todos los iconos de Events/*.png deben aparecer asignados sin nulls en los eventos del calendario anual.");
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void MainMenuScene_VariableScheduleBriefAndCalendarIdentity_AndAnnualDetailWeekendCompaction()
         {
             Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
@@ -1681,7 +1681,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(eventTextRect.anchoredPosition.y, Is.EqualTo(baseEventY).Within(0.01f));
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void MainMenuScene_HubBottomShade_DragZoneSensitivity_NextShiftModifiers_AndCompatibility()
         {
             Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
@@ -1808,7 +1808,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 "Los sellos EventStampWidget deben mantenerse en MainMenuScene.");
         }
 
-        [Test]
+        [Test, Category("Scene")]
         public void GarageBusShowcaseController_WithoutProfileAppliesCampusGreen_AndStartScreenLayoutMatchesSpec()
         {
             // 1. GarageBusShowcaseController sin perfil aplica PAINT_CAMPUS_GREEN (RGB(34, 122, 74))
@@ -1850,6 +1850,98 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             AssertAnchoredPosition(mainMenuScene, "Text_StartTitleSecond", new Vector2(120f, -270f));
             AssertAnchoredPosition(mainMenuScene, "Panel_StartLed", new Vector2(120f, -525f));
             AssertAnchoredPosition(mainMenuScene, "Card_StartCta", new Vector2(120f, -705f));
+        }
+
+        [Test, Category("Scene")]
+        public void MainMenuScene_SettingsGameCard_SliderLabelsDoNotOverlapSliders()
+        {
+            const float minMarginPx = 8f;
+
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+            GameObject gameCardGo = FindGameObjectInScene(mainMenuScene, "Card_SettingsGame");
+            Assert.That(gameCardGo, Is.Not.Null, "Falta Card_SettingsGame en MainMenuScene.");
+
+            RectTransform gameCardRt = gameCardGo.GetComponent<RectTransform>();
+            Assert.That(gameCardRt, Is.Not.Null, "Card_SettingsGame debe tener RectTransform.");
+
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(gameCardRt);
+
+            Transform mouseRow = gameCardGo.transform.Find("Slider_CameraSensitivity");
+            Assert.That(mouseRow, Is.Not.Null, "Falta Slider_CameraSensitivity en Card_SettingsGame.");
+            TMP_Text mouseLabel = mouseRow.Find("Text_Label")?.GetComponent<TMP_Text>();
+            Assert.That(mouseLabel, Is.Not.Null, "Falta Text_Label en Slider_CameraSensitivity.");
+            Assert.That(mouseLabel.text, Is.EqualTo("Sensibilidad Cámara (Ratón)"));
+            AssertRowLabelHasClearanceToSlider(mouseRow, minMarginPx, "Card_SettingsGame/Slider_CameraSensitivity");
+
+            Transform gamepadRow = gameCardGo.transform.Find("Slider_GamepadCameraSensitivity");
+            Assert.That(gamepadRow, Is.Not.Null, "Falta Slider_GamepadCameraSensitivity en Card_SettingsGame.");
+            TMP_Text gamepadLabel = gamepadRow.Find("Text_Label")?.GetComponent<TMP_Text>();
+            Assert.That(gamepadLabel, Is.Not.Null, "Falta Text_Label en Slider_GamepadCameraSensitivity.");
+            Assert.That(gamepadLabel.text, Is.EqualTo("Sensibilidad Cámara (Mando)"));
+            AssertRowLabelHasClearanceToSlider(gamepadRow, minMarginPx, "Card_SettingsGame/Slider_GamepadCameraSensitivity");
+
+            Slider[] allSliders = gameCardGo.GetComponentsInChildren<Slider>(true);
+            Assert.That(allSliders.Length, Is.GreaterThanOrEqualTo(2), "Card_SettingsGame debe contener al menos 2 filas con Slider.");
+
+            for (int i = 0; i < allSliders.Length; i++)
+            {
+                Transform row = allSliders[i].transform.parent;
+                if (row == null || row.Find("Text_Label") == null)
+                {
+                    continue;
+                }
+
+                AssertRowLabelHasClearanceToSlider(row, minMarginPx, $"Card_SettingsGame/{row.name}");
+            }
+        }
+
+        private static void AssertRowLabelHasClearanceToSlider(Transform row, float minMarginPx, string contextLabel)
+        {
+            RectTransform rowRt = row as RectTransform;
+            Assert.That(rowRt, Is.Not.Null, $"{contextLabel} debe tener RectTransform.");
+
+            Transform labelTf = row.Find("Text_Label");
+            Assert.That(labelTf, Is.Not.Null, $"Falta Text_Label en {contextLabel}.");
+            RectTransform labelRt = labelTf as RectTransform;
+            Assert.That(labelRt, Is.Not.Null, $"Text_Label en {contextLabel} debe tener RectTransform.");
+
+            Slider slider = row.GetComponentInChildren<Slider>(true);
+            Assert.That(slider, Is.Not.Null, $"Falta Slider en {contextLabel}.");
+            Assert.That(slider.transform, Is.Not.EqualTo(row), $"Slider en {contextLabel} debe estar en un hijo de la fila.");
+            RectTransform sliderRt = slider.GetComponent<RectTransform>();
+            Assert.That(sliderRt, Is.Not.Null, $"Slider en {contextLabel} debe tener RectTransform.");
+
+            Rect labelRect = GetLocalRectInSpace(rowRt, labelRt);
+            Rect sliderRect = GetLocalRectInSpace(rowRt, sliderRt);
+            float marginPx = sliderRect.xMin - labelRect.xMax;
+
+            Assert.That(
+                marginPx,
+                Is.GreaterThanOrEqualTo(minMarginPx),
+                $"{contextLabel}: Text_Label (xMax={labelRect.xMax:F2}) debe dejar >= {minMarginPx:F1} px antes del Slider (xMin={sliderRect.xMin:F2}), margen actual={marginPx:F2}.");
+        }
+
+        private static Rect GetLocalRectInSpace(RectTransform space, RectTransform target)
+        {
+            Vector3[] localCorners = new Vector3[4];
+            target.GetLocalCorners(localCorners);
+
+            float minX = float.PositiveInfinity;
+            float minY = float.PositiveInfinity;
+            float maxX = float.NegativeInfinity;
+            float maxY = float.NegativeInfinity;
+
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 inSpace = space.InverseTransformPoint(target.TransformPoint(localCorners[i]));
+                if (inSpace.x < minX) minX = inSpace.x;
+                if (inSpace.y < minY) minY = inSpace.y;
+                if (inSpace.x > maxX) maxX = inSpace.x;
+                if (inSpace.y > maxY) maxY = inSpace.y;
+            }
+
+            return Rect.MinMaxRect(minX, minY, maxX, maxY);
         }
 
         private static void AssertAnchoredPosition(Scene scene, string objectName, Vector2 expected)
