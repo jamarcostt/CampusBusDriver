@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using CampusBusDriver.Editor.Scaffolding;
 using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
+using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -31,6 +33,8 @@ namespace CampusBusDriver.Editor.Tooling
             public int removedOldDiagrams;
             public bool createdDiagram;
             public bool hasKeyX;
+            public bool hasGamepadDiagram;
+            public bool hasTabSwitcher;
             public bool saved;
         }
 
@@ -43,31 +47,101 @@ namespace CampusBusDriver.Editor.Tooling
             public int cardHelpControlsIndex = -1;
             public int cardHelpIndicatorsIndex = -1;
             public bool hasKeyX;
+            public bool hasGamepadDiagram;
+            public bool hasTabSwitcher;
             public bool saved;
         }
 
         [Serializable]
         private sealed class SyncResult
         {
+            public bool hasGamepadSilhouetteSprite;
             public MainMenuReport mainMenuScene = new MainMenuReport();
             public CampusHelpReport caceresCampusIntegrated = new CampusHelpReport();
         }
 
+        [Serializable]
+        private sealed class MainSettingsGamepadReport
+        {
+            public string scenePath;
+            public bool foundCardSettingsGame;
+            public bool updatedHeight428;
+            public bool renamedMouseSensitivityLabel;
+            public bool createdGamepadSensitivityRow;
+            public bool wiredControllerFields;
+            public bool preservedMenuMusicClip;
+            public bool saved;
+        }
+
+        [Serializable]
+        private sealed class PauseSettingsGamepadReport
+        {
+            public string scenePath;
+            public string status;
+            public bool foundCardPauseSettings;
+            public bool sizeIs560x628;
+            public bool hasMouseRow;
+            public bool hasGamepadRow;
+            public bool hasInverseSteeringRow;
+            public bool hasBackButtonHoverAnimator;
+            public bool noTopStripe;
+            public bool preservedPauseOpenClip;
+            public bool preservedRefTraficoInactive;
+        }
+
+        [Serializable]
+        private sealed class PauseAndMainSettingsSyncResult
+        {
+            public MainSettingsGamepadReport mainMenuScene = new MainSettingsGamepadReport();
+            public PauseSettingsGamepadReport caceresCampusIntegrated = new PauseSettingsGamepadReport();
+        }
+
         /// <summary>
-        /// Actualiza quirúrgicamente <c>Diagram_Controls</c> en <c>MainMenuScene</c>
-        /// y <c>Card_HelpControls</c> en <c>CaceresCampusIntegrated</c>.
+        /// Actualiza quirúrgicamente los diagramas de teclado + mando y selector de pestañas
+        /// en <c>MainMenuScene</c> y <c>CaceresCampusIntegrated</c>.
         /// </summary>
         public static string SyncControlsDiagramsInScenes(string argsJson = null)
         {
             CampusUiThemeAsset theme = ResolveTheme();
+            Sprite gamepadSilhouette = ResolveOrGenerateGamepadSilhouette();
 
             SyncResult result = new SyncResult
             {
-                mainMenuScene = SyncMainMenuScene(theme),
+                hasGamepadSilhouetteSprite = gamepadSilhouette != null,
+                mainMenuScene = SyncMainMenuScene(theme, gamepadSilhouette),
                 caceresCampusIntegrated = SyncCampusScene(theme)
             };
 
             return JsonUtility.ToJson(result, true);
+        }
+
+        /// <summary>
+        /// Aplica quirúrgicamente los ajustes de sensibilidad de mando y dirección inversa
+        /// en <c>Card_SettingsGame</c> (<c>MainMenuScene.unity</c>) y <c>Card_PauseSettings</c>
+        /// (<c>CaceresCampusIntegrated.unity</c>), preservando clips, tráfico y occlusion culling.
+        /// </summary>
+        public static string SyncPauseAndMainSettingsGamepadUi(string argsJson = null)
+        {
+            CampusUiThemeAsset theme = ResolveTheme();
+
+            var result = new PauseAndMainSettingsSyncResult
+            {
+                mainMenuScene = SyncMainMenuSettingsGameCard(theme),
+                caceresCampusIntegrated = SyncCampusPauseSettingsCard()
+            };
+
+            return JsonUtility.ToJson(result, true);
+        }
+
+        private static Sprite ResolveOrGenerateGamepadSilhouette()
+        {
+            Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(CampusUiAssetPipeline.GamepadSilhouettePath);
+            if (sprite == null)
+            {
+                sprite = CampusUiAssetPipeline.GenerateAndImportGamepadSilhouetteSprite();
+            }
+
+            return sprite;
         }
 
         private static CampusUiThemeAsset ResolveTheme()
@@ -76,7 +150,7 @@ namespace CampusBusDriver.Editor.Tooling
             return CampusUiThemeAsset.Resolve(asset);
         }
 
-        private static MainMenuReport SyncMainMenuScene(CampusUiThemeAsset theme)
+        private static MainMenuReport SyncMainMenuScene(CampusUiThemeAsset theme, Sprite gamepadSilhouette)
         {
             MainMenuReport report = new MainMenuReport
             {
@@ -105,16 +179,24 @@ namespace CampusBusDriver.Editor.Tooling
             for (int i = controlsCard.childCount - 1; i >= 0; i--)
             {
                 Transform child = controlsCard.GetChild(i);
-                if (child != null && child.name == "Diagram_Controls")
+                if (child != null && (child.name == "Diagram_Controls" || child.name == "Diagram_GamepadControls" || child.name == "Selector_ControlsTabs"))
                 {
-                    Object.DestroyImmediate(child.gameObject);
                     report.removedOldDiagrams++;
                 }
             }
 
-            GameObject diagram = CampusUiScaffoldKit.CreateControlsDiagram(controlsCard, theme, keycapSkin);
+            ControlsTabSwitcher switcher = CampusUiScaffoldKit.AttachControlsTabsAndDiagrams(
+                controlsCard.gameObject,
+                theme,
+                keycapSkin,
+                gamepadSilhouette);
+
+            Transform diagram = controlsCard.Find("Diagram_Controls");
+            Transform gamepadDiagram = controlsCard.Find("Diagram_GamepadControls");
             report.createdDiagram = diagram != null;
-            report.hasKeyX = diagram != null && FindDescendantByName(diagram.transform, "Key_X") != null;
+            report.hasKeyX = diagram != null && FindDescendantByName(diagram, "Key_X") != null;
+            report.hasGamepadDiagram = gamepadDiagram != null;
+            report.hasTabSwitcher = switcher != null;
 
             EditorSceneManager.MarkSceneDirty(scene);
             report.saved = EditorSceneManager.SaveScene(scene);
@@ -152,10 +234,136 @@ namespace CampusBusDriver.Editor.Tooling
             report.cardHelpControlsIndex = controlsCard != null ? controlsCard.GetSiblingIndex() : -1;
             report.cardHelpIndicatorsIndex = indicatorsCard != null ? indicatorsCard.GetSiblingIndex() : -1;
             report.hasKeyX = controlsCard != null && FindDescendantByName(controlsCard, "Key_X") != null;
+            report.hasGamepadDiagram = controlsCard != null && controlsCard.Find("Diagram_GamepadControls") != null;
+            report.hasTabSwitcher = controlsCard != null && controlsCard.GetComponent<ControlsTabSwitcher>() != null;
 
             EditorSceneManager.MarkSceneDirty(scene);
             report.saved = EditorSceneManager.SaveScene(scene);
             return report;
+        }
+
+        private static MainSettingsGamepadReport SyncMainMenuSettingsGameCard(CampusUiThemeAsset theme)
+        {
+            var report = new MainSettingsGamepadReport
+            {
+                scenePath = MainMenuScenePath
+            };
+
+            Scene scene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
+            Transform settingsModal = FindFirstInSceneByName(scene, "Panel_SettingsModal");
+            Transform gameCard = settingsModal != null ? FindDescendantByName(settingsModal, "Card_SettingsGame") : null;
+            report.foundCardSettingsGame = gameCard != null;
+            if (gameCard == null)
+            {
+                return report;
+            }
+
+            RectTransform gameCardRt = gameCard.GetComponent<RectTransform>();
+            if (gameCardRt != null)
+            {
+                gameCardRt.sizeDelta = new Vector2(982f, 428f);
+            }
+            LayoutElement gameLayout = gameCard.GetComponent<LayoutElement>();
+            if (gameLayout != null)
+            {
+                gameLayout.minHeight = 428f;
+                gameLayout.preferredHeight = 428f;
+            }
+            report.updatedHeight428 = true;
+
+            Transform mouseRow = gameCard.Find("Slider_CameraSensitivity");
+            if (mouseRow != null)
+            {
+                Transform labelTf = mouseRow.Find("Text_Label");
+                TMP_Text labelTmp = labelTf != null ? labelTf.GetComponent<TMP_Text>() : null;
+                if (labelTmp != null)
+                {
+                    labelTmp.text = "Sensibilidad Cámara (Ratón)";
+                    report.renamedMouseSensitivityLabel = true;
+                }
+            }
+
+            Transform existingGamepadRow = gameCard.Find("Slider_GamepadCameraSensitivity");
+            if (existingGamepadRow != null)
+            {
+                Object.DestroyImmediate(existingGamepadRow.gameObject);
+            }
+
+            Slider gamepadSensSlider = CampusUiScaffoldKit.CreateSettingSliderRow(
+                gameCard,
+                "Slider_GamepadCameraSensitivity",
+                "Sensibilidad Cámara (Mando)",
+                0.25f,
+                3.0f,
+                false,
+                new Vector2(20f, -126f),
+                new Vector2(944f, 64f),
+                theme,
+                out _,
+                out TMP_Text gamepadSensValText);
+            report.createdGamepadSensitivityRow = gamepadSensSlider != null && gamepadSensValText != null;
+
+            SetTopLeftAnchoredPos(gameCard.Find("Slider_QualityLevel"), new Vector2(20f, -194f));
+            SetTopLeftAnchoredPos(gameCard.Find("Toggle_InvertSteering"), new Vector2(20f, -262f));
+            SetTopLeftAnchoredPos(gameCard.Find("Toggle_FullScreen"), new Vector2(20f, -330f));
+
+            MainMenuUIController menuController = Object.FindFirstObjectByType<MainMenuUIController>(FindObjectsInactive.Include);
+            if (menuController != null)
+            {
+                SerializedObject so = new SerializedObject(menuController);
+                so.FindProperty("_gamepadCameraSensitivitySlider").objectReferenceValue = gamepadSensSlider;
+                so.FindProperty("_gamepadCameraSensitivityValueText").objectReferenceValue = gamepadSensValText;
+                report.preservedMenuMusicClip = so.FindProperty("_menuMusicClip").objectReferenceValue != null;
+                so.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(menuController);
+                report.wiredControllerFields = true;
+            }
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            report.saved = EditorSceneManager.SaveScene(scene);
+            return report;
+        }
+
+        private static PauseSettingsGamepadReport SyncCampusPauseSettingsCard()
+        {
+            string status = PalmAndRoadGapsTool.SetupPauseSettingsAndPopAudio();
+            Scene scene = SceneManager.GetActiveScene();
+            PauseMenuController pm = Object.FindFirstObjectByType<PauseMenuController>(FindObjectsInactive.Include);
+            Transform pausePanel = pm != null && pm.PausePanel != null ? pm.PausePanel.transform : null;
+            Transform settingsCard = pausePanel != null ? pausePanel.Find("Card_PauseSettings") : null;
+            RectTransform settingsRt = settingsCard as RectTransform;
+            Transform btnBack = settingsCard != null ? settingsCard.Find("Btn_SettingsBack") : null;
+            Transform refTrafico = FindFirstInSceneByName(scene, "Ref_Trafico");
+
+            bool preservedPauseOpen = false;
+            if (pm != null)
+            {
+                SerializedObject so = new SerializedObject(pm);
+                preservedPauseOpen = so.FindProperty("_pauseOpenClip").objectReferenceValue != null;
+            }
+
+            return new PauseSettingsGamepadReport
+            {
+                scenePath = CampusScenePath,
+                status = status,
+                foundCardPauseSettings = settingsCard != null,
+                sizeIs560x628 = settingsRt != null && Mathf.Approximately(settingsRt.sizeDelta.x, 560f) && Mathf.Approximately(settingsRt.sizeDelta.y, 628f),
+                hasMouseRow = settingsCard != null && settingsCard.Find("Row_MouseCameraSensitivity") != null,
+                hasGamepadRow = settingsCard != null && settingsCard.Find("Row_GamepadCameraSensitivity") != null,
+                hasInverseSteeringRow = settingsCard != null && settingsCard.Find("Row_InverseSteering") != null,
+                hasBackButtonHoverAnimator = btnBack != null && btnBack.GetComponent<UiButtonHoverAnimator>() != null,
+                noTopStripe = settingsCard != null && settingsCard.Find("TopStripe") == null,
+                preservedPauseOpenClip = preservedPauseOpen,
+                preservedRefTraficoInactive = refTrafico == null || !refTrafico.gameObject.activeSelf
+            };
+        }
+
+        private static void SetTopLeftAnchoredPos(Transform tf, Vector2 anchoredPos)
+        {
+            if (tf is RectTransform rt)
+            {
+                rt.anchoredPosition = anchoredPos;
+            }
         }
 
         private static Sprite ResolveKeycapSkin(CampusUiThemeAsset theme, Transform controlsCard)

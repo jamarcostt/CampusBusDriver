@@ -183,6 +183,7 @@ namespace CampusBusDriver.Editor.Scaffolding
 
             // 5c. Superior izquierda: Panel flotante de información de turno (Pasajeros, Paradas restantes, Índice de reputación)
             EnsureShiftInfoPanelInHud(canvasGo.transform, theme);
+            EnsureGamepadHudPromptsInHud(canvasGo.transform, theme);
 
             // 6. Modal Resumen de Jornada
             ShiftSummaryUI summaryUI = BuildShiftSummaryModal(
@@ -467,7 +468,99 @@ namespace CampusBusDriver.Editor.Scaffolding
             outline.effectDistance = new Vector2(2.5f, -2.5f);
             outline.useGraphicAlpha = true;
 
+            HudIconGenerator.EnsureIconsGenerated();
+            Sprite dpadUpSprite = HudIconGenerator.LoadIcon(HudIconGenerator.GamepadDpadUpFile);
+            CreateOrReplaceRepositionGamepadContainer(panelGo.transform, theme, dpadUpSprite);
+
             panelGo.SetActive(false);
+        }
+
+        private static GameObject CreateOrReplaceRepositionGamepadContainer(
+            Transform panelTransform,
+            CampusUiThemeAsset theme,
+            Sprite dpadUpSprite)
+        {
+            RemoveExistingChildrenByName(panelTransform, "Container_RepositionGamepad");
+
+            GameObject containerGo = CreateUiObject("Container_RepositionGamepad", panelTransform);
+            RectTransform containerRt = containerGo.GetComponent<RectTransform>();
+            containerRt.anchorMin = new Vector2(0.5f, 0.5f);
+            containerRt.anchorMax = new Vector2(0.5f, 0.5f);
+            containerRt.pivot = new Vector2(0.5f, 0.5f);
+            containerRt.anchoredPosition = Vector2.zero;
+            containerRt.sizeDelta = Vector2.zero;
+
+            HorizontalLayoutGroup layout = containerGo.AddComponent<HorizontalLayoutGroup>();
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.spacing = 18f;
+            layout.childControlWidth = false;
+            layout.childControlHeight = false;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+
+            ContentSizeFitter containerFitter = containerGo.AddComponent<ContentSizeFitter>();
+            containerFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            containerFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            CreateRepositionGamepadLabel(containerGo.transform, "Text_RepositionGamepadPrefix", "PULSA", theme);
+
+            GameObject iconGo = CreateUiObject("Icon_RepositionGamepadDpadUp", containerGo.transform);
+            RectTransform iconRt = iconGo.GetComponent<RectTransform>();
+            iconRt.anchorMin = new Vector2(0.5f, 0.5f);
+            iconRt.anchorMax = new Vector2(0.5f, 0.5f);
+            iconRt.pivot = new Vector2(0.5f, 0.5f);
+            iconRt.anchoredPosition = Vector2.zero;
+            iconRt.sizeDelta = new Vector2(64f, 64f);
+
+            Image iconImg = iconGo.AddComponent<Image>();
+            iconImg.sprite = dpadUpSprite;
+            iconImg.color = Color.white;
+            iconImg.preserveAspect = true;
+            iconImg.raycastTarget = false;
+            ApplyUiShadow(iconGo, new Color(0f, 0f, 0f, 0.72f), new Vector2(2f, -2f));
+
+            CreateRepositionGamepadLabel(containerGo.transform, "Text_RepositionGamepadSuffix", "PARA RECOLOCAR EL AUTOBÚS", theme);
+
+            containerGo.SetActive(false);
+            return containerGo;
+        }
+
+        private static TextMeshProUGUI CreateRepositionGamepadLabel(
+            Transform parent,
+            string objectName,
+            string text,
+            CampusUiThemeAsset theme)
+        {
+            TextMeshProUGUI label = CreateThemedLabel(
+                parent,
+                objectName,
+                text,
+                theme,
+                TextRole.Title,
+                LabelTone.OnDark,
+                56f,
+                TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                Vector2.zero,
+                Vector2.zero,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            label.overflowMode = TextOverflowModes.Overflow;
+            label.raycastTarget = false;
+
+            ContentSizeFitter fitter = label.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            Outline outline = label.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color32(18, 17, 15, 255);
+            outline.effectDistance = new Vector2(2.5f, -2.5f);
+            outline.useGraphicAlpha = true;
+
+            return label;
         }
 
         private static void CreateEventSystemIfNeeded()
@@ -1114,6 +1207,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             if (includeKeyBadge)
             {
                 CreateCircleKeyBadge(parent, "Badge_DoorsKey", "Text_DoorsKey", "E", theme);
+                Sprite gamepadSquareSprite = HudIconGenerator.LoadIcon(HudIconGenerator.GamepadSquareFile);
+                CreateCircleGamepadBadge(parent, "Badge_DoorsGamepad", circleSprite, gamepadSquareSprite, theme);
             }
         }
 
@@ -1164,6 +1259,12 @@ namespace CampusBusDriver.Editor.Scaffolding
             keyBadge = includeKeyBadge
                 ? CreateCircleKeyBadge(parent, "Badge_HornKey", "Text_HornKey", "H", theme)
                 : null;
+
+            if (includeKeyBadge)
+            {
+                Sprite gamepadTriangleSprite = HudIconGenerator.LoadIcon(HudIconGenerator.GamepadTriangleFile);
+                CreateCircleGamepadBadge(parent, "Badge_HornGamepad", circleSprite, gamepadTriangleSprite, theme);
+            }
         }
 
         private static void CreateSpeedLimiterIndicatorVisual(
@@ -1225,6 +1326,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             if (includeKeyBadge)
             {
                 CreateCircleKeyBadge(parent, "Badge_Key_X", "Text_SpeedLimiterKey", "X", theme);
+                Sprite gamepadCrossSprite = HudIconGenerator.LoadIcon(HudIconGenerator.GamepadCrossFile);
+                CreateCircleGamepadBadge(parent, "Badge_SpeedLimiterGamepad", circleSprite, gamepadCrossSprite, theme);
             }
         }
 
@@ -1271,6 +1374,157 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextWrappingModes.NoWrap);
             badgeLabel.overflowMode = TextOverflowModes.Overflow;
             return keyBadge;
+        }
+
+        private static GameObject CreateCircleGamepadBadge(
+            Transform parent,
+            string badgeName,
+            Sprite circleSprite,
+            Sprite symbolSprite,
+            CampusUiThemeAsset theme)
+        {
+            RemoveExistingChildrenByName(parent, badgeName);
+
+            GameObject badgeGo = CreateUiObject(badgeName, parent);
+            RectTransform badgeRt = badgeGo.GetComponent<RectTransform>();
+            badgeRt.anchorMin = new Vector2(1f, 0f);
+            badgeRt.anchorMax = new Vector2(1f, 0f);
+            badgeRt.pivot = new Vector2(1f, 0f);
+            badgeRt.anchoredPosition = new Vector2(5f, -4f);
+            badgeRt.sizeDelta = new Vector2(28f, 28f);
+
+            CreateCircleImage("Shadow", badgeGo.transform, circleSprite, theme.HardShadowColor, new Vector2(2f, -2f), Vector2.zero);
+            CreateCircleImage("Img_Border", badgeGo.transform, circleSprite, theme.LedHousingDark, Vector2.zero, Vector2.zero);
+            CreateCircleImage("Img_Fill", badgeGo.transform, circleSprite, theme.PaperSurface, Vector2.zero, new Vector2(-5f, -5f));
+
+            GameObject symbolGo = CreateUiObject("Icon_Symbol", badgeGo.transform);
+            RectTransform symbolRt = symbolGo.GetComponent<RectTransform>();
+            symbolRt.anchorMin = new Vector2(0.5f, 0.5f);
+            symbolRt.anchorMax = new Vector2(0.5f, 0.5f);
+            symbolRt.pivot = new Vector2(0.5f, 0.5f);
+            symbolRt.anchoredPosition = Vector2.zero;
+            symbolRt.sizeDelta = new Vector2(15f, 15f);
+
+            Image symbolImg = symbolGo.AddComponent<Image>();
+            symbolImg.sprite = symbolSprite;
+            symbolImg.color = theme.LedHousingDark;
+            symbolImg.preserveAspect = true;
+            symbolImg.raycastTarget = false;
+
+            badgeGo.SetActive(false);
+            return badgeGo;
+        }
+
+        private static void RemoveExistingChildrenByName(Transform parent, string childName)
+        {
+            if (parent == null)
+            {
+                return;
+            }
+
+            for (int i = parent.childCount - 1; i >= 0; i--)
+            {
+                Transform child = parent.GetChild(i);
+                if (child != null && child.name == childName)
+                {
+                    UnityEngine.Object.DestroyImmediate(child.gameObject);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Inyecta o actualiza de forma idempotente los prompts visuales de gamepad en un Canvas_HUD existente
+        /// y serializa todas las referencias de teclado/gamepad en <see cref="DrivingHUDController"/>.
+        /// </summary>
+        public static void EnsureGamepadHudPromptsInHud(Transform hudRoot, CampusUiThemeAsset theme)
+        {
+            if (hudRoot == null)
+            {
+                return;
+            }
+
+            CampusUiThemeAsset resolvedTheme = theme != null ? theme : LoadOrCreateThemeAsset();
+            HudIconGenerator.EnsureIconsGenerated();
+
+            Sprite circleSprite = HudIconGenerator.LoadIcon(HudIconGenerator.CircleFile);
+            Sprite gamepadSquareSprite = HudIconGenerator.LoadIcon(HudIconGenerator.GamepadSquareFile);
+            Sprite gamepadTriangleSprite = HudIconGenerator.LoadIcon(HudIconGenerator.GamepadTriangleFile);
+            Sprite gamepadCrossSprite = HudIconGenerator.LoadIcon(HudIconGenerator.GamepadCrossFile);
+            Sprite gamepadDpadUpSprite = HudIconGenerator.LoadIcon(HudIconGenerator.GamepadDpadUpFile);
+
+            Transform statusPanel = hudRoot.Find("Panel_StatusIndicators");
+            GameObject doorsKeyBadge = null;
+            GameObject hornKeyBadge = null;
+            GameObject speedLimiterKeyBadge = null;
+            GameObject doorsGamepadBadge = null;
+            GameObject hornGamepadBadge = null;
+            GameObject speedLimiterGamepadBadge = null;
+
+            if (statusPanel != null)
+            {
+                Transform doorsIndicator = statusPanel.Find("Indicator_Doors");
+                if (doorsIndicator != null)
+                {
+                    doorsKeyBadge = doorsIndicator.Find("Badge_DoorsKey")?.gameObject;
+                    doorsGamepadBadge = CreateCircleGamepadBadge(
+                        doorsIndicator,
+                        "Badge_DoorsGamepad",
+                        circleSprite,
+                        gamepadSquareSprite,
+                        resolvedTheme);
+                }
+
+                Transform hornIndicator = statusPanel.Find("Indicator_Horn");
+                if (hornIndicator != null)
+                {
+                    hornKeyBadge = hornIndicator.Find("Badge_HornKey")?.gameObject;
+                    hornGamepadBadge = CreateCircleGamepadBadge(
+                        hornIndicator,
+                        "Badge_HornGamepad",
+                        circleSprite,
+                        gamepadTriangleSprite,
+                        resolvedTheme);
+                }
+
+                Transform speedLimiterIndicator = statusPanel.Find("Indicator_SpeedLimiter");
+                if (speedLimiterIndicator != null)
+                {
+                    speedLimiterKeyBadge = speedLimiterIndicator.Find("Badge_Key_X")?.gameObject;
+                    speedLimiterGamepadBadge = CreateCircleGamepadBadge(
+                        speedLimiterIndicator,
+                        "Badge_SpeedLimiterGamepad",
+                        circleSprite,
+                        gamepadCrossSprite,
+                        resolvedTheme);
+                }
+            }
+
+            GameObject repositionGamepadContainer = null;
+            Transform repositionPanel = hudRoot.Find("Panel_RepositionNotification");
+            if (repositionPanel != null)
+            {
+                repositionGamepadContainer = CreateOrReplaceRepositionGamepadContainer(
+                    repositionPanel,
+                    resolvedTheme,
+                    gamepadDpadUpSprite);
+            }
+
+            DrivingHUDController hudController = hudRoot.GetComponent<DrivingHUDController>();
+            if (hudController != null)
+            {
+                SerializedObject hudSo = new SerializedObject(hudController);
+                hudSo.FindProperty("_doorsKeyBadge").objectReferenceValue = doorsKeyBadge;
+                hudSo.FindProperty("_hornKeyBadge").objectReferenceValue = hornKeyBadge;
+                hudSo.FindProperty("_speedLimiterKeyBadge").objectReferenceValue = speedLimiterKeyBadge;
+                hudSo.FindProperty("_doorsGamepadBadge").objectReferenceValue = doorsGamepadBadge;
+                hudSo.FindProperty("_hornGamepadBadge").objectReferenceValue = hornGamepadBadge;
+                hudSo.FindProperty("_speedLimiterGamepadBadge").objectReferenceValue = speedLimiterGamepadBadge;
+                hudSo.FindProperty("_repositionGamepadContainer").objectReferenceValue = repositionGamepadContainer;
+                hudSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(hudController);
+            }
+
+            EditorUtility.SetDirty(hudRoot.gameObject);
         }
 
         private static Image CreateCircleImage(
@@ -2454,6 +2708,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
 
+            UiButtonHoverAnimator hoverAnim = btnGo.GetComponent<UiButtonHoverAnimator>()
+                ?? btnGo.AddComponent<UiButtonHoverAnimator>();
+            hoverAnim.Configure(CampusUiThemeAsset.Resolve(theme));
+
             return btn;
         }
 
@@ -3203,7 +3461,7 @@ namespace CampusBusDriver.Editor.Scaffolding
 
         private static GameObject BuildHelpControlsCard(Transform parent, CampusUiThemeAsset theme)
         {
-            GameObject card = CreatePlainPaperHelpCard(parent, "Card_HelpControls", 430f, theme);
+            GameObject card = CreatePlainPaperHelpCard(parent, "Card_HelpControls", 456f, theme);
 
             CreateThemedLabel(
                 card.transform,
@@ -3223,7 +3481,9 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextWrappingModes.NoWrap);
 
             Sprite keycapSkin = theme.CardSkin != null ? theme.CardSkin : theme.PillSkin;
-            CampusUiScaffoldKit.CreateControlsDiagram(card.transform, theme, keycapSkin);
+            Sprite gamepadSilhouette = AssetDatabase.LoadAssetAtPath<Sprite>(CampusUiAssetPipeline.GamepadSilhouettePath)
+                ?? CampusUiAssetPipeline.GenerateAndImportGamepadSilhouetteSprite();
+            CampusUiScaffoldKit.AttachControlsTabsAndDiagrams(card, theme, keycapSkin, gamepadSilhouette);
             return card;
         }
 
@@ -3651,6 +3911,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             toggle.targetGraphic = bg;
             toggle.graphic = checkImg;
             toggle.isOn = false;
+
+            UiSelectableFocusRing focusRing = row.GetComponent<UiSelectableFocusRing>()
+                ?? row.AddComponent<UiSelectableFocusRing>();
+            focusRing.Configure(CampusUiThemeAsset.Resolve(theme));
 
             CreateThemedLabel(
                 row.transform,

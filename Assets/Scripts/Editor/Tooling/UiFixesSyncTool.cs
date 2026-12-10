@@ -496,6 +496,34 @@ namespace CampusBusDriver.Editor.Tooling
             return $"{{\"ok\":true,\"saved\":{(saved ? "true" : "false")}}}";
         }
 
+        public static string SyncGamepadHudPromptsInIntegratedScene(string argsJson = null)
+        {
+            CampusUiThemeAsset theme = CampusUiThemeAsset.Resolve(
+                AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(CampusUiAssetPipeline.ThemeAssetPath));
+
+            Scene activeScene = SceneManager.GetActiveScene();
+            Scene caceresScene = activeScene.IsValid() && string.Equals(activeScene.path, CaceresScenePath, StringComparison.Ordinal)
+                ? activeScene
+                : EditorSceneManager.OpenScene(CaceresScenePath, OpenSceneMode.Single);
+
+            if (!caceresScene.IsValid())
+            {
+                return "{\"ok\":false,\"error\":\"Failed to open CaceresCampusIntegrated.unity\"}";
+            }
+
+            Transform hudRoot = FindTransformByPathOrName(caceresScene, "Canvas_HUD", "Canvas_HUD");
+            if (hudRoot == null)
+            {
+                return "{\"ok\":false,\"error\":\"Canvas_HUD not found\"}";
+            }
+
+            DrivingHudScaffoldBuilder.EnsureGamepadHudPromptsInHud(hudRoot, theme);
+            EditorSceneManager.MarkSceneDirty(caceresScene);
+            bool saved = EditorSceneManager.SaveScene(caceresScene);
+
+            return $"{{\"ok\":true,\"saved\":{(saved ? "true" : "false")},\"hud\":\"{EscapeJson(GetHierarchyPath(hudRoot))}\"}}";
+        }
+
         public static string ApplyTask047StartScreenFixesToScene(string argsJson = null)
         {
             Scene mainMenuScene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);

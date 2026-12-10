@@ -1955,6 +1955,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             startCtaColors.fadeDuration = theme.HoverTransitionSeconds;
             startCtaButton.colors = startCtaColors;
 
+            UiButtonHoverAnimator startCtaHoverAnim = startCta.GetComponent<UiButtonHoverAnimator>()
+                ?? startCta.AddComponent<UiButtonHoverAnimator>();
+            startCtaHoverAnim.Configure(theme);
+
             CreateIconImage(
                 startCta.transform,
                 "Icon_StartCtaPlay",
@@ -2453,6 +2457,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             customizeColors.fadeDuration = theme.HoverTransitionSeconds;
             customizeActionBtn.colors = customizeColors;
 
+            UiButtonHoverAnimator customizeHoverAnim = customizeCard.GetComponent<UiButtonHoverAnimator>()
+                ?? customizeCard.AddComponent<UiButtonHoverAnimator>();
+            customizeHoverAnim.Configure(theme);
+
             CreateIconImage(
                 customizeCard.transform,
                 "Icon_ActionCustomize",
@@ -2514,6 +2522,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             upgradesColors.colorMultiplier = 1f;
             upgradesColors.fadeDuration = theme.HoverTransitionSeconds;
             upgradesActionBtn.colors = upgradesColors;
+
+            UiButtonHoverAnimator upgradesHoverAnim = upgradesCard.GetComponent<UiButtonHoverAnimator>()
+                ?? upgradesCard.AddComponent<UiButtonHoverAnimator>();
+            upgradesHoverAnim.Configure(theme);
 
             CreateIconImage(
                 upgradesCard.transform,
@@ -2674,6 +2686,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             Button playShiftBtn = playShiftGo.AddComponent<Button>();
             playShiftBtn.targetGraphic = playShiftBg;
             CampusUiTheme.ApplyButtonRole(playShiftBtn, ButtonRole.Primary, theme);
+
+            UiButtonHoverAnimator playShiftHoverAnim = playShiftGo.GetComponent<UiButtonHoverAnimator>()
+                ?? playShiftGo.AddComponent<UiButtonHoverAnimator>();
+            playShiftHoverAnim.Configure(theme);
 
             CreateIconImage(
                 playShiftGo.transform,
@@ -2954,6 +2970,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 priceColors.colorMultiplier = 1f;
                 priceColors.fadeDuration = theme.HoverTransitionSeconds;
                 buyBtn.colors = priceColors;
+
+                UiButtonHoverAnimator buyHoverAnim = priceTagGo.GetComponent<UiButtonHoverAnimator>()
+                    ?? priceTagGo.AddComponent<UiButtonHoverAnimator>();
+                buyHoverAnim.Configure(theme);
 
                 TextMeshProUGUI priceLabel = CreateText(
                     priceTagGo.transform,
@@ -3987,14 +4007,14 @@ namespace CampusBusDriver.Editor.Scaffolding
                 settingsContent,
                 "Card_SettingsGame",
                 Vector2.zero,
-                new Vector2(982f, 360f),
+                new Vector2(982f, 428f),
                 theme,
                 out Image gameAccentStripe);
             if (gameAccentStripe != null)
             {
                 gameAccentStripe.gameObject.SetActive(false);
             }
-            ConfigureSettingsCardLayout(gameCard, 360f);
+            ConfigureSettingsCardLayout(gameCard, 428f);
 
             CreateText(
                 gameCard.transform,
@@ -4014,7 +4034,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             Slider sensSlider = CampusUiScaffoldKit.CreateSettingSliderRow(
                 gameCard.transform,
                 "Slider_CameraSensitivity",
-                "Sensibilidad Cámara",
+                "Sensibilidad Cámara (Ratón)",
                 0.25f, 3.0f, false,
                 new Vector2(20f, -58f),
                 new Vector2(944f, 64f),
@@ -4022,13 +4042,24 @@ namespace CampusBusDriver.Editor.Scaffolding
                 out _,
                 out TMP_Text sensValText);
 
+            Slider gamepadSensSlider = CampusUiScaffoldKit.CreateSettingSliderRow(
+                gameCard.transform,
+                "Slider_GamepadCameraSensitivity",
+                "Sensibilidad Cámara (Mando)",
+                0.25f, 3.0f, false,
+                new Vector2(20f, -126f),
+                new Vector2(944f, 64f),
+                theme,
+                out _,
+                out TMP_Text gamepadSensValText);
+
             int maxQuality = QualitySettings.names != null ? Mathf.Max(0, QualitySettings.names.Length - 1) : 5;
             Slider qualitySlider = CampusUiScaffoldKit.CreateSettingSliderRow(
                 gameCard.transform,
                 "Slider_QualityLevel",
                 "Calidad Gráfica",
                 0f, maxQuality, true,
-                new Vector2(20f, -126f),
+                new Vector2(20f, -194f),
                 new Vector2(944f, 64f),
                 theme,
                 out _,
@@ -4052,7 +4083,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 gameCard.transform,
                 "Toggle_InvertSteering",
                 "Invertir Dirección",
-                new Vector2(20f, -194f),
+                new Vector2(20f, -262f),
                 new Vector2(944f, 64f),
                 theme,
                 out _);
@@ -4061,7 +4092,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 gameCard.transform,
                 "Toggle_FullScreen",
                 "Pantalla Completa",
-                new Vector2(20f, -262f),
+                new Vector2(20f, -330f),
                 new Vector2(944f, 64f),
                 theme,
                 out _);
@@ -4095,7 +4126,9 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextOverflowModes.Overflow);
 
             Sprite keycapSkin = theme.CardSkin != null ? theme.CardSkin : theme.PillSkin;
-            CampusUiScaffoldKit.CreateControlsDiagram(controlsCard.transform, theme, keycapSkin);
+            Sprite gamepadSilhouette = AssetDatabase.LoadAssetAtPath<Sprite>(CampusUiAssetPipeline.GamepadSilhouettePath)
+                ?? CampusUiAssetPipeline.GenerateAndImportGamepadSilhouetteSprite();
+            CampusUiScaffoldKit.AttachControlsTabsAndDiagrams(controlsCard, theme, keycapSkin, gamepadSilhouette);
 
             // Resumen textual oculto: conserva el contrato de datos con el controller.
             TextMeshProUGUI settingsSummaryText = CreateText(
@@ -4400,6 +4433,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_musicVolumeSlider").objectReferenceValue = musicSlider;
             menuSo.FindProperty("_sfxVolumeSlider").objectReferenceValue = sfxSlider;
             menuSo.FindProperty("_cameraSensitivitySlider").objectReferenceValue = sensSlider;
+            menuSo.FindProperty("_gamepadCameraSensitivitySlider").objectReferenceValue = gamepadSensSlider;
             menuSo.FindProperty("_qualityLevelSlider").objectReferenceValue = qualitySlider;
             menuSo.FindProperty("_invertSteeringToggle").objectReferenceValue = invertToggle;
             menuSo.FindProperty("_fullScreenToggle").objectReferenceValue = fullScreenToggle;
@@ -4408,6 +4442,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_musicVolumeValueText").objectReferenceValue = musicValText;
             menuSo.FindProperty("_sfxVolumeValueText").objectReferenceValue = sfxValText;
             menuSo.FindProperty("_cameraSensitivityValueText").objectReferenceValue = sensValText;
+            menuSo.FindProperty("_gamepadCameraSensitivityValueText").objectReferenceValue = gamepadSensValText;
             menuSo.FindProperty("_qualityLevelValueText").objectReferenceValue = qualityValText;
             menuSo.FindProperty("_settingsSummaryText").objectReferenceValue = settingsSummaryText;
             menuSo.FindProperty("_settingsSavedFeedbackText").objectReferenceValue = settingsSavedFeedbackText;
@@ -5175,6 +5210,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextWrappingModes.NoWrap,
                 TextOverflowModes.Ellipsis);
 
+            UiButtonHoverAnimator hoverAnim = btnGo.GetComponent<UiButtonHoverAnimator>()
+                ?? btnGo.AddComponent<UiButtonHoverAnimator>();
+            hoverAnim.Configure(theme);
+
             return btn;
         }
 
@@ -5216,6 +5255,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme.GetButtonForegroundColor(role),
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 Vector2.zero, new Vector2(iconSize, iconSize));
+
+            UiButtonHoverAnimator hoverAnim = btnGo.GetComponent<UiButtonHoverAnimator>()
+                ?? btnGo.AddComponent<UiButtonHoverAnimator>();
+            hoverAnim.Configure(theme);
 
             return btn;
         }
@@ -5291,6 +5334,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme.TextMutedOnDark,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 Vector2.zero, new Vector2(iconSize, iconSize));
+
+            UiButtonHoverAnimator hoverAnim = btnGo.GetComponent<UiButtonHoverAnimator>()
+                ?? btnGo.AddComponent<UiButtonHoverAnimator>();
+            hoverAnim.Configure(theme);
 
             return btn;
         }

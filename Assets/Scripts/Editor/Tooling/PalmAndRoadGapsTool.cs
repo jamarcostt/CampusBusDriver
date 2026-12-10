@@ -682,7 +682,7 @@ namespace CampusBusDriver.Editor.Tooling
             if (settingsCardRt != null)
             {
                 settingsCardRt.anchoredPosition = Vector2.zero;
-                settingsCardRt.sizeDelta = new Vector2(560f, 480f);
+                settingsCardRt.sizeDelta = new Vector2(560f, 628f);
             }
 
             var toRemove = new List<GameObject>();
@@ -717,7 +717,7 @@ namespace CampusBusDriver.Editor.Tooling
                 "Row_MusicVolume",
                 "Volumen Música",
                 0f, 1f, false,
-                new Vector2(24f, -186f),
+                new Vector2(24f, -178f),
                 new Vector2(512f, 64f),
                 theme,
                 out var musicSlider,
@@ -728,16 +728,53 @@ namespace CampusBusDriver.Editor.Tooling
                 "Row_SfxVolume",
                 "Volumen Efectos",
                 0f, 1f, false,
-                new Vector2(24f, -264f),
+                new Vector2(24f, -248f),
                 new Vector2(512f, 64f),
                 theme,
                 out var sfxSlider,
                 out var sfxValueText);
 
+            CampusBusDriver.Editor.Scaffolding.CampusUiScaffoldKit.CreateSettingSliderRow(
+                settingsCardGo.transform,
+                "Row_MouseCameraSensitivity",
+                "Sensibilidad Cámara (Ratón)",
+                0.25f, 3.0f, false,
+                new Vector2(24f, -318f),
+                new Vector2(512f, 64f),
+                theme,
+                out var mouseSensSlider,
+                out var mouseSensValueText);
+
+            CampusBusDriver.Editor.Scaffolding.CampusUiScaffoldKit.CreateSettingSliderRow(
+                settingsCardGo.transform,
+                "Row_GamepadCameraSensitivity",
+                "Sensibilidad Cámara (Mando)",
+                0.25f, 3.0f, false,
+                new Vector2(24f, -388f),
+                new Vector2(512f, 64f),
+                theme,
+                out var gamepadSensSlider,
+                out var gamepadSensValueText);
+
+            var inverseSteeringToggle = CampusBusDriver.Editor.Scaffolding.CampusUiScaffoldKit.CreateSettingToggleRow(
+                settingsCardGo.transform,
+                "Row_InverseSteering",
+                "Invertir Dirección",
+                new Vector2(24f, -458f),
+                new Vector2(512f, 64f),
+                theme,
+                out _);
+
             GameObject btnBackGo = UnityEngine.Object.Instantiate(btnSettingsGo, settingsCardGo.transform, false);
             btnBackGo.name = "Btn_SettingsBack";
-            SetRectTopCenter(btnBackGo.GetComponent<RectTransform>(), new Vector2(0f, -384f), new Vector2(416f, 62f));
+            SetRectTopCenter(btnBackGo.GetComponent<RectTransform>(), new Vector2(0f, -542f), new Vector2(416f, 62f));
             ApplyPaperOutlineButtonStyle(btnBackGo, "VOLVER", CampusBusDriver.Runtime.UI.LabelTone.OnPaper, theme);
+            if (theme != null)
+            {
+                var backHoverAnim = btnBackGo.GetComponent<CampusBusDriver.Runtime.UI.Components.UiButtonHoverAnimator>()
+                    ?? btnBackGo.AddComponent<CampusBusDriver.Runtime.UI.Components.UiButtonHoverAnimator>();
+                backHoverAnim.Configure(theme);
+            }
             var btnBackComp = btnBackGo.GetComponent<UnityEngine.UI.Button>();
 
             var careerManager = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.Progression.CareerManager>(FindObjectsInactive.Include);
@@ -756,6 +793,11 @@ namespace CampusBusDriver.Editor.Tooling
             so.FindProperty("_masterVolumeValueText").objectReferenceValue = masterValueText;
             so.FindProperty("_musicVolumeValueText").objectReferenceValue = musicValueText;
             so.FindProperty("_sfxVolumeValueText").objectReferenceValue = sfxValueText;
+            so.FindProperty("_cameraSensitivitySlider").objectReferenceValue = mouseSensSlider;
+            so.FindProperty("_cameraSensitivityValueText").objectReferenceValue = mouseSensValueText;
+            so.FindProperty("_gamepadCameraSensitivitySlider").objectReferenceValue = gamepadSensSlider;
+            so.FindProperty("_gamepadCameraSensitivityValueText").objectReferenceValue = gamepadSensValueText;
+            so.FindProperty("_inverseSteeringToggle").objectReferenceValue = inverseSteeringToggle;
             so.FindProperty("_settingsBackButton").objectReferenceValue = btnBackComp;
             if (careerManager != null)
                 so.FindProperty("_careerManager").objectReferenceValue = careerManager;
@@ -850,6 +892,13 @@ namespace CampusBusDriver.Editor.Tooling
                 cb.colorMultiplier = 1f;
                 cb.fadeDuration = theme.HoverTransitionSeconds;
                 btn.colors = cb;
+            }
+
+            if (theme != null)
+            {
+                var hoverAnim = btnGo.GetComponent<CampusBusDriver.Runtime.UI.Components.UiButtonHoverAnimator>()
+                    ?? btnGo.AddComponent<CampusBusDriver.Runtime.UI.Components.UiButtonHoverAnimator>();
+                hoverAnim.Configure(theme);
             }
 
             var themedLabel = btnGo.GetComponentInChildren<CampusBusDriver.Runtime.UI.Components.ThemedLabel>(true);
