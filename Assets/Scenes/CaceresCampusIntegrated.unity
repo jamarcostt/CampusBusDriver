@@ -1044,8 +1044,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 3862916}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.005677949, y: 0.79503804, z: -0.012835569, w: 0.6063973}
-  m_LocalPosition: {x: -2666.99, y: 376.94565, z: -144.02612}
+  m_LocalRotation: {x: 0.0057443897, y: 0.79816985, z: -0.012805969, w: 0.60226893}
+  m_LocalPosition: {x: -2666.8965, y: 376.9465, z: -143.7927}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -1057,7 +1057,7 @@ Transform:
   - {fileID: 1665453797}
   - {fileID: 1004090651}
   m_Father: {fileID: 1885645411}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 1.568, y: 105.921, z: -0.359}
 --- !u!1 &4008824
 GameObject:
   m_ObjectHideFlags: 0
@@ -41317,6 +41317,7 @@ MonoBehaviour:
   _gpsLineColor: {r: 1, g: 0.86, b: 0.12, a: 0.96}
   _gpsLineWidthPx: 4.2
   _gpsRecomputeDistanceMeters: 4
+  _gpsArrivalClearDistanceMeters: 14
 --- !u!114 &193791746
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -120285,9 +120286,9 @@ MonoBehaviour:
   _repositionPromptText: {fileID: 1408210753}
   _promptPulseSpeed: 2.2
   _clockAlarmClip: {fileID: 8300000, guid: a0fe1b04386d3744d873f2ed3d72d3ec, type: 3}
-  _clockTickTockClip: {fileID: 8300000, guid: 508909ecdc0414a45b986cd8d1d761c9, type: 3}
+  _clockTickTockClip: {fileID: 8300000, guid: 14d3729e5cdddca4f897a70dec7a51a8, type: 3}
   _clockAlarmVolume: 0.45
-  _clockTickTockVolume: 0.3
+  _clockTickTockVolume: 0.95
   _nextStopAnnouncementClips:
   - {fileID: 8300000, guid: 348a239955955824c8eb4239db32be39, type: 3}
   - {fileID: 8300000, guid: fb60589a107024d45a17339576629cae, type: 3}
@@ -203893,7 +203894,10 @@ MonoBehaviour:
   _runOverVolume: 0.45
   _screamVolume: 0.38
   _shiftMusicClip: {fileID: 8300000, guid: 82bf2334c19b8492497cf2953404f3ff, type: 3}
+  _eveningShiftMusicClip: {fileID: 8300000, guid: 6ad59269713c3d643bd784677f679ff5, type: 3}
   _shiftMusicVolume: 0.32
+  _eveningShiftMusicVolume: 0.32
+  _lastHourMusicPitch: 1.12
 --- !u!4 &928733398
 Transform:
   m_ObjectHideFlags: 0
@@ -272356,7 +272360,7 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 24
+  m_fontSize: 23.3
   m_fontSizeBase: 24
   m_fontWeight: 400
   m_enableAutoSizing: 1
@@ -286231,7 +286235,7 @@ Transform:
   m_GameObject: {fileID: 1312599533}
   serializedVersion: 2
   m_LocalRotation: {x: 0.0036886279, y: 0.781751, z: 0.00089105347, w: 0.6235792}
-  m_LocalPosition: {x: -1017.4752, y: 384.11368, z: -95.17607}
+  m_LocalPosition: {x: -1019.9341, y: 384.11557, z: -93.58979}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
