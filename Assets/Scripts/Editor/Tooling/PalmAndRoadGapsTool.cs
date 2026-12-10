@@ -962,9 +962,10 @@ namespace CampusBusDriver.Editor.Tooling
             AudioClip clickClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Free UI Click Sound Effects Pack/AUDIO/Button/SFX_UI_Button_Organic_Plastic_Thin_Generic_4.wav");
             AudioClip pauseOpenClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Free UI Click Sound Effects Pack/AUDIO/Pop/SFX_UI_Click_Organic_Pop_Thin_Generic_2.wav");
             AudioClip clockAlarmClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/UI/reloj-alarma.mp3");
-            AudioClip clockTickTockClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/UI/reloj-tic-tac.mp3");
+            AudioClip clockTickTockClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/UI/tictac.mp3");
             AudioClip menuMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Cyberleaf Music - Casual Soldiers/CasualSoldiers_INGAME.wav");
             AudioClip shiftMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Racing Music Pack/Fast is fast.wav");
+            AudioClip eveningShiftMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Synthwave Retrowave Music Pack/Audio/02 - Synthwave.wav");
             if (clickClip == null || pauseOpenClip == null || clockAlarmClip == null || clockTickTockClip == null || menuMusicClip == null || shiftMusicClip == null)
             {
                 return "{\"status\":\"error\",\"message\":\"No se encontro alguno de los clips de UI.\"}";
@@ -1039,7 +1040,7 @@ namespace CampusBusDriver.Editor.Tooling
                     hSo.FindProperty("_clockAlarmClip").objectReferenceValue = clockAlarmClip;
                     hSo.FindProperty("_clockTickTockClip").objectReferenceValue = clockTickTockClip;
                     hSo.FindProperty("_clockAlarmVolume").floatValue = 0.45f;
-                    hSo.FindProperty("_clockTickTockVolume").floatValue = 0.30f;
+                    hSo.FindProperty("_clockTickTockVolume").floatValue = 0.95f;
 
                     var paClipsProp = hSo.FindProperty("_nextStopAnnouncementClips");
                     paClipsProp.arraySize = 22;
@@ -1061,7 +1062,9 @@ namespace CampusBusDriver.Editor.Tooling
                 {
                     SerializedObject sSo = new SerializedObject(session);
                     sSo.FindProperty("_shiftMusicClip").objectReferenceValue = shiftMusicClip;
+                    sSo.FindProperty("_eveningShiftMusicClip").objectReferenceValue = eveningShiftMusicClip;
                     sSo.FindProperty("_shiftMusicVolume").floatValue = 0.32f;
+                    sSo.FindProperty("_eveningShiftMusicVolume").floatValue = 0.32f;
                     sSo.ApplyModifiedPropertiesWithoutUndo();
                     EditorUtility.SetDirty(session);
                     dirty = true;
@@ -1075,6 +1078,51 @@ namespace CampusBusDriver.Editor.Tooling
             }
 
             return $"{{\"status\":\"success\",\"themedButtonsUpdated\":{themedUpdated}}}";
+        }
+
+        public static string UpdateEveningMusicAndTickTockAudio(string argsJson = null)
+        {
+            const string oldTickPath = "Assets/Audio/UI/reloj-tic-tac.mp3";
+            const string newTickPath = "Assets/Audio/UI/tictac.mp3";
+            const string eveningMusicPath = "Assets/Synthwave Retrowave Music Pack/Audio/02 - Synthwave.wav";
+
+            AudioClip newTickClip = AssetDatabase.LoadAssetAtPath<AudioClip>(newTickPath);
+            if (newTickClip == null) return $"ERROR: AudioClip not found at {newTickPath}";
+
+            AudioClip eveningMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>(eveningMusicPath);
+            if (eveningMusicClip == null) return $"ERROR: AudioClip not found at {eveningMusicPath}";
+
+            var scene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Single);
+            int updatedHuds = 0;
+            int updatedSessions = 0;
+
+            foreach (var hud in UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.UI.DrivingHUDController>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                SerializedObject hSo = new SerializedObject(hud);
+                hSo.FindProperty("_clockTickTockClip").objectReferenceValue = newTickClip;
+                hSo.FindProperty("_clockTickTockVolume").floatValue = 0.95f;
+                hSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(hud);
+                updatedHuds++;
+            }
+
+            foreach (var session in UnityEngine.Object.FindObjectsByType<CampusBusDriver.Runtime.Session.ShiftSessionController>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                SerializedObject sSo = new SerializedObject(session);
+                sSo.FindProperty("_eveningShiftMusicClip").objectReferenceValue = eveningMusicClip;
+                sSo.FindProperty("_eveningShiftMusicVolume").floatValue = 0.32f;
+                sSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(session);
+                updatedSessions++;
+            }
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+
+            bool deletedOld = AssetDatabase.LoadAssetAtPath<AudioClip>(oldTickPath) != null && AssetDatabase.DeleteAsset(oldTickPath);
+            AssetDatabase.SaveAssets();
+
+            return $"OK: updatedHuds={updatedHuds}, updatedSessions={updatedSessions}, deletedOldTick={deletedOld}";
         }
 
         public static string AssignBusAudioClips(string argsJson = null)
