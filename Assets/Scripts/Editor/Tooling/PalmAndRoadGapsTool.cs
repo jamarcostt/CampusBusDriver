@@ -776,6 +776,12 @@ namespace CampusBusDriver.Editor.Tooling
                 backHoverAnim.Configure(theme);
             }
             var btnBackComp = btnBackGo.GetComponent<UnityEngine.UI.Button>();
+            if (btnBackComp != null)
+            {
+                var nav = btnBackComp.navigation;
+                nav.mode = UnityEngine.UI.Navigation.Mode.None;
+                btnBackComp.navigation = nav;
+            }
 
             var careerManager = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.Progression.CareerManager>(FindObjectsInactive.Include);
 

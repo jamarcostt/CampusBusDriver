@@ -242,6 +242,150 @@ namespace CampusBusDriver.Editor.Tooling
             return report;
         }
 
+        [Serializable]
+        private sealed class SliderSpacingCardReport
+        {
+            public string scenePath;
+            public bool foundCard;
+            public int updatedSliderRows;
+            public bool saved;
+        }
+
+        [Serializable]
+        private sealed class SliderSpacingSyncResult
+        {
+            public string silhouetteStatus;
+            public SliderSpacingCardReport mainMenuScene = new SliderSpacingCardReport();
+            public SliderSpacingCardReport caceresCampusIntegrated = new SliderSpacingCardReport();
+        }
+
+        /// <summary>
+        /// Regenera la silueta del mando y sincroniza quirúrgicamente el espaciado de
+        /// Text_Label, Slider y Text_Value en Card_SettingsGame y Card_PauseSettings.
+        /// </summary>
+        public static void SyncSettingsSliderLabelSpacingInScenes(string argsJson = null)
+        {
+            string silhouetteStatus = CampusUiAssetPipeline.RegenerateGamepadSilhouetteOnly();
+            CampusUiThemeAsset theme = CampusUiThemeAsset.Resolve(
+                AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(ThemeAssetPath));
+
+            var result = new SliderSpacingSyncResult
+            {
+                silhouetteStatus = silhouetteStatus,
+                mainMenuScene = SyncMainMenuSliderSpacing(theme),
+                caceresCampusIntegrated = SyncCampusPauseSliderSpacing(theme)
+            };
+
+            Debug.Log("[ControlsDiagramSyncTool] SyncSettingsSliderLabelSpacingInScenes: " + JsonUtility.ToJson(result, true));
+        }
+
+        private static SliderSpacingCardReport SyncMainMenuSliderSpacing(CampusUiThemeAsset theme)
+        {
+            var report = new SliderSpacingCardReport { scenePath = MainMenuScenePath };
+            Scene scene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
+            Transform settingsModal = FindFirstInSceneByName(scene, "Panel_SettingsModal");
+            Transform gameCard = settingsModal != null ? FindDescendantByName(settingsModal, "Card_SettingsGame") : null;
+            report.foundCard = gameCard != null;
+            if (gameCard == null)
+            {
+                return report;
+            }
+
+            report.updatedSliderRows = ApplySliderRowSpacingInCard(gameCard, theme);
+            if (report.updatedSliderRows > 0)
+            {
+                EditorSceneManager.MarkSceneDirty(scene);
+                report.saved = EditorSceneManager.SaveScene(scene);
+            }
+
+            return report;
+        }
+
+        private static SliderSpacingCardReport SyncCampusPauseSliderSpacing(CampusUiThemeAsset theme)
+        {
+            var report = new SliderSpacingCardReport { scenePath = CampusScenePath };
+            Scene scene = EditorSceneManager.OpenScene(CampusScenePath, OpenSceneMode.Single);
+            PauseMenuController pm = Object.FindAnyObjectByType<PauseMenuController>(FindObjectsInactive.Include);
+            Transform pausePanel = pm != null && pm.PausePanel != null ? pm.PausePanel.transform : null;
+            Transform settingsCard = pausePanel != null
+                ? pausePanel.Find("Card_PauseSettings")
+                : FindFirstInSceneByName(scene, "Card_PauseSettings");
+
+            report.foundCard = settingsCard != null;
+            if (settingsCard == null)
+            {
+                return report;
+            }
+
+            report.updatedSliderRows = ApplySliderRowSpacingInCard(settingsCard, theme);
+            if (report.updatedSliderRows > 0)
+            {
+                EditorSceneManager.MarkSceneDirty(scene);
+                report.saved = EditorSceneManager.SaveScene(scene);
+            }
+
+            return report;
+        }
+
+        private static int ApplySliderRowSpacingInCard(Transform card, CampusUiThemeAsset theme)
+        {
+            if (card == null)
+            {
+                return 0;
+            }
+
+            Slider[] sliders = card.GetComponentsInChildren<Slider>(true);
+            int updated = 0;
+
+            foreach (Slider slider in sliders)
+            {
+                if (slider == null)
+                {
+                    continue;
+                }
+
+                Transform row = slider.transform.parent;
+                if (row == null)
+                {
+                    continue;
+                }
+
+                RectTransform rowRt = row as RectTransform;
+                float rowWidth = rowRt != null && rowRt.sizeDelta.x > 0f
+                    ? rowRt.sizeDelta.x
+                    : (rowRt != null ? rowRt.rect.width : 0f);
+                float rowHeight = rowRt != null && rowRt.sizeDelta.y > 0f
+                    ? rowRt.sizeDelta.y
+                    : (rowRt != null && rowRt.rect.height > 0f ? rowRt.rect.height : 64f);
+
+                if (rowWidth <= 0f)
+                {
+                    continue;
+                }
+
+                TMP_Text labelTmp = row.Find("Text_Label")?.GetComponent<TMP_Text>();
+                TMP_Text valueTmp = row.Find("Text_Value")?.GetComponent<TMP_Text>();
+                RectTransform sliderRt = slider.GetComponent<RectTransform>();
+                RectTransform valueRt = valueTmp != null ? valueTmp.rectTransform : null;
+
+                CampusUiScaffoldKit.ApplySettingSliderRowLayout(
+                    rowWidth,
+                    rowHeight,
+                    theme,
+                    labelTmp,
+                    sliderRt,
+                    valueRt);
+
+                EditorUtility.SetDirty(row.gameObject);
+                if (labelTmp != null) EditorUtility.SetDirty(labelTmp);
+                if (valueTmp != null) EditorUtility.SetDirty(valueTmp);
+                if (sliderRt != null) EditorUtility.SetDirty(sliderRt);
+                updated++;
+            }
+
+            return updated;
+        }
+
         private static MainSettingsGamepadReport SyncMainMenuSettingsGameCard(CampusUiThemeAsset theme)
         {
             var report = new MainSettingsGamepadReport
@@ -328,7 +472,7 @@ namespace CampusBusDriver.Editor.Tooling
         {
             string status = PalmAndRoadGapsTool.SetupPauseSettingsAndPopAudio();
             Scene scene = SceneManager.GetActiveScene();
-            PauseMenuController pm = Object.FindFirstObjectByType<PauseMenuController>(FindObjectsInactive.Include);
+            PauseMenuController pm = Object.FindAnyObjectByType<PauseMenuController>(FindObjectsInactive.Include);
             Transform pausePanel = pm != null && pm.PausePanel != null ? pm.PausePanel.transform : null;
             Transform settingsCard = pausePanel != null ? pausePanel.Find("Card_PauseSettings") : null;
             RectTransform settingsRt = settingsCard as RectTransform;
