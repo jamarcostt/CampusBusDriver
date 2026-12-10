@@ -3,6 +3,7 @@ using CampusBusDriver.Core.Input;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Session;
+using CampusBusDriver.Runtime.UI;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -19,6 +20,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [SetUp]
         public void SetUp()
         {
+            PauseMenuController.ResetClosedFrameForTest();
+            HelpPanelController.ResetClosedFrameForTest();
             _busGo = new GameObject("TestBus");
             _busGo.AddComponent<BoxCollider>();
         }
@@ -26,6 +29,8 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [TearDown]
         public void TearDown()
         {
+            PauseMenuController.ResetClosedFrameForTest();
+            HelpPanelController.ResetClosedFrameForTest();
             if (_busGo != null)
             {
                 Object.DestroyImmediate(_busGo);
