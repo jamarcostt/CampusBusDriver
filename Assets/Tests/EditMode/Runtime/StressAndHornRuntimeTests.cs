@@ -187,57 +187,65 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         [Test]
         public void DrivingHUDController_UpdatesStressBarColorThresholds_AndHornStatus()
         {
-            var (session, bus, door) = CreateSimulationRig();
-            session.StartShift();
+            InputDeviceModeTracker.ResetForTest(overrideGamepadPresent: false);
+            try
+            {
+                var (session, bus, door) = CreateSimulationRig();
+                session.StartShift();
 
-            var hudGo = new GameObject("HUD");
-            _createdObjects.Add(hudGo);
-            var hud = hudGo.AddComponent<DrivingHUDController>();
+                var hudGo = new GameObject("HUD");
+                _createdObjects.Add(hudGo);
+                var hud = hudGo.AddComponent<DrivingHUDController>();
 
-            var stressBarFill = CreateImageObject("StressBarFill");
-            var stressText = CreateTextObject("StressText");
-            var hornStatusText = CreateTextObject("HornStatusText");
-            var hornCooldownFill = CreateImageObject("HornCooldownFill");
+                var stressBarFill = CreateImageObject("StressBarFill");
+                var stressText = CreateTextObject("StressText");
+                var hornStatusText = CreateTextObject("HornStatusText");
+                var hornCooldownFill = CreateImageObject("HornCooldownFill");
 
-            hud.SetReferences(session, bus, door, null, null, null, null, null);
-            hud.SetStressAndHornReferences(stressBarFill, stressText, hornStatusText, hornCooldownFill);
+                hud.SetReferences(session, bus, door, null, null, null, null, null);
+                hud.SetStressAndHornReferences(stressBarFill, stressText, hornStatusText, hornCooldownFill);
 
-            // Estado inicial: zona verde (0 %) y claxon listo.
-            Assert.That(stressBarFill.fillAmount, Is.EqualTo(0f).Within(1e-5f));
-            Assert.That(stressBarFill.color, Is.EqualTo(ExpectedGreenColor));
-            Assert.That(stressText.text, Is.EqualTo("Estrés: 0 %"));
-            Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: LISTO"));
-            Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(1f).Within(1e-5f));
+                // Estado inicial: zona verde (0 %) y claxon listo.
+                Assert.That(stressBarFill.fillAmount, Is.EqualTo(0f).Within(1e-5f));
+                Assert.That(stressBarFill.color, Is.EqualTo(ExpectedGreenColor));
+                Assert.That(stressText.text, Is.EqualTo("Estrés: 0 %"));
+                Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: LISTO"));
+                Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(1f).Within(1e-5f));
 
-            // Claxon: sube a 4 % (sigue en verde) y muestra cooldown en segundos.
-            Assert.That(session.TryTriggerHorn(), Is.True);
-            Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.04f).Within(1e-5f));
-            Assert.That(stressBarFill.color, Is.EqualTo(ExpectedGreenColor));
-            Assert.That(stressText.text, Is.EqualTo("Estrés: 4 %"));
-            Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: 30.0s"));
-            Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(0f).Within(1e-5f));
+                // Claxon: sube a 4 % (sigue en verde) y muestra cooldown en segundos.
+                Assert.That(session.TryTriggerHorn(), Is.True);
+                Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.04f).Within(1e-5f));
+                Assert.That(stressBarFill.color, Is.EqualTo(ExpectedGreenColor));
+                Assert.That(stressText.text, Is.EqualTo("Estrés: 4 %"));
+                Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: 30.0s"));
+                Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(0f).Within(1e-5f));
 
-            session.Horn.Advance(15.0);
-            Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: 15.0s"));
-            Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(0.5f).Within(1e-5f));
+                session.Horn.Advance(15.0);
+                Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: 15.0s"));
+                Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(0.5f).Within(1e-5f));
 
-            session.Horn.Advance(15.0);
-            Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: LISTO"));
-            Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(1f).Within(1e-5f));
+                session.Horn.Advance(15.0);
+                Assert.That(hornStatusText.text, Is.EqualTo("Claxon [H]: LISTO"));
+                Assert.That(hornCooldownFill.fillAmount, Is.EqualTo(1f).Within(1e-5f));
 
-            // Zona amarilla (>= 50 %): +10 choque (14) + 30 atropello (44) + 10 choque (54).
-            session.RecordCollision();
-            session.RecordPedestrianRunOver();
-            session.RecordCollision();
-            Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.54f).Within(1e-5f));
-            Assert.That(stressBarFill.color, Is.EqualTo(ExpectedYellowColor));
-            Assert.That(stressText.text, Is.EqualTo("Estrés: 54 %"));
+                // Zona amarilla (>= 50 %): +10 choque (14) + 30 atropello (44) + 10 choque (54).
+                session.RecordCollision();
+                session.RecordPedestrianRunOver();
+                session.RecordCollision();
+                Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.54f).Within(1e-5f));
+                Assert.That(stressBarFill.color, Is.EqualTo(ExpectedYellowColor));
+                Assert.That(stressText.text, Is.EqualTo("Estrés: 54 %"));
 
-            // Zona roja (>= 80 %): +30 atropello (84).
-            session.RecordPedestrianRunOver();
-            Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.84f).Within(1e-5f));
-            Assert.That(stressBarFill.color, Is.EqualTo(ExpectedRedColor));
-            Assert.That(stressText.text, Is.EqualTo("Estrés: 84 %"));
+                // Zona roja (>= 80 %): +30 atropello (84).
+                session.RecordPedestrianRunOver();
+                Assert.That(stressBarFill.fillAmount, Is.EqualTo(0.84f).Within(1e-5f));
+                Assert.That(stressBarFill.color, Is.EqualTo(ExpectedRedColor));
+                Assert.That(stressText.text, Is.EqualTo("Estrés: 84 %"));
+            }
+            finally
+            {
+                InputDeviceModeTracker.ResetForTest();
+            }
         }
 
         [Test]

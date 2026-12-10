@@ -1,9 +1,12 @@
 using System.Collections.Generic;
 using System.Reflection;
+using CampusBusDriver.Core.Input;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Traffic;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
 {
@@ -271,6 +274,96 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             {
                 Assert.That(distances[trafficDisabledLayer], Is.EqualTo(260f).Within(0.001f),
                     "TrafficDisabled debe tener cull distance de 260f.");
+            }
+        }
+
+        [Test]
+        public void HandleInput_GamepadRightStickOrbitSensitivityAndDpadDownZoomTicks()
+        {
+            var inputFixture = new InputTestFixture();
+            inputFixture.Setup();
+            try
+            {
+                var gamepad = InputSystem.AddDevice<Gamepad>();
+                var (_, _, cameraFollow) = CreateCameraRig();
+
+                MethodInfo handleInputMethod = typeof(CameraFollow).GetMethod(
+                    "HandleInput",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(handleInputMethod, Is.Not.Null, "No se encontró HandleInput() en CameraFollow.");
+
+                // Validación de clamps y fallback de ApplyGamepadSensitivityMultiplier
+                cameraFollow.ApplyGamepadSensitivityMultiplier(0.1f);
+                Assert.That(cameraFollow.GamepadSensitivityMultiplier, Is.EqualTo(0.25f).Within(0.0001f));
+                cameraFollow.ApplyGamepadSensitivityMultiplier(5.0f);
+                Assert.That(cameraFollow.GamepadSensitivityMultiplier, Is.EqualTo(3.0f).Within(0.0001f));
+                cameraFollow.ApplyGamepadSensitivityMultiplier(float.NaN);
+                Assert.That(cameraFollow.GamepadSensitivityMultiplier, Is.EqualTo(1.0f).Within(0.0001f));
+
+                // 1. Órbita con rightStick y escalado con GamepadSensitivityMultiplier
+                cameraFollow.SetOrbit(0f, 20f, cameraFollow.DefaultDistance);
+                InputSystem.QueueStateEvent(gamepad, new GamepadState
+                {
+                    rightStick = new Vector2(0.8f, 0.4f)
+                });
+                InputSystem.Update();
+
+                float unscaledDt = Time.unscaledDeltaTime;
+                cameraFollow.ApplyGamepadSensitivityMultiplier(1.0f);
+                float yawBefore1x = cameraFollow.Yaw;
+                float pitchBefore1x = cameraFollow.Pitch;
+                handleInputMethod.Invoke(cameraFollow, null);
+                float deltaYaw1x = cameraFollow.Yaw - yawBefore1x;
+                float deltaPitch1x = cameraFollow.Pitch - pitchBefore1x;
+
+                cameraFollow.ApplyGamepadSensitivityMultiplier(2.0f);
+                float yawBefore2x = cameraFollow.Yaw;
+                handleInputMethod.Invoke(cameraFollow, null);
+                float deltaYaw2x = cameraFollow.Yaw - yawBefore2x;
+
+                if (unscaledDt > 0f)
+                {
+                    Assert.That(deltaYaw1x, Is.GreaterThan(0f));
+                    Assert.That(deltaPitch1x, Is.LessThan(0f));
+                    Assert.That(deltaYaw2x, Is.EqualTo(deltaYaw1x * 2.0f).Within(0.001f));
+                }
+
+                // 2. Ciclo de 4 ticks de zoom con dpad.down (0 -> 1 -> 2 -> 3 -> 0) y transición suave
+                Assert.That(cameraFollow.CurrentGamepadZoomTick, Is.EqualTo(0));
+                int[] expectedTicks = { 1, 2, 3, 0 };
+                for (int i = 0; i < expectedTicks.Length; i++)
+                {
+                    // Soltamos el botón primero para garantizar wasPressedThisFrame en la siguiente pulsación
+                    InputSystem.QueueStateEvent(gamepad, new GamepadState());
+                    InputSystem.Update();
+
+                    InputSystem.QueueStateEvent(gamepad, new GamepadState().WithButton(GamepadButton.DpadDown, true));
+                    InputSystem.Update();
+                    handleInputMethod.Invoke(cameraFollow, null);
+
+                    int expectedTick = expectedTicks[i];
+                    Assert.That(cameraFollow.CurrentGamepadZoomTick, Is.EqualTo(expectedTick));
+
+                    float expectedTargetDistance = GamepadInputConditioner.ComputeZoomTickDistance(
+                        expectedTick,
+                        cameraFollow.DefaultDistance,
+                        cameraFollow.MaxDistance,
+                        4);
+                    Assert.That(cameraFollow.TargetDistance, Is.EqualTo(expectedTargetDistance).Within(0.001f));
+
+                    float distanceBeforeStep = cameraFollow.CurrentDistance;
+                    cameraFollow.UpdateTransform(0.05f);
+                    if (Mathf.Abs(cameraFollow.TargetDistance - distanceBeforeStep) > 0.01f)
+                    {
+                        float minBound = Mathf.Min(distanceBeforeStep, cameraFollow.TargetDistance);
+                        float maxBound = Mathf.Max(distanceBeforeStep, cameraFollow.TargetDistance);
+                        Assert.That(cameraFollow.CurrentDistance, Is.GreaterThan(minBound).And.LessThan(maxBound));
+                    }
+                }
+            }
+            finally
+            {
+                inputFixture.TearDown();
             }
         }
     }

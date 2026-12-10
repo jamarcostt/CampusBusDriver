@@ -575,6 +575,70 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test]
+        public void MainMenuScene_SettingsGameCard_HasGamepadSensitivitySliderWiredAndPersisted()
+        {
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+            MainMenuUIController mainMenu = FindInScene<MainMenuUIController>(mainMenuScene);
+            Assert.That(mainMenu, Is.Not.Null, "Falta MainMenuUIController en MainMenuScene.");
+
+            GameObject settingsModal = FindGameObjectInScene(mainMenuScene, "Panel_SettingsModal");
+            Assert.That(settingsModal, Is.Not.Null, "Falta Panel_SettingsModal en MainMenuScene.");
+
+            GameObject gameCardGo = FindGameObjectInScene(mainMenuScene, "Card_SettingsGame");
+            Assert.That(gameCardGo, Is.Not.Null, "Falta Card_SettingsGame en MainMenuScene.");
+
+            RectTransform gameCardRt = gameCardGo.GetComponent<RectTransform>();
+            Assert.That(gameCardRt, Is.Not.Null);
+            Assert.That(gameCardRt.sizeDelta.y, Is.EqualTo(428f).Within(0.5f), "Card_SettingsGame debe tener altura 428f.");
+
+            LayoutElement gameLayout = gameCardGo.GetComponent<LayoutElement>();
+            if (gameLayout != null)
+            {
+                Assert.That(gameLayout.preferredHeight, Is.EqualTo(428f).Within(0.5f));
+            }
+
+            Transform mouseRow = gameCardGo.transform.Find("Slider_CameraSensitivity");
+            Assert.That(mouseRow, Is.Not.Null, "Falta Slider_CameraSensitivity en Card_SettingsGame.");
+            TMP_Text mouseLabel = mouseRow.Find("Text_Label")?.GetComponent<TMP_Text>();
+            Assert.That(mouseLabel, Is.Not.Null);
+            Assert.That(mouseLabel.text, Is.EqualTo("Sensibilidad Cámara (Ratón)"));
+
+            Transform gamepadRow = gameCardGo.transform.Find("Slider_GamepadCameraSensitivity");
+            Assert.That(gamepadRow, Is.Not.Null, "Falta Slider_GamepadCameraSensitivity en Card_SettingsGame.");
+            TMP_Text gamepadLabel = gamepadRow.Find("Text_Label")?.GetComponent<TMP_Text>();
+            Assert.That(gamepadLabel, Is.Not.Null);
+            Assert.That(gamepadLabel.text, Is.EqualTo("Sensibilidad Cámara (Mando)"));
+
+            Slider gamepadSlider = gamepadRow.GetComponentInChildren<Slider>(true);
+            Assert.That(gamepadSlider, Is.Not.Null, "Slider_GamepadCameraSensitivity debe contener Slider.");
+
+            SerializedObject serializedMenu = new SerializedObject(mainMenu);
+            SerializedProperty wiredSliderProp = serializedMenu.FindProperty("_gamepadCameraSensitivitySlider");
+            SerializedProperty wiredValueTextProp = serializedMenu.FindProperty("_gamepadCameraSensitivityValueText");
+            Assert.That(wiredSliderProp, Is.Not.Null);
+            Assert.That(wiredValueTextProp, Is.Not.Null);
+            Assert.That(wiredSliderProp.objectReferenceValue, Is.EqualTo(gamepadSlider), "MainMenuUIController._gamepadCameraSensitivitySlider debe estar cableado a Slider_GamepadCameraSensitivity.");
+            Assert.That(wiredValueTextProp.objectReferenceValue, Is.Not.Null, "MainMenuUIController._gamepadCameraSensitivityValueText debe estar cableado.");
+
+            CareerManager careerManager = CreateCareerManager("SceneGamepadSettingsCareer");
+            mainMenu.SetReferences(careerManager);
+
+            gamepadSlider.value = 1.85f;
+            mainMenu.SaveSettingsFromUi();
+
+            Assert.That(careerManager.Settings.GamepadCameraSensitivity, Is.EqualTo(1.85f).Within(FloatTolerance));
+
+            CareerManager reloadedManager = CreateCareerManager("ReloadedGamepadSettingsCareer");
+            Assert.That(reloadedManager.Settings.GamepadCameraSensitivity, Is.EqualTo(1.85f).Within(FloatTolerance));
+
+            var cameraGo = new GameObject("TestGamepadCameraFollow");
+            _createdObjects.Add(cameraGo);
+            var cameraFollow = cameraGo.AddComponent<CameraFollow>();
+            reloadedManager.ApplySettingsToScene(null, cameraFollow);
+            Assert.That(cameraFollow.GamepadSensitivityMultiplier, Is.EqualTo(1.85f).Within(FloatTolerance));
+        }
+
+        [Test]
         public void MainMenuUIController_WeeklyCalendarAndCustomize_SeparateHubAndWeekendTiles()
         {
             CareerManager careerManager = CreateCareerManager();
