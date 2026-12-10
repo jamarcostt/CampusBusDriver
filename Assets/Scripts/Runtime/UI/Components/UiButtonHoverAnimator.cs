@@ -85,6 +85,11 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         private void Update()
         {
+            if (_motor.IsIdle)
+            {
+                return;
+            }
+
             _motor.Tick(Time.unscaledDeltaTime);
         }
 

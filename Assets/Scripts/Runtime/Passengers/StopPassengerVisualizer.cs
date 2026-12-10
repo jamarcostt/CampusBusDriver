@@ -35,7 +35,7 @@ namespace CampusBusDriver.Runtime.Passengers
         private static readonly Vector3 RearDoorLocalPoint = new Vector3(1.035f, 0f, -1.8f);
         private const float ArrivalDistanceThreshold = 0.05f;
 
-        private sealed class TransitNpc
+        private struct TransitNpc
         {
             public LowPolyNpcVisual Visual;
             public Vector3 TargetPosition;
@@ -68,15 +68,20 @@ namespace CampusBusDriver.Runtime.Passengers
         [Tooltip("Volumen base del sonido de validación de tarjeta al subir.")]
         [SerializeField] [Range(0f, 1f)] private float _passengerBoardVolume = 0.35f;
 
+        [Header("Performance")]
+        [SerializeField, Min(15f)] private float _stopCullDistanceMeters = 120f;
+
         private AudioSource _boardingAudioSource;
 
         private readonly Dictionary<int, List<LowPolyNpcVisual>> _waitingByStop = new Dictionary<int, List<LowPolyNpcVisual>>();
         private readonly Dictionary<int, StopZoneTrigger> _triggersByStop = new Dictionary<int, StopZoneTrigger>();
+        private readonly Dictionary<int, bool> _stopVisibilityByStop = new Dictionary<int, bool>();
         private readonly List<TransitNpc> _activeTransits = new List<TransitNpc>();
         private readonly List<LowPolyNpcVisual> _pooledTransits = new List<LowPolyNpcVisual>();
         private bool _isSubscribed;
         private bool _isPopulated;
         private int _colorSeedCounter;
+        private float _cullCheckTimer;
 
         /// <summary>Número de NPCs actualmente en desplazamiento entre acera y autobús.</summary>
         public int ActiveTransitNpcCount => _activeTransits.Count;
@@ -154,7 +159,15 @@ namespace CampusBusDriver.Runtime.Passengers
 
         private void Update()
         {
-            UpdateTransits(Time.deltaTime);
+            float dt = Time.deltaTime;
+            UpdateTransits(dt);
+
+            _cullCheckTimer += dt;
+            if (_cullCheckTimer >= 0.25f)
+            {
+                _cullCheckTimer = 0f;
+                UpdateStopCulling();
+            }
         }
 
         /// <summary>
@@ -213,9 +226,61 @@ namespace CampusBusDriver.Runtime.Passengers
                     npc.SetKnockedDown(false);
                     waitingList.Add(npc);
                 }
+
+                _stopVisibilityByStop[stopIndex] = true;
             }
 
             _isPopulated = true;
+            _cullCheckTimer = 0f;
+            UpdateStopCulling();
+        }
+
+        private void UpdateStopCulling()
+        {
+            if (_busController == null || _waitingByStop.Count == 0)
+            {
+                return;
+            }
+
+            Vector3 busPos = _busController.transform.position;
+            float cullInSq = _stopCullDistanceMeters * _stopCullDistanceMeters;
+            float cullOutDist = _stopCullDistanceMeters + 15f;
+            float cullOutSq = cullOutDist * cullOutDist;
+
+            foreach (KeyValuePair<int, List<LowPolyNpcVisual>> kvp in _waitingByStop)
+            {
+                int stopIndex = kvp.Key;
+                List<LowPolyNpcVisual> list = kvp.Value;
+                if (list == null || list.Count == 0)
+                {
+                    continue;
+                }
+
+                if (!_triggersByStop.TryGetValue(stopIndex, out StopZoneTrigger trigger) || trigger == null)
+                {
+                    continue;
+                }
+
+                Vector3 delta = trigger.transform.position - busPos;
+                delta.y = 0f;
+                float distSq = delta.sqrMagnitude;
+
+                bool wasVisible = !_stopVisibilityByStop.TryGetValue(stopIndex, out bool storedVisible) || storedVisible;
+                bool shouldBeVisible = wasVisible ? distSq <= cullOutSq : distSq <= cullInSq;
+                if (shouldBeVisible == wasVisible)
+                {
+                    continue;
+                }
+
+                _stopVisibilityByStop[stopIndex] = shouldBeVisible;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i] != null && list[i].gameObject.activeSelf != shouldBeVisible)
+                    {
+                        list[i].gameObject.SetActive(shouldBeVisible);
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -241,6 +306,7 @@ namespace CampusBusDriver.Runtime.Passengers
                 if (transit.IsBoarding && _busController != null)
                 {
                     transit.TargetPosition = GetFrontDoorWorldPosition(transit.StopIndex);
+                    _activeTransits[i] = transit;
                 }
 
                 Vector3 currentPos = transit.Visual.transform.position;
@@ -482,6 +548,7 @@ namespace CampusBusDriver.Runtime.Passengers
             }
             _pooledTransits.Clear();
             _triggersByStop.Clear();
+            _stopVisibilityByStop.Clear();
             _isPopulated = false;
         }
 

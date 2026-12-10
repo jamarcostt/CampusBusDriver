@@ -49,20 +49,29 @@ namespace CampusBusDriver.Runtime.Traffic
                 _available.Push(instance);
             }
 
-            for (int i = 0; i < _indexedInstances.Count; i++)
+            if (!AreDrivingLayersMutuallyIgnored())
             {
-                BoxCollider colI = _indexedInstances[i] != null ? _indexedInstances[i].BoxCollider : null;
-                if (colI == null) continue;
-
-                for (int j = i + 1; j < _indexedInstances.Count; j++)
+                for (int i = 0; i < _indexedInstances.Count; i++)
                 {
-                    BoxCollider colJ = _indexedInstances[j] != null ? _indexedInstances[j].BoxCollider : null;
-                    if (colJ != null)
+                    BoxCollider colI = _indexedInstances[i] != null ? _indexedInstances[i].BoxCollider : null;
+                    if (colI == null) continue;
+
+                    for (int j = i + 1; j < _indexedInstances.Count; j++)
                     {
-                        Physics.IgnoreCollision(colI, colJ, true);
+                        BoxCollider colJ = _indexedInstances[j] != null ? _indexedInstances[j].BoxCollider : null;
+                        if (colJ != null)
+                        {
+                            Physics.IgnoreCollision(colI, colJ, true);
+                        }
                     }
                 }
             }
+        }
+
+        private static bool AreDrivingLayersMutuallyIgnored()
+        {
+            return TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDriving, out int drivingLayer) &&
+                   Physics.GetIgnoreLayerCollision(drivingLayer, drivingLayer);
         }
 
         /// <summary>
@@ -71,6 +80,11 @@ namespace CampusBusDriver.Runtime.Traffic
         public void SetDrivingCollisionIsolation(TrafficVehicleAgent agent, bool isolateFromDrivingPeers)
         {
             if (agent == null || agent.BoxCollider == null)
+            {
+                return;
+            }
+
+            if (AreDrivingLayersMutuallyIgnored())
             {
                 return;
             }
