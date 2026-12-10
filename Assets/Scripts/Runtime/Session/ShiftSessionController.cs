@@ -315,11 +315,19 @@ namespace CampusBusDriver.Runtime.Session
             (float)ActiveDailyEvent.SpeedLimitOffsetKmh,
             BusRoadSpeedLimitResolver.DefaultBusSpeedBonusKmh);
 
-        /// <summary>Multiplicador de actividad peatonal del evento diario activo.</summary>
-        public double PedestrianActivityMultiplier => ActiveDailyEvent.PedestrianActivityMultiplier;
+        /// <summary>Modificadores efectivos de la franja horaria activa (diurno vs tarde/noche).</summary>
+        public ShiftScheduleModifiers ActiveScheduleModifiers => ShiftScheduleModifiers.ForSchedule(ActiveSchedule);
 
-        /// <summary>Multiplicador de densidad de tráfico del evento diario activo.</summary>
-        public double TrafficDensityMultiplier => ActiveDailyEvent.TrafficDensityMultiplier;
+        /// <summary>Multiplicador de densidad de tráfico asociado únicamente a la franja horaria.</summary>
+        public double ScheduleTrafficDensityMultiplier => ActiveScheduleModifiers.TrafficDensityMultiplier;
+
+        /// <summary>Multiplicador de actividad peatonal efectivo (evento diario + franja horaria).</summary>
+        public double PedestrianActivityMultiplier =>
+            ActiveDailyEvent.PedestrianActivityMultiplier * ActiveScheduleModifiers.PedestrianActivityMultiplier;
+
+        /// <summary>Multiplicador de densidad de tráfico efectivo (evento diario + franja horaria).</summary>
+        public double TrafficDensityMultiplier =>
+            ActiveDailyEvent.TrafficDensityMultiplier * ActiveScheduleModifiers.TrafficDensityMultiplier;
 
         /// <summary>Controlador de autobús enlazado.</summary>
         public BusController BusController => _busController;
@@ -709,14 +717,6 @@ namespace CampusBusDriver.Runtime.Session
                 _activeDailyEvent = catalog.SelectForDay(_daySeed);
             }
 
-            _route = RouteDefinition.CreateLineaCampus();
-            _spawnPlan = PassengerSpawnPlanner.Create(
-                _route,
-                _gameplayTuning.Passengers,
-                _daySeed,
-                ActiveDailyEvent.PassengerDemandMultiplier);
-            _passengerLedger = new PassengerLedger(_spawnPlan, _gameplayTuning.Passengers);
-
             ShiftSchedule activeSchedule;
             if (_overrideShiftStartMinutes >= 0)
             {
@@ -732,6 +732,16 @@ namespace CampusBusDriver.Runtime.Session
             {
                 activeSchedule = ShiftSchedule.FromTuning(_gameplayTuning.Shift);
             }
+
+            ShiftScheduleModifiers scheduleModifiers = ShiftScheduleModifiers.ForSchedule(activeSchedule);
+
+            _route = RouteDefinition.CreateLineaCampus();
+            _spawnPlan = PassengerSpawnPlanner.Create(
+                _route,
+                _gameplayTuning.Passengers,
+                _daySeed,
+                ActiveDailyEvent.PassengerDemandMultiplier * scheduleModifiers.PassengerDemandMultiplier);
+            _passengerLedger = new PassengerLedger(_spawnPlan, _gameplayTuning.Passengers);
 
             _shiftClock = new ShiftClock(activeSchedule, _gameplayTuning.Shift.GameMinutesPerRealSecond);
             _hasReachedReturnLeg = false;

@@ -681,8 +681,11 @@ namespace CampusBusDriver.Runtime.Traffic
             }
 
             DailyEventDefinition effectiveEvent = dailyEvent ?? DailyEventDefinition.None;
+            double scheduleTrafficMultiplier = _sessionController != null
+                ? _sessionController.ScheduleTrafficDensityMultiplier
+                : 1.0;
             TrafficSimulationTuning modifiedTuning = _baseTuning.WithEventModifiers(
-                effectiveEvent.TrafficDensityMultiplier,
+                effectiveEvent.TrafficDensityMultiplier * scheduleTrafficMultiplier,
                 effectiveEvent.SpeedLimitOffsetKmh,
                 _pool.Capacity);
             _coordinator.UpdateTuning(modifiedTuning);

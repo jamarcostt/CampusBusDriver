@@ -135,7 +135,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(
                 rainySession.EffectiveSpeedingLimitKmh,
                 Is.EqualTo(baselineSession.EffectiveSpeedingLimitKmh - 15.0).Within(Tolerance));
-            Assert.That(rainySession.PedestrianActivityMultiplier, Is.EqualTo(0.85).Within(Tolerance));
+            Assert.That(rainySession.PedestrianActivityMultiplier, Is.EqualTo(0.85 * 1.05).Within(Tolerance));
         }
 
         [Test]
@@ -147,7 +147,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             baselineSession.StartShift();
             festivalSession.StartShift();
 
-            Assert.That(festivalSession.PedestrianActivityMultiplier, Is.EqualTo(1.5).Within(Tolerance));
+            Assert.That(festivalSession.PedestrianActivityMultiplier, Is.EqualTo(1.5 * 1.05).Within(Tolerance));
 
             GameObject normalPedGo = LowPolyNpcVisual.CreateBasicLowPolyNpc("NormalPedestrian", null, null, null, Color.white);
             _createdObjects.Add(normalPedGo);
@@ -341,10 +341,10 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(baselineBus.SpeedLimiterTargetKmh, Is.EqualTo(baselineSession.CurrentRoadSpeedLimitKmh).Within(0.01f));
 
             // Multiplicadores de peatones y densidad de tráfico
-            Assert.That(rainySession.PedestrianActivityMultiplier, Is.EqualTo(0.85).Within(Tolerance));
-            Assert.That(rainySession.TrafficDensityMultiplier, Is.EqualTo(1.30).Within(Tolerance));
-            Assert.That(festivalSession.PedestrianActivityMultiplier, Is.EqualTo(1.5).Within(Tolerance));
-            Assert.That(festivalSession.TrafficDensityMultiplier, Is.EqualTo(1.15).Within(Tolerance));
+            Assert.That(rainySession.PedestrianActivityMultiplier, Is.EqualTo(0.85 * 1.05).Within(Tolerance));
+            Assert.That(rainySession.TrafficDensityMultiplier, Is.EqualTo(1.30 * 1.05).Within(Tolerance));
+            Assert.That(festivalSession.PedestrianActivityMultiplier, Is.EqualTo(1.5 * 1.05).Within(Tolerance));
+            Assert.That(festivalSession.TrafficDensityMultiplier, Is.EqualTo(1.15 * 1.05).Within(Tolerance));
             Assert.That(festivalSession.ActiveDailyEvent.ReputationDelta, Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(festivalSession.ActiveDailyEvent.PassengerDemandMultiplier, Is.EqualTo(1.25).Within(Tolerance));
             Assert.That(festivalSession.Passengers.TotalGenerated, Is.GreaterThan(baselineSession.Passengers.TotalGenerated));

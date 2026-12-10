@@ -3122,6 +3122,7 @@ namespace CampusBusDriver.Editor.Scaffolding
 
             BuildHelpObjectiveCard(contentRt, resolved);
             BuildHelpMechanicsCard(contentRt, resolved);
+            BuildHelpShiftFeaturesCard(contentRt, resolved);
             BuildHelpControlsCard(contentRt, resolved);
             BuildHelpIndicatorsCard(contentRt, resolved);
 
@@ -3358,6 +3359,85 @@ namespace CampusBusDriver.Editor.Scaffolding
                 "PEATONES",
                 "En los pasos de cebra cruzan peatones. Frena y cede el paso: atropellar es un incidente grave.",
                 theme);
+        }
+
+        public static void EnsureShiftFeaturesHelpCard(Transform contentRoot, CampusUiThemeAsset theme)
+        {
+            if (contentRoot == null) return;
+            CampusUiThemeAsset resolved = CampusUiThemeAsset.Resolve(theme);
+
+            Transform existing = contentRoot.Find("Card_HelpShiftFeatures");
+            if (existing != null)
+            {
+                UnityEngine.Object.DestroyImmediate(existing.gameObject);
+            }
+
+            GameObject card = BuildHelpShiftFeaturesCard(contentRoot, resolved);
+            Transform mechanicsTf = contentRoot.Find("Card_HelpMechanics");
+            if (mechanicsTf != null && card != null)
+            {
+                card.transform.SetSiblingIndex(mechanicsTf.GetSiblingIndex() + 1);
+            }
+        }
+
+        private static GameObject BuildHelpShiftFeaturesCard(Transform parent, CampusUiThemeAsset theme)
+        {
+            GameObject card = CreatePlainPaperHelpCard(parent, "Card_HelpShiftFeatures", 216f, theme);
+
+            CreateThemedLabel(
+                card.transform,
+                "Text_ShiftFeaturesHeader",
+                "CARACTERÍSTICAS DE JORNADA",
+                theme,
+                TextRole.SectionHeader,
+                LabelTone.DeepInk,
+                24f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(24f, -20f),
+                new Vector2(640f, 34f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            CreateThemedLabel(
+                card.transform,
+                "Text_ShiftEventTitle",
+                CampusBusDriver.Core.Events.DailyEventDefinition.None.Title,
+                theme,
+                TextRole.Label,
+                LabelTone.OnPaper,
+                20f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(24f, -62f),
+                new Vector2(820f, 30f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            TMP_Text bodyText = CreateThemedLabel(
+                card.transform,
+                "Text_ShiftEventBody",
+                CampusBusDriver.Core.Events.DailyEventExplanationFormatter.GetNumberedExplanation(
+                    CampusBusDriver.Core.Events.DailyEventDefinition.None),
+                theme,
+                TextRole.Body,
+                LabelTone.OnPaper,
+                19f,
+                TextAlignmentOptions.TopLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(24f, -100f),
+                new Vector2(900f, 100f),
+                FontStyles.Normal,
+                TextWrappingModes.Normal);
+            bodyText.lineSpacing = 5f;
+
+            return card;
         }
 
         private static void BuildMechanicsColumn(
