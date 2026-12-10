@@ -60,6 +60,9 @@ namespace CampusBusDriver.Runtime.NPCs
         /// <summary>Indica si el NPC se encuentra derribado.</summary>
         public bool IsKnockedDown => _isKnockedDown;
 
+        /// <summary>Multiplicador de velocidad del ciclo de caminata aplicado cuando está en movimiento.</summary>
+        public float WalkCycleSpeedMultiplier { get; set; } = 1.0f;
+
         /// <summary>Distancia máxima respecto a la cámara principal para animar la pose.</summary>
         public float AnimationCullDistanceMeters
         {
@@ -161,7 +164,8 @@ namespace CampusBusDriver.Runtime.NPCs
                 return;
             }
 
-            _bobTimer += Mathf.Max(0f, deltaTime) * _bobFrequency;
+            float phaseRate = _isMoving ? Mathf.Max(0.1f, WalkCycleSpeedMultiplier) : 1.0f;
+            _bobTimer += Mathf.Max(0f, deltaTime) * _bobFrequency * phaseRate;
 
             float verticalY = _baseFloatHeight + Mathf.Sin(_bobTimer) * _bobAmplitude;
             float tiltX = _isMoving ? _moveTiltDegrees : 0f;

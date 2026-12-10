@@ -1,19 +1,25 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using NUnit.Framework;
 using TMPro;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Passengers;
 using CampusBusDriver.Core.Stress;
+using CampusBusDriver.Core.Traffic;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.Stops;
+using CampusBusDriver.Runtime.Traffic;
 using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Tests.EditMode.Runtime
 {
@@ -558,6 +564,14 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(valueText.text, Is.EqualTo(Mathf.RoundToInt(session.CurrentRoadSpeedLimitKmh).ToString()));
             Assert.That(badgeText.text, Is.EqualTo("X"));
 
+            // Configuración de Text_SpeedLimiterValue para soportar hasta 3 dígitos ("100")
+            Assert.That(valueText.enableAutoSizing, Is.True);
+            Assert.That(valueText.fontSizeMin, Is.LessThanOrEqualTo(16f));
+            Assert.That(valueText.rectTransform.sizeDelta.x, Is.EqualTo(48f).Within(0.01f));
+            valueText.text = "100";
+            valueText.ForceMeshUpdate();
+            Assert.That(valueText.textInfo.characterCount, Is.EqualTo(3));
+
             // Alternar a OFF mediante TriggerToggleSpeedLimiter() -> fondo rojo y badge "X"
             inputReader.TriggerToggleSpeedLimiter();
             hud.RefreshAll();
@@ -659,6 +673,449 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(session.IsStopRequestedActive, Is.True);
             Assert.That(nextStopBorder.color, Is.EqualTo(theme.AlertRed));
             Assert.That(stopRequestedPilot.color.a, Is.EqualTo(1f).Within(0.01f));
+        }
+
+        [Test]
+        public void DrivingHudScaffoldBuilder_CreatesShiftInfoPanelInTopLeftWithoutOverlap_BeforeModals()
+        {
+            var (session, bus, door) = CreateSimulationRig();
+
+            Type builderType = Type.GetType("CampusBusDriver.Editor.Scaffolding.DrivingHudScaffoldBuilder, Game.Editor");
+            Assert.That(builderType, Is.Not.Null);
+            MethodInfo buildMethod = builderType.GetMethod("BuildHudAndEventSystem", BindingFlags.Public | BindingFlags.Static);
+            Assert.That(buildMethod, Is.Not.Null);
+
+            Canvas canvas = (Canvas)buildMethod.Invoke(null, new object[] { session, bus, door, null, "LÍNEA CAMPUS" });
+            Assert.That(canvas, Is.Not.Null);
+            _createdObjects.Add(canvas.gameObject);
+
+            Transform shiftInfoTf = canvas.transform.Find("Panel_ShiftInfo");
+            Assert.That(shiftInfoTf, Is.Not.Null, "Falta Panel_ShiftInfo en Canvas_HUD.");
+
+            RectTransform shiftInfoRt = shiftInfoTf.GetComponent<RectTransform>();
+            Assert.That(shiftInfoRt.anchorMin, Is.EqualTo(new Vector2(0f, 1f)));
+            Assert.That(shiftInfoRt.anchorMax, Is.EqualTo(new Vector2(0f, 1f)));
+            Assert.That(shiftInfoRt.pivot, Is.EqualTo(new Vector2(0f, 1f)));
+            Assert.That(shiftInfoRt.anchoredPosition, Is.EqualTo(new Vector2(30f, -40f)));
+            Assert.That(shiftInfoRt.sizeDelta.x, Is.LessThanOrEqualTo(330f));
+
+            Canvas subCanvas = shiftInfoTf.GetComponent<Canvas>();
+            Assert.That(subCanvas, Is.Not.Null, "Panel_ShiftInfo debe tener su propio sub-Canvas.");
+            Assert.That(subCanvas.overrideSorting, Is.False, "El sub-Canvas de Panel_ShiftInfo debe tener overrideSorting == false.");
+
+            Transform pauseMenuTf = canvas.transform.Find("Panel_PauseMenu");
+            Transform shiftSummaryTf = canvas.transform.Find("Panel_ShiftSummary");
+            Assert.That(pauseMenuTf, Is.Not.Null);
+            Assert.That(shiftSummaryTf, Is.Not.Null);
+            Assert.That(shiftInfoTf.GetSiblingIndex(), Is.LessThan(pauseMenuTf.GetSiblingIndex()));
+            Assert.That(shiftInfoTf.GetSiblingIndex(), Is.LessThan(shiftSummaryTf.GetSiblingIndex()));
+
+            RectTransform nextStopRt = canvas.transform.Find("Panel_NextStopLed").GetComponent<RectTransform>();
+            RectTransform statusRt = canvas.transform.Find("Panel_StatusIndicators").GetComponent<RectTransform>();
+
+            Rect shiftInfoRect = ComputeReferenceRect1080p(shiftInfoRt);
+            Rect nextStopRect = ComputeReferenceRect1080p(nextStopRt);
+            Rect statusRect = ComputeReferenceRect1080p(statusRt);
+
+            Assert.That(shiftInfoRect.Overlaps(nextStopRect), Is.False, "Panel_ShiftInfo no debe solapar Panel_NextStopLed.");
+            Assert.That(shiftInfoRect.Overlaps(statusRect), Is.False, "Panel_ShiftInfo no debe solapar Panel_StatusIndicators.");
+
+            Assert.That(shiftInfoTf.Find("Text_InfoPassengers")?.GetComponent<TMP_Text>(), Is.Not.Null);
+            Assert.That(shiftInfoTf.Find("Text_InfoRemainingStops")?.GetComponent<TMP_Text>(), Is.Not.Null);
+            Assert.That(shiftInfoTf.Find("Row_InfoReputation/Text_InfoReputationIndex")?.GetComponent<TMP_Text>(), Is.Not.Null);
+
+            Image trendIcon = shiftInfoTf.Find("Row_InfoReputation/Icon_InfoReputationTrend")?.GetComponent<Image>();
+            Assert.That(trendIcon, Is.Not.Null);
+            Assert.That(trendIcon.rectTransform.pivot, Is.EqualTo(new Vector2(0.5f, 0.5f)));
+            Assert.That(trendIcon.enabled, Is.True);
+            Assert.That(trendIcon.sprite, Is.Not.Null, "Icon_InfoReputationTrend debe tener asignado el sprite hud-trend-triangle.");
+        }
+
+        [Test]
+        public void DrivingHudController_UpdatesShiftInfoPanelTextsAndTrendIcon_ForNeutralNegativeAndPositiveDelta()
+        {
+            var (session, bus, door) = CreateSimulationRig();
+            session.Initialize(null, 42, 50.0, dailyEventId: "CAMPUS_EXAMS");
+            session.StartShift();
+
+            Type builderType = Type.GetType("CampusBusDriver.Editor.Scaffolding.DrivingHudScaffoldBuilder, Game.Editor");
+            Assert.That(builderType, Is.Not.Null);
+            MethodInfo buildMethod = builderType.GetMethod("BuildHudAndEventSystem", BindingFlags.Public | BindingFlags.Static);
+            Assert.That(buildMethod, Is.Not.Null);
+
+            Canvas canvas = (Canvas)buildMethod.Invoke(null, new object[] { session, bus, door, null, "LÍNEA CAMPUS" });
+            Assert.That(canvas, Is.Not.Null);
+            _createdObjects.Add(canvas.gameObject);
+
+            DrivingHUDController hud = canvas.GetComponentInChildren<DrivingHUDController>(true);
+            Assert.That(hud, Is.Not.Null);
+            CampusUiThemeAsset theme = hud.Theme;
+
+            Transform shiftInfoTf = canvas.transform.Find("Panel_ShiftInfo");
+            TMP_Text passengersText = shiftInfoTf.Find("Text_InfoPassengers").GetComponent<TMP_Text>();
+            TMP_Text remainingStopsText = shiftInfoTf.Find("Text_InfoRemainingStops").GetComponent<TMP_Text>();
+            TMP_Text reputationIndexText = shiftInfoTf.Find("Row_InfoReputation/Text_InfoReputationIndex").GetComponent<TMP_Text>();
+            Image trendIcon = shiftInfoTf.Find("Row_InfoReputation/Icon_InfoReputationTrend").GetComponent<Image>();
+
+            // Estado neutro (0.0) -> icono siempre visible en blanco neutro
+            hud.RefreshAll();
+            Assert.That(passengersText.text, Is.EqualTo($"Pasajeros: 0 / {session.PassengerObjective}"));
+            Assert.That(remainingStopsText.text, Is.EqualTo($"Paradas restantes: {session.RemainingStopsCount}"));
+            Assert.That(reputationIndexText.text, Is.EqualTo("Índice de reputación: 0.0"));
+            Assert.That(trendIcon.enabled, Is.True);
+            Assert.That(trendIcon.color, Is.EqualTo(Color.white));
+            Assert.That(trendIcon.rectTransform.localRotation.eulerAngles.z, Is.EqualTo(0f).Within(0.5f));
+
+            // Estado negativo (colisión) -> texto sin signo y icono rojo apuntando abajo (180 deg)
+            session.RecordCollision("Test HUD negative trend");
+            hud.RefreshAll();
+            Assert.That(reputationIndexText.text, Does.StartWith("Índice de reputación: "));
+            Assert.That(reputationIndexText.text, Does.Not.Contain("-").And.Not.Contain("+"));
+            Assert.That(trendIcon.enabled, Is.True);
+            Assert.That(trendIcon.color, Is.EqualTo(theme.AlertRed));
+            Assert.That(trendIcon.rectTransform.localRotation.eulerAngles.z, Is.EqualTo(180f).Within(0.5f));
+
+            // Estado positivo (evento favorable sin colisiones) -> texto sin signo y icono verde apuntando arriba (0 deg)
+            session.Initialize(null, 42, 50.0, dailyEventId: "FREE_TRANSIT");
+            session.StartShift();
+            hud.RefreshAll();
+            Assert.That(reputationIndexText.text, Does.StartWith("Índice de reputación: "));
+            Assert.That(reputationIndexText.text, Does.Not.Contain("-").And.Not.Contain("+"));
+            Assert.That(trendIcon.enabled, Is.True);
+            Assert.That(trendIcon.color, Is.EqualTo(theme.BusGreen));
+            Assert.That(trendIcon.rectTransform.localRotation.eulerAngles.z, Is.EqualTo(0f).Within(0.5f));
+        }
+
+        [Test]
+        public void SpeedoDialTexture_HasDarkNeutralLuminanceWithoutBlueDominance()
+        {
+            const string texturePath = "Assets/UI/Textures/Tex_Speedo_Dial.png";
+            Assert.That(File.Exists(texturePath), Is.True, $"No existe la textura '{texturePath}'.");
+
+            byte[] pngBytes = File.ReadAllBytes(texturePath);
+            Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            _createdAssets.Add(tex);
+            Assert.That(tex.LoadImage(pngBytes), Is.True, "No se pudo decodificar Tex_Speedo_Dial.png.");
+
+            Color[] pixels = tex.GetPixels();
+            int opaqueCount = 0;
+            double luminanceSum = 0.0;
+
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                Color p = pixels[i];
+                if (p.a <= 0.1f)
+                {
+                    continue;
+                }
+
+                opaqueCount++;
+                float lum = (0.2126f * p.r) + (0.7152f * p.g) + (0.0722f * p.b);
+                luminanceSum += lum;
+                Assert.That(Mathf.Abs(p.b - p.r), Is.LessThanOrEqualTo(0.03f), $"Dominancia azul detectada en Tex_Speedo_Dial.png (r={p.r:F3}, b={p.b:F3}).");
+            }
+
+            Assert.That(opaqueCount, Is.GreaterThan(0), "Tex_Speedo_Dial.png no tiene píxeles visibles.");
+            double meanLuminance = luminanceSum / opaqueCount;
+            Assert.That(meanLuminance, Is.LessThan(0.25), $"Luminancia media del dial demasiado alta: {meanLuminance:F3}");
+        }
+
+        [Test]
+        public void CaceresCampusIntegratedScene_SpeedLimiterTextAndHudButtons_MatchExpectedSetup()
+        {
+            const string scenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
+            Scene scene = OpenSceneForInspection(scenePath, out bool openedByTest);
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True);
+
+                Transform limiterValueTf = FindTransformByPathInScene(scene, "Canvas_HUD/Panel_StatusIndicators/Indicator_SpeedLimiter/Text_SpeedLimiterValue");
+                Assert.That(limiterValueTf, Is.Not.Null, "Falta Text_SpeedLimiterValue en CaceresCampusIntegrated.");
+                TMP_Text valueText = limiterValueTf.GetComponent<TMP_Text>();
+                Assert.That(valueText, Is.Not.Null);
+                Assert.That(valueText.enableAutoSizing, Is.True);
+                Assert.That(valueText.fontSizeMin, Is.LessThanOrEqualTo(16f));
+                Assert.That(valueText.rectTransform.sizeDelta.x, Is.EqualTo(48f).Within(0.01f));
+                valueText.text = "100";
+                valueText.ForceMeshUpdate();
+                Assert.That(valueText.textInfo.characterCount, Is.EqualTo(3));
+
+                string[] hudButtonNames = { "Btn_Help", "Btn_Settings", "Btn_Restart" };
+                for (int i = 0; i < hudButtonNames.Length; i++)
+                {
+                    GameObject btnGo = FindGameObjectInScene(scene, hudButtonNames[i]);
+                    Assert.That(btnGo, Is.Not.Null, $"Falta '{hudButtonNames[i]}' en CaceresCampusIntegrated.");
+
+                    UiButtonHoverAnimator hoverAnimator = btnGo.GetComponent<UiButtonHoverAnimator>();
+                    Assert.That(hoverAnimator, Is.Not.Null, $"'{hudButtonNames[i]}' debe tener UiButtonHoverAnimator.");
+                    Assert.That(hoverAnimator.enabled, Is.True, $"UiButtonHoverAnimator en '{hudButtonNames[i]}' debe estar habilitado.");
+                    Assert.That(btnGo.GetComponent<ThemedButton>(), Is.Null, $"'{hudButtonNames[i]}' no debe tener ThemedButton.");
+
+                    Outline outline = btnGo.GetComponent<Outline>();
+                    Assert.That(outline, Is.Not.Null, $"'{hudButtonNames[i]}' debe preservar su componente Outline.");
+                    Assert.That(outline.enabled, Is.True, $"Outline en '{hudButtonNames[i]}' debe estar habilitado.");
+                }
+            }
+            finally
+            {
+                CloseSceneIfOpened(scene, openedByTest);
+            }
+        }
+
+        [Test]
+        public void MainMenuScene_CalendarAndExitButtons_HaveEnabledHoverAnimatorAndNoThemedButton()
+        {
+            const string mainMenuPath = "Assets/Scenes/MainMenuScene.unity";
+            Scene scene = OpenSceneForInspection(mainMenuPath, out bool openedByTest);
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True);
+
+                string[] buttonNames = { "Btn_OpenAnnualCalendar", "Btn_ExitToProfiles" };
+                for (int i = 0; i < buttonNames.Length; i++)
+                {
+                    GameObject btnGo = FindGameObjectInScene(scene, buttonNames[i]);
+                    Assert.That(btnGo, Is.Not.Null, $"Falta '{buttonNames[i]}' en MainMenuScene.");
+
+                    UiButtonHoverAnimator hoverAnimator = btnGo.GetComponent<UiButtonHoverAnimator>();
+                    Assert.That(hoverAnimator, Is.Not.Null, $"'{buttonNames[i]}' debe tener UiButtonHoverAnimator.");
+                    Assert.That(hoverAnimator.enabled, Is.True, $"UiButtonHoverAnimator en '{buttonNames[i]}' debe estar habilitado.");
+                    Assert.That(btnGo.GetComponent<ThemedButton>(), Is.Null, $"'{buttonNames[i]}' no debe tener ThemedButton.");
+                }
+            }
+            finally
+            {
+                CloseSceneIfOpened(scene, openedByTest);
+            }
+        }
+
+        [Test]
+        public void IntegratedScene_SpeedLimiterHud_TracksBusRoadLimitAcrossRealNetworkLanes()
+        {
+            const string integratedScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
+            Scene scene = OpenSceneForInspection(integratedScenePath, out bool openedByTest);
+            Vector3 originalBusPos = Vector3.zero;
+            Quaternion originalBusRot = Quaternion.identity;
+            Transform busTransform = null;
+
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True, "No se pudo abrir CaceresCampusIntegrated.unity.");
+
+                ShiftSessionController session = FindComponentInScene<ShiftSessionController>(scene);
+                BusController bus = FindComponentInScene<BusController>(scene);
+                DrivingHUDController hud = FindComponentInScene<DrivingHUDController>(scene);
+
+                Assert.That(session, Is.Not.Null, "Falta ShiftSessionController en CaceresCampusIntegrated.");
+                Assert.That(bus, Is.Not.Null, "Falta BusController en CaceresCampusIntegrated.");
+                Assert.That(hud, Is.Not.Null, "Falta DrivingHUDController en CaceresCampusIntegrated.");
+
+                busTransform = bus.transform;
+                originalBusPos = busTransform.position;
+                originalBusRot = busTransform.rotation;
+
+                SerializedObject hudSo = new SerializedObject(hud);
+                TMP_Text speedLimiterValueText = hudSo.FindProperty("_speedLimiterValueText")?.objectReferenceValue as TMP_Text;
+                Assert.That(speedLimiterValueText, Is.Not.Null, "_speedLimiterValueText debe estar enlazado en DrivingHUDController.");
+
+                SerializedObject sessionSo = new SerializedObject(session);
+                TrafficNetworkAsset trafficNetworkAsset = sessionSo.FindProperty("_trafficNetworkAsset")?.objectReferenceValue as TrafficNetworkAsset;
+                Assert.That(trafficNetworkAsset, Is.Not.Null, "_trafficNetworkAsset debe estar enlazado en ShiftSessionController.");
+
+                // Asegurar que _sessionController y _busController del HUD están enlazados en EditMode
+                SetPrivateObjectField(hud, "_sessionController", session);
+                SetPrivateObjectField(hud, "_busController", bus);
+
+                session.Initialize(dailyEventId: "NONE");
+                session.StartShift();
+                hud.RefreshAll();
+
+                // Verificación en la posición inicial del bus
+                Assert.That(
+                    bus.SpeedLimiterTargetKmh,
+                    Is.EqualTo(session.CurrentRoadSpeedLimitKmh).Within(0.01f),
+                    "BusController.SpeedLimiterTargetKmh debe coincidir con CurrentRoadSpeedLimitKmh en spawn.");
+                Assert.That(
+                    speedLimiterValueText.text,
+                    Is.EqualTo(Mathf.RoundToInt(session.CurrentRoadSpeedLimitKmh).ToString()),
+                    "Text_SpeedLimiterValue debe coincidir con el límite efectivo en la posición inicial del bus.");
+
+                MethodInfo resolveMethod = typeof(ShiftSessionController).GetMethod(
+                    "ResolveCurrentRoadSpeedLimit",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(resolveMethod, Is.Not.Null, "No se encontró ResolveCurrentRoadSpeedLimit en ShiftSessionController.");
+
+                TrafficNetworkGraph graph = trafficNetworkAsset.ToCoreGraph();
+                var localResolver = new BusRoadSpeedLimitResolver(
+                    graph.Lanes,
+                    fallbackSpeedLimitKmh: 50f,
+                    busSpeedBonusKmh: BusRoadSpeedLimitResolver.DefaultBusSpeedBonusKmh);
+
+                float[] targetBaseLimits = { 30f, 40f, 50f, 80f, 90f };
+                foreach (float targetBase in targetBaseLimits)
+                {
+                    TrafficLaneSample? matchedSample = null;
+                    for (int l = 0; l < graph.Lanes.Count && !matchedSample.HasValue; l++)
+                    {
+                        TrafficLaneDefinition lane = graph.Lanes[l];
+                        if (lane.Samples == null || lane.Samples.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        // Probar primero el punto medio del carril para evitar solapes en intersecciones
+                        int midIdx = lane.Samples.Count / 2;
+                        for (int offset = 0; offset < lane.Samples.Count; offset++)
+                        {
+                            int idx = (midIdx + offset) % lane.Samples.Count;
+                            TrafficLaneSample candidate = lane.Samples[idx];
+                            if (Mathf.Abs(candidate.SpeedLimitKmh - targetBase) > 0.1f)
+                            {
+                                continue;
+                            }
+
+                            Vector3 fwd = new Vector3(candidate.ForwardXZ.X, 0f, candidate.ForwardXZ.Z);
+                            if (fwd.sqrMagnitude < 0.01f)
+                            {
+                                continue;
+                            }
+                            fwd.Normalize();
+
+                            RoadSpeedLimitSample probe = localResolver.Resolve(
+                                candidate.Position.X,
+                                candidate.Position.Z,
+                                fwd.x,
+                                fwd.z,
+                                dailyEventSpeedOffsetKmh: 0f,
+                                previousBaseLimitKmh: 50f);
+
+                            if (probe.MatchedRoadLane && Mathf.Abs(probe.BaseLimitKmh - targetBase) < 0.1f)
+                            {
+                                matchedSample = candidate;
+                                break;
+                            }
+                        }
+                    }
+
+                    Assert.That(matchedSample.HasValue, Is.True, $"No se encontró muestra limpia de carril para {targetBase} km/h en CaceresTrafficNetwork.asset.");
+
+                    TrafficLaneSample sample = matchedSample.Value;
+                    Vector3 sampleFwd = new Vector3(sample.ForwardXZ.X, 0f, sample.ForwardXZ.Z).normalized;
+                    busTransform.position = new Vector3(sample.Position.X, sample.Position.Y, sample.Position.Z);
+                    busTransform.forward = sampleFwd;
+
+                    resolveMethod.Invoke(session, null);
+                    hud.RefreshAll();
+
+                    string expectedText = Mathf.RoundToInt(targetBase + 5f).ToString();
+                    Assert.That(
+                        session.CurrentRoadSpeedLimitKmh,
+                        Is.EqualTo(targetBase + 5f).Within(0.01f),
+                        $"CurrentRoadSpeedLimitKmh incorrecto para carril base {targetBase} km/h.");
+                    Assert.That(
+                        bus.SpeedLimiterTargetKmh,
+                        Is.EqualTo(session.CurrentRoadSpeedLimitKmh).Within(0.01f),
+                        $"BusController.SpeedLimiterTargetKmh no coincide para carril base {targetBase} km/h.");
+                    Assert.That(
+                        speedLimiterValueText.text,
+                        Is.EqualTo(expectedText),
+                        $"Text_SpeedLimiterValue incorrecto para carril base {targetBase} km/h.");
+                }
+            }
+            finally
+            {
+                if (!openedByTest && busTransform != null)
+                {
+                    busTransform.SetPositionAndRotation(originalBusPos, originalBusRot);
+                }
+                CloseSceneIfOpened(scene, openedByTest);
+            }
+        }
+
+        private static T FindComponentInScene<T>(Scene scene) where T : Component
+        {
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                T comp = roots[i].GetComponentInChildren<T>(true);
+                if (comp != null)
+                {
+                    return comp;
+                }
+            }
+            return null;
+        }
+
+        private static Scene OpenSceneForInspection(string path, out bool openedByTest)
+        {
+            openedByTest = false;
+            Scene scene = SceneManager.GetSceneByPath(path);
+            if (scene.IsValid() && scene.isLoaded)
+            {
+                return scene;
+            }
+
+            openedByTest = true;
+            return EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+        }
+
+        private static void CloseSceneIfOpened(Scene scene, bool openedByTest)
+        {
+            if (openedByTest && scene.IsValid() && scene.isLoaded)
+            {
+                EditorSceneManager.CloseScene(scene, true);
+            }
+        }
+
+        private static GameObject FindGameObjectInScene(Scene scene, string objectName)
+        {
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                Transform[] children = roots[i].GetComponentsInChildren<Transform>(true);
+                for (int c = 0; c < children.Length; c++)
+                {
+                    if (children[c].name == objectName)
+                    {
+                        return children[c].gameObject;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static Transform FindTransformByPathInScene(Scene scene, string hierarchyPath)
+        {
+            string[] parts = hierarchyPath.Split('/');
+            if (parts.Length == 0)
+            {
+                return null;
+            }
+
+            GameObject[] roots = scene.GetRootGameObjects();
+            Transform current = null;
+            for (int i = 0; i < roots.Length; i++)
+            {
+                if (roots[i].name == parts[0])
+                {
+                    current = roots[i].transform;
+                    break;
+                }
+            }
+
+            for (int p = 1; p < parts.Length && current != null; p++)
+            {
+                current = current.Find(parts[p]);
+            }
+
+            return current;
+        }
+
+        private static Rect ComputeReferenceRect1080p(RectTransform rt)
+        {
+            Vector2 anchorRef = new Vector2(rt.anchorMin.x * 1920f, rt.anchorMin.y * 1080f);
+            Vector2 min = anchorRef + rt.anchoredPosition - Vector2.Scale(rt.pivot, rt.sizeDelta);
+            return new Rect(min, rt.sizeDelta);
         }
     }
 }

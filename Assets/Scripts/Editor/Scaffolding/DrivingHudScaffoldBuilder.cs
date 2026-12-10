@@ -181,6 +181,9 @@ namespace CampusBusDriver.Editor.Scaffolding
             hudSo.FindProperty("_repositionPromptText").objectReferenceValue = repositionPromptText;
             hudSo.ApplyModifiedPropertiesWithoutUndo();
 
+            // 5c. Superior izquierda: Panel flotante de información de turno (Pasajeros, Paradas restantes, Índice de reputación)
+            EnsureShiftInfoPanelInHud(canvasGo.transform, theme);
+
             // 6. Modal Resumen de Jornada
             ShiftSummaryUI summaryUI = BuildShiftSummaryModal(
                 canvasGo,
@@ -224,6 +227,200 @@ namespace CampusBusDriver.Editor.Scaffolding
             pausePromptLinkSo.ApplyModifiedPropertiesWithoutUndo();
 
             return canvas;
+        }
+
+        /// <summary>
+        /// Crea o reconstruye <c>Panel_ShiftInfo</c> en la esquina superior izquierda de <paramref name="hudRoot"/>,
+        /// lo posiciona antes de los modales y lo conecta con <see cref="DrivingHUDController"/>.
+        /// </summary>
+        public static GameObject EnsureShiftInfoPanelInHud(Transform hudRoot, CampusUiThemeAsset theme)
+        {
+            if (hudRoot == null)
+            {
+                return null;
+            }
+
+            CampusUiThemeAsset resolved = theme != null ? theme : LoadOrCreateThemeAsset();
+            HudIconGenerator.EnsureIconsGenerated(forceRegenerate: false);
+
+            for (int i = hudRoot.childCount - 1; i >= 0; i--)
+            {
+                Transform child = hudRoot.GetChild(i);
+                if (child != null && child.name == "Panel_ShiftInfo")
+                {
+                    UnityEngine.Object.DestroyImmediate(child.gameObject);
+                }
+            }
+
+            GameObject panelGo = CreateUiObject("Panel_ShiftInfo", hudRoot);
+            RectTransform panelRt = panelGo.GetComponent<RectTransform>();
+            panelRt.anchorMin = new Vector2(0f, 1f);
+            panelRt.anchorMax = new Vector2(0f, 1f);
+            panelRt.pivot = new Vector2(0f, 1f);
+            panelRt.anchoredPosition = new Vector2(30f, -40f);
+            panelRt.sizeDelta = new Vector2(320f, 96f);
+
+            Canvas panelCanvas = panelGo.AddComponent<Canvas>();
+            panelCanvas.overrideSorting = false;
+
+            int firstModalIndex = FindFirstModalSiblingIndex(hudRoot);
+            if (firstModalIndex >= 0)
+            {
+                panelGo.transform.SetSiblingIndex(firstModalIndex);
+            }
+
+            Color shadowColor = new Color(0f, 0f, 0f, 0.72f);
+
+            TextMeshProUGUI passengersText = CreateShiftInfoLabel(
+                panelGo.transform,
+                "Text_InfoPassengers",
+                "Pasajeros: 0 / 0",
+                resolved,
+                TextRole.Title,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 0f),
+                new Vector2(320f, 34f),
+                26f,
+                FontStyles.Bold,
+                shadowColor);
+
+            TextMeshProUGUI remainingStopsText = CreateShiftInfoLabel(
+                panelGo.transform,
+                "Text_InfoRemainingStops",
+                "Paradas restantes: 22",
+                resolved,
+                TextRole.Body,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, -34f),
+                new Vector2(320f, 28f),
+                19f,
+                FontStyles.Normal,
+                shadowColor);
+
+            GameObject reputationRowGo = CreateUiObject("Row_InfoReputation", panelGo.transform);
+            RectTransform reputationRowRt = reputationRowGo.GetComponent<RectTransform>();
+            reputationRowRt.anchorMin = new Vector2(0f, 1f);
+            reputationRowRt.anchorMax = new Vector2(0f, 1f);
+            reputationRowRt.pivot = new Vector2(0f, 1f);
+            reputationRowRt.anchoredPosition = new Vector2(0f, -64f);
+            reputationRowRt.sizeDelta = new Vector2(320f, 28f);
+
+            GameObject trendIconGo = CreateUiObject("Icon_InfoReputationTrend", reputationRowGo.transform);
+            RectTransform trendRt = trendIconGo.GetComponent<RectTransform>();
+            trendRt.anchorMin = new Vector2(0f, 0.5f);
+            trendRt.anchorMax = new Vector2(0f, 0.5f);
+            trendRt.pivot = new Vector2(0.5f, 0.5f);
+            trendRt.anchoredPosition = new Vector2(6.5f, 0f);
+            trendRt.sizeDelta = new Vector2(13f, 13f);
+
+            Image trendIcon = trendIconGo.AddComponent<Image>();
+            trendIcon.sprite = HudIconGenerator.LoadIcon(HudIconGenerator.TrendTriangleFile);
+            trendIcon.color = Color.white;
+            trendIcon.enabled = true;
+            trendIcon.preserveAspect = true;
+            trendIcon.raycastTarget = false;
+            ApplyUiShadow(trendIconGo, shadowColor, new Vector2(1.5f, -1.5f));
+
+            TextMeshProUGUI reputationIndexText = CreateShiftInfoLabel(
+                reputationRowGo.transform,
+                "Text_InfoReputationIndex",
+                "Índice de reputación: 0.0",
+                resolved,
+                TextRole.Body,
+                new Vector2(0f, 0.5f),
+                new Vector2(0f, 0.5f),
+                new Vector2(0f, 0.5f),
+                new Vector2(20f, 0f),
+                new Vector2(300f, 28f),
+                19f,
+                FontStyles.Normal,
+                shadowColor);
+
+            DrivingHUDController hudController = hudRoot.GetComponent<DrivingHUDController>();
+            if (hudController != null)
+            {
+                SerializedObject hudSo = new SerializedObject(hudController);
+                hudSo.FindProperty("_shiftInfoPanel").objectReferenceValue = panelGo;
+                hudSo.FindProperty("_infoPassengersValueText").objectReferenceValue = passengersText;
+                hudSo.FindProperty("_infoRemainingStopsValueText").objectReferenceValue = remainingStopsText;
+                hudSo.FindProperty("_infoReputationIndexValueText").objectReferenceValue = reputationIndexText;
+                hudSo.FindProperty("_infoReputationTrendIcon").objectReferenceValue = trendIcon;
+                hudSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(hudController);
+            }
+
+            EditorUtility.SetDirty(panelGo);
+            return panelGo;
+        }
+
+        private static int FindFirstModalSiblingIndex(Transform hudRoot)
+        {
+            for (int i = 0; i < hudRoot.childCount; i++)
+            {
+                string childName = hudRoot.GetChild(i).name;
+                if (childName == "Panel_PauseMenu" ||
+                    childName == "Panel_HelpModal" ||
+                    childName == "Panel_ShiftSummary" ||
+                    childName == "Panel_Countdown" ||
+                    childName == "Panel_StartCountdown")
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        private static TextMeshProUGUI CreateShiftInfoLabel(
+            Transform parent,
+            string name,
+            string initialText,
+            CampusUiThemeAsset theme,
+            TextRole role,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 pivot,
+            Vector2 anchoredPosition,
+            Vector2 sizeDelta,
+            float fontSize,
+            FontStyles fontStyle,
+            Color shadowColor)
+        {
+            TextMeshProUGUI tmp = CreateThemedLabel(
+                parent,
+                name,
+                initialText,
+                theme,
+                role,
+                LabelTone.OnDark,
+                fontSize,
+                TextAlignmentOptions.MidlineLeft,
+                anchorMin,
+                anchorMax,
+                pivot,
+                anchoredPosition,
+                sizeDelta,
+                fontStyle,
+                TextWrappingModes.NoWrap);
+
+            tmp.color = theme.TextOnDark;
+            tmp.enableAutoSizing = false;
+            tmp.fontSize = fontSize;
+
+            ApplyUiShadow(tmp.gameObject, shadowColor, new Vector2(2f, -2f));
+            return tmp;
+        }
+
+        private static void ApplyUiShadow(GameObject target, Color color, Vector2 distance)
+        {
+            Shadow shadow = target.AddComponent<Shadow>();
+            shadow.effectColor = color;
+            shadow.effectDistance = distance;
+            shadow.useGraphicAlpha = true;
         }
 
         private static void BuildRepositionNotificationPanel(
@@ -1015,9 +1212,13 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0f, -2f),
-                new Vector2(54f, 30f),
+                new Vector2(48f, 28f),
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
+            valueText.enableAutoSizing = true;
+            valueText.fontSizeMin = 15f;
+            valueText.fontSizeMax = 24f;
+            valueText.textWrappingMode = TextWrappingModes.NoWrap;
             valueText.overflowMode = TextOverflowModes.Overflow;
             valueText.raycastTarget = false;
 
@@ -1247,7 +1448,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                 "Card_ShiftSummaryTicket",
                 new Vector2(1000f, 700f),
                 theme,
-                out _);
+                out _,
+                includeTopStripe: false);
 
             // Cabecera: titulo grande y sello girado de estado.
             TextMeshProUGUI summaryTitleText = CreateThemedLabel(
@@ -1748,7 +1950,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                 "Card_PauseTicket",
                 new Vector2(480f, 678f),
                 theme,
-                out _);
+                out _,
+                includeTopStripe: false);
 
             CreateThemedLabel(
                 pauseTicket.transform,
@@ -1843,6 +2046,15 @@ namespace CampusBusDriver.Editor.Scaffolding
                 0f,
                 theme);
 
+            CampusUiThemeAsset resolved = CampusUiThemeAsset.Resolve(theme);
+            UiButtonHoverAnimator helpHoverAnim = helpButton.GetComponent<UiButtonHoverAnimator>()
+                ?? helpButton.gameObject.AddComponent<UiButtonHoverAnimator>();
+            helpHoverAnim.Configure(resolved);
+
+            UiButtonHoverAnimator restartHoverAnim = restartButton.GetComponent<UiButtonHoverAnimator>()
+                ?? restartButton.gameObject.AddComponent<UiButtonHoverAnimator>();
+            restartHoverAnim.Configure(resolved);
+
             Button abandonButton = CreatePaperOutlineButton(
                 pauseTicket.transform,
                 "Btn_Abandon",
@@ -1856,6 +2068,9 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(416f, 62f),
                 -104f,
                 theme);
+            UiButtonHoverAnimator abandonHoverAnim = abandonButton.GetComponent<UiButtonHoverAnimator>()
+                ?? abandonButton.gameObject.AddComponent<UiButtonHoverAnimator>();
+            abandonHoverAnim.Configure(resolved);
 
             CreateThemedLabel(
                 pauseTicket.transform,
@@ -2642,6 +2857,7 @@ namespace CampusBusDriver.Editor.Scaffolding
 
             BuildHelpObjectiveCard(contentRt, resolved);
             BuildHelpMechanicsCard(contentRt, resolved);
+            BuildHelpControlsCard(contentRt, resolved);
             BuildHelpIndicatorsCard(contentRt, resolved);
 
             // Pie de modo inicio de jornada (Toggle + Comenzar Jornada)
@@ -2943,6 +3159,72 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(258f, 132f),
                 FontStyles.Normal,
                 TextWrappingModes.Normal);
+        }
+
+        /// <summary>
+        /// Garantiza de forma idempotente la presencia y orden de <c>Card_HelpControls</c>
+        /// dentro del contenido con scroll del modal de ayuda.
+        /// </summary>
+        public static GameObject EnsureHelpControlsCardInContent(
+            Transform helpScrollContent,
+            CampusUiThemeAsset theme)
+        {
+            if (helpScrollContent == null)
+            {
+                return null;
+            }
+
+            CampusUiThemeAsset resolved = CampusUiThemeAsset.Resolve(theme);
+
+            for (int i = helpScrollContent.childCount - 1; i >= 0; i--)
+            {
+                Transform child = helpScrollContent.GetChild(i);
+                if (child != null && child.name == "Card_HelpControls")
+                {
+                    UnityEngine.Object.DestroyImmediate(child.gameObject);
+                }
+            }
+
+            GameObject card = BuildHelpControlsCard(helpScrollContent, resolved);
+
+            Transform mechanicsCard = helpScrollContent.Find("Card_HelpMechanics");
+            Transform indicatorsCard = helpScrollContent.Find("Card_HelpIndicators");
+            if (mechanicsCard != null)
+            {
+                card.transform.SetSiblingIndex(mechanicsCard.GetSiblingIndex() + 1);
+            }
+            else if (indicatorsCard != null)
+            {
+                card.transform.SetSiblingIndex(indicatorsCard.GetSiblingIndex());
+            }
+
+            return card;
+        }
+
+        private static GameObject BuildHelpControlsCard(Transform parent, CampusUiThemeAsset theme)
+        {
+            GameObject card = CreatePlainPaperHelpCard(parent, "Card_HelpControls", 430f, theme);
+
+            CreateThemedLabel(
+                card.transform,
+                "Text_ControlsHeader",
+                "CONTROLES",
+                theme,
+                TextRole.SectionHeader,
+                LabelTone.DeepInk,
+                24f,
+                TextAlignmentOptions.MidlineLeft,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(24f, -20f),
+                new Vector2(560f, 34f),
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap);
+
+            Sprite keycapSkin = theme.CardSkin != null ? theme.CardSkin : theme.PillSkin;
+            CampusUiScaffoldKit.CreateControlsDiagram(card.transform, theme, keycapSkin);
+            return card;
         }
 
         private static void BuildHelpIndicatorsCard(Transform parent, CampusUiThemeAsset theme)

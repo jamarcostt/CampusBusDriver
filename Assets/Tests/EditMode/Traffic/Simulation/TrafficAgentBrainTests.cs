@@ -1406,5 +1406,336 @@ namespace CampusBusDriver.Tests.EditMode.Traffic.Simulation
             Assert.That(netDist, Is.InRange(3.2f, tuning.PedestrianStopMarginMeters + 1.5f),
                 $"La distancia neta de parada ante peatón con PedestrianStopMarginMeters={tuning.PedestrianStopMarginMeters:F1}m debe mantener margen seguro (actual={netDist:F2}m).");
         }
+
+        [Test]
+        public void EvaluateTick_HornUrge_ChangesToFreeAdjacentLaneWithExpectedTurnSignal()
+        {
+            TrafficLaneDefinition l0 = TrafficSimulationTestHelpers.CreateStraightLane(
+                "Ida_HornYield_L0", "T_HornYield", TrafficDirectionKind.Ida, 0, 2,
+                new TrafficPoint3(0f, 0f, 0f), new TrafficPoint3(0f, 0f, 1f), 160f, speedLimitKmh: 50f);
+            TrafficLaneDefinition l1 = TrafficSimulationTestHelpers.CreateStraightLane(
+                "Ida_HornYield_L1", "T_HornYield", TrafficDirectionKind.Ida, 1, 2,
+                new TrafficPoint3(3.5f, 0f, 0f), new TrafficPoint3(0f, 0f, 1f), 160f, speedLimitKmh: 50f);
+
+            var graph = new TrafficNetworkGraph(new[] { l0, l1 }, Array.Empty<TrafficLaneTransition>(), Array.Empty<TrafficValidationDiagnostic>());
+            var evaluator = new TrafficPathEvaluator(graph);
+            var selector = new TrafficRouteSelector(graph, evaluator);
+            var brain = new TrafficAgentBrain(graph, evaluator, selector);
+            var occupancy = new TrafficOccupancyIndex(graph, evaluator);
+            var tuning = TrafficSimulationTuning.Default;
+            var rng = new SeededTrafficRandom(706);
+
+            // 1) En carril izquierdo (L0, x=0) con carril derecho libre (L1, x=3.5) -> cambia a L1 con intermitente Right
+            TrafficVehicleState egoLeft = TrafficSimulationTestHelpers.SpawnStateOnLane(1, evaluator, l0, 30f, initialSpeedMps: 10f);
+            egoLeft.HornUrgeRemainingSeconds = 4.0f;
+            occupancy.Rebuild(new[] { egoLeft }, TrafficBusSnapshot.Invalid);
+
+            TrafficDriveCommand cmdRight = brain.EvaluateTick(egoLeft, TrafficBusSnapshot.Invalid, occupancy, tuning, rng, 0.05f, 0);
+            Assert.That(egoLeft.Mode, Is.EqualTo(TrafficAgentMode.ChangingLane));
+            Assert.That(egoLeft.LaneChangeTargetLaneId, Is.EqualTo(l1.LaneId));
+            Assert.That(cmdRight.TurnSignal, Is.EqualTo(TrafficTurnSignal.Right));
+
+            // 2) En carril derecho (L1, x=3.5) con carril izquierdo libre (L0, x=0) -> cambia a L0 con intermitente Left
+            TrafficVehicleState egoRight = TrafficSimulationTestHelpers.SpawnStateOnLane(2, evaluator, l1, 30f, initialSpeedMps: 10f);
+            egoRight.HornUrgeRemainingSeconds = 4.0f;
+            occupancy.Rebuild(new[] { egoRight }, TrafficBusSnapshot.Invalid);
+
+            TrafficDriveCommand cmdLeft = brain.EvaluateTick(egoRight, TrafficBusSnapshot.Invalid, occupancy, tuning, rng, 0.05f, 0);
+            Assert.That(egoRight.Mode, Is.EqualTo(TrafficAgentMode.ChangingLane));
+            Assert.That(egoRight.LaneChangeTargetLaneId, Is.EqualTo(l0.LaneId));
+            Assert.That(cmdLeft.TurnSignal, Is.EqualTo(TrafficTurnSignal.Left));
+        }
+
+        [Test]
+        public void EvaluateTick_HornUrge_SingleLane_AcceleratesUpTo100PercentSpeedLimitWithoutExceeding()
+        {
+            const float speedLimitKmh = 50f;
+            float speedLimitMps = speedLimitKmh / 3.6f;
+
+            TrafficLaneDefinition lane = TrafficSimulationTestHelpers.CreateStraightLane(
+                "Ida_HornSingle", "T_HornSingle", TrafficDirectionKind.Ida, 0, 1,
+                TrafficPoint3.Zero, new TrafficPoint3(0f, 0f, 1f), 260f, speedLimitKmh: speedLimitKmh);
+
+            var graph = new TrafficNetworkGraph(new[] { lane }, Array.Empty<TrafficLaneTransition>(), Array.Empty<TrafficValidationDiagnostic>());
+            var evaluator = new TrafficPathEvaluator(graph);
+            var selector = new TrafficRouteSelector(graph, evaluator);
+            var brain = new TrafficAgentBrain(graph, evaluator, selector);
+            var occupancy = new TrafficOccupancyIndex(graph, evaluator);
+            var tuning = TrafficSimulationTuning.Default;
+            var rng = new SeededTrafficRandom(707);
+
+            // SpeedFactor bajo (0.85) en situación normal; con HornUrge debe subir hasta 100% del límite (MaxSpeedFactor = 1.0)
+            TrafficVehicleState ego = TrafficSimulationTestHelpers.SpawnStateOnLane(1, evaluator, lane, 20f, initialSpeedMps: 8f, speedFactor: 0.85f);
+            ego.HornUrgeRemainingSeconds = 6.0f;
+
+            const float dt = 0.05f;
+            float maxObservedSpeed = 0f;
+            for (int t = 0; t < 100; t++)
+            {
+                occupancy.Rebuild(new[] { ego }, TrafficBusSnapshot.Invalid);
+                TrafficDriveCommand cmd = brain.EvaluateTick(ego, TrafficBusSnapshot.Invalid, occupancy, tuning, rng, dt, t);
+                brain.AdvanceVehicleAlongPath(ego, cmd.TargetSpeedMps * dt, tuning, rng);
+                if (ego.CurrentSpeedMps > maxObservedSpeed)
+                {
+                    maxObservedSpeed = ego.CurrentSpeedMps;
+                }
+            }
+
+            Assert.That(ego.Mode, Is.EqualTo(TrafficAgentMode.Driving));
+            Assert.That(maxObservedSpeed, Is.GreaterThan(speedLimitMps + (tuning.HornUrgeSpeedBonusKmh * 0.5f / 3.6f)),
+                "Con HornUrge en recta despejada debe acelerar por encima del límite legal usando el bono.");
+            Assert.That(maxObservedSpeed, Is.LessThanOrEqualTo(speedLimitMps + (tuning.HornUrgeSpeedBonusKmh / 3.6f) + 0.05f),
+                "HornUrge no debe rebasar el límite legal más HornUrgeSpeedBonusKmh (+5 km/h).");
+        }
+
+        [Test]
+        public void EvaluateTick_HornUrge_WithPedestrianAhead_BrakesWithoutRunningOverAndProceedsWhenClear()
+        {
+            TrafficLaneDefinition l0 = TrafficSimulationTestHelpers.CreateStraightLane(
+                "Ida_HornPed_L0", "T_HornPed", TrafficDirectionKind.Ida, 0, 2,
+                new TrafficPoint3(0f, 0f, 0f), new TrafficPoint3(0f, 0f, 1f), 200f, sampleStepMeters: 5f, speedLimitKmh: 50f);
+            TrafficLaneDefinition l1 = TrafficSimulationTestHelpers.CreateStraightLane(
+                "Ida_HornPed_L1", "T_HornPed", TrafficDirectionKind.Ida, 1, 2,
+                new TrafficPoint3(3.5f, 0f, 0f), new TrafficPoint3(0f, 0f, 1f), 200f, sampleStepMeters: 5f, speedLimitKmh: 50f);
+
+            var graph = new TrafficNetworkGraph(new[] { l0, l1 }, Array.Empty<TrafficLaneTransition>(), Array.Empty<TrafficValidationDiagnostic>());
+            var evaluator = new TrafficPathEvaluator(graph);
+            var selector = new TrafficRouteSelector(graph, evaluator);
+            var brain = new TrafficAgentBrain(graph, evaluator, selector);
+            var occupancy = new TrafficOccupancyIndex(graph, evaluator);
+            var tuning = TrafficSimulationTuning.Default;
+            var rng = new SeededTrafficRandom(708);
+
+            TrafficVehicleState ego = TrafficSimulationTestHelpers.SpawnStateOnLane(1, evaluator, l0, 20f, initialSpeedMps: 11f, speedFactor: 0.9f);
+            ego.HornUrgeRemainingSeconds = 6.0f;
+
+            var pedestrian = new TrafficObstacleSnapshot(
+                new TrafficPoint3(0f, 0f, 55f),
+                radiusMeters: 0.45f,
+                speedMps: 0f,
+                isActive: true,
+                isPedestrian: true);
+
+            const float dt = 0.05f;
+            for (int t = 0; t < 160; t++)
+            {
+                occupancy.Rebuild(new[] { ego }, TrafficBusSnapshot.Invalid, new[] { pedestrian }, tuning.VehicleLengthMeters, tuning.VehicleWidthMeters);
+                TrafficDriveCommand cmd = brain.EvaluateTick(ego, TrafficBusSnapshot.Invalid, occupancy, tuning, rng, dt, t);
+                brain.AdvanceVehicleAlongPath(ego, cmd.TargetSpeedMps * dt, tuning, rng);
+
+                Assert.That(ego.Mode, Is.EqualTo(TrafficAgentMode.Driving),
+                    "Con peatón delante, HornUrge no debe iniciar cambio de carril ignorando al peatón.");
+                Assert.That(ego.Position.Z + tuning.VehicleLengthMeters * 0.5f, Is.LessThan(pedestrian.Position.Z - pedestrian.RadiusMeters),
+                    "Con HornUrge no debe atropellar al peatón.");
+            }
+
+            Assert.That(ego.CurrentSpeedMps, Is.LessThanOrEqualTo(0.5f), "Debe frenar ante el peatón pese al HornUrge.");
+
+            // Al despejarse el peatón y manteniendo HornUrge, debe acelerar o cambiar de carril
+            ego.HornUrgeRemainingSeconds = 4.0f;
+            float speedBeforeClear = ego.CurrentSpeedMps;
+            bool changedOrAccelerated = false;
+            for (int t = 160; t < 220; t++)
+            {
+                occupancy.Rebuild(new[] { ego }, TrafficBusSnapshot.Invalid);
+                TrafficDriveCommand cmd = brain.EvaluateTick(ego, TrafficBusSnapshot.Invalid, occupancy, tuning, rng, dt, t);
+                brain.AdvanceVehicleAlongPath(ego, cmd.TargetSpeedMps * dt, tuning, rng);
+                if (ego.Mode == TrafficAgentMode.ChangingLane || ego.CurrentSpeedMps > speedBeforeClear + 2.0f)
+                {
+                    changedOrAccelerated = true;
+                }
+            }
+
+            Assert.That(changedOrAccelerated, Is.True, "Al despejarse el paso del peatón, debe acelerar o cambiar de carril.");
+        }
+
+        [Test]
+        public void EvaluateTick_HornUrge_ExceedsLimitUpTo5KmhOnClearStraight_WhileBrakingInCurvesAndForPedestrians()
+        {
+            const float speedLimitKmh = 50f;
+            float speedLimitMps = speedLimitKmh / 3.6f;
+            var tuning = TrafficSimulationTuning.Default;
+            Assert.That(tuning.HornUrgeSpeedBonusKmh, Is.EqualTo(5.0f).Within(0.01f));
+            float expectedMaxMps = (speedLimitKmh + tuning.HornUrgeSpeedBonusKmh) / 3.6f;
+
+            // 1. Recta despejada con HornUrge: supera el límite legal hasta +5 km/h
+            TrafficLaneDefinition straightLane = TrafficSimulationTestHelpers.CreateStraightLane(
+                "Ida_HornBonus", "T_HornBonus", TrafficDirectionKind.Ida, 0, 1,
+                TrafficPoint3.Zero, new TrafficPoint3(0f, 0f, 1f), 260f, speedLimitKmh: speedLimitKmh);
+
+            var straightGraph = new TrafficNetworkGraph(new[] { straightLane }, Array.Empty<TrafficLaneTransition>(), Array.Empty<TrafficValidationDiagnostic>());
+            var straightEval = new TrafficPathEvaluator(straightGraph);
+            var straightBrain = new TrafficAgentBrain(straightGraph, straightEval, new TrafficRouteSelector(straightGraph, straightEval));
+            var straightOcc = new TrafficOccupancyIndex(straightGraph, straightEval);
+            var rng = new SeededTrafficRandom(709);
+
+            TrafficVehicleState straightCar = TrafficSimulationTestHelpers.SpawnStateOnLane(1, straightEval, straightLane, 10f, initialSpeedMps: speedLimitMps, speedFactor: 0.9f);
+            straightCar.HornUrgeRemainingSeconds = 8.0f;
+
+            const float dt = 0.05f;
+            float maxStraightSpeed = 0f;
+            for (int t = 0; t < 120; t++)
+            {
+                straightOcc.Rebuild(new[] { straightCar }, TrafficBusSnapshot.Invalid);
+                TrafficDriveCommand cmd = straightBrain.EvaluateTick(straightCar, TrafficBusSnapshot.Invalid, straightOcc, tuning, rng, dt, t);
+                straightBrain.AdvanceVehicleAlongPath(straightCar, cmd.TargetSpeedMps * dt, tuning, rng);
+                if (straightCar.CurrentSpeedMps > maxStraightSpeed)
+                {
+                    maxStraightSpeed = straightCar.CurrentSpeedMps;
+                }
+            }
+
+            Assert.That(maxStraightSpeed, Is.GreaterThan(speedLimitMps + 0.5f),
+                "Bajo HornUrge en recta despejada debe superar el límite legal del tramo.");
+            Assert.That(maxStraightSpeed, Is.LessThanOrEqualTo(expectedMaxMps + 0.05f),
+                "Bajo HornUrge no debe superar el límite legal + 5 km/h (HornUrgeSpeedBonusKmh).");
+
+            // 2. Curva cerrada con HornUrge: sigue frenando por aceleración lateral máxima
+            TrafficLaneDefinition tightArc = TrafficSimulationTestHelpers.CreateCircularRoundaboutLane(
+                "Arc_Horn12", "T_ArcHorn12", TrafficPoint3.Zero, radiusMeters: 12f, sampleCount: 48, speedLimitKmh: 70f);
+            var curveGraph = new TrafficNetworkGraph(new[] { tightArc }, Array.Empty<TrafficLaneTransition>(), Array.Empty<TrafficValidationDiagnostic>());
+            var curveEval = new TrafficPathEvaluator(curveGraph);
+            var curveBrain = new TrafficAgentBrain(curveGraph, curveEval, new TrafficRouteSelector(curveGraph, curveEval));
+            var curveOcc = new TrafficOccupancyIndex(curveGraph, curveEval);
+
+            TrafficVehicleState curveCar = TrafficSimulationTestHelpers.SpawnStateOnLane(2, curveEval, tightArc, 5f, initialSpeedMps: 18f, speedFactor: 1.0f);
+            curveCar.HornUrgeRemainingSeconds = 6.0f;
+
+            for (int t = 0; t < 60; t++)
+            {
+                curveOcc.Rebuild(new[] { curveCar }, TrafficBusSnapshot.Invalid);
+                TrafficDriveCommand cmd = curveBrain.EvaluateTick(curveCar, TrafficBusSnapshot.Invalid, curveOcc, tuning, rng, dt, t);
+                curveBrain.AdvanceVehicleAlongPath(curveCar, cmd.TargetSpeedMps * dt, tuning, rng);
+            }
+
+            Assert.That(curveCar.CurrentSpeedMps, Is.LessThan(9.0f),
+                "Incluso con HornUrge, debe frenar en curva cerrada.");
+
+            // 3. Peatón delante con HornUrge: frena antes del peatón sin atropellarlo
+            TrafficVehicleState pedCar = TrafficSimulationTestHelpers.SpawnStateOnLane(3, straightEval, straightLane, 20f, initialSpeedMps: expectedMaxMps, speedFactor: 1.0f);
+            pedCar.HornUrgeRemainingSeconds = 6.0f;
+            var pedestrian = new TrafficObstacleSnapshot(
+                new TrafficPoint3(0f, 0f, 60f),
+                radiusMeters: 0.45f,
+                speedMps: 0f,
+                isActive: true,
+                isPedestrian: true);
+
+            for (int t = 0; t < 160; t++)
+            {
+                straightOcc.Rebuild(new[] { pedCar }, TrafficBusSnapshot.Invalid, new[] { pedestrian }, tuning.VehicleLengthMeters, tuning.VehicleWidthMeters);
+                TrafficDriveCommand cmd = straightBrain.EvaluateTick(pedCar, TrafficBusSnapshot.Invalid, straightOcc, tuning, rng, dt, t);
+                straightBrain.AdvanceVehicleAlongPath(pedCar, cmd.TargetSpeedMps * dt, tuning, rng);
+                Assert.That(pedCar.Position.Z + tuning.VehicleLengthMeters * 0.5f, Is.LessThan(pedestrian.Position.Z - pedestrian.RadiusMeters),
+                    "Incluso con HornUrge no debe atropellar al peatón.");
+            }
+
+            Assert.That(pedCar.CurrentSpeedMps, Is.LessThanOrEqualTo(0.5f),
+                "Incluso con HornUrge debe detenerse ante el peatón.");
+        }
+
+        [Test]
+        public void EvaluateTick_HornUrge_CarAt100PercentOf50KmhLimit_AcceleratesToBonusWithin2Point5Seconds()
+        {
+            const float speedLimitKmh = 50f;
+            float speedLimitMps = speedLimitKmh / 3.6f;
+            var tuning = TrafficSimulationTuning.Default;
+
+            TrafficLaneDefinition straightLane = TrafficSimulationTestHelpers.CreateStraightLane(
+                "Ida_Horn100", "T_Horn100", TrafficDirectionKind.Ida, 0, 1,
+                TrafficPoint3.Zero, new TrafficPoint3(0f, 0f, 1f), 260f, speedLimitKmh: speedLimitKmh);
+
+            var graph = new TrafficNetworkGraph(new[] { straightLane }, Array.Empty<TrafficLaneTransition>(), Array.Empty<TrafficValidationDiagnostic>());
+            var evaluator = new TrafficPathEvaluator(graph);
+            var brain = new TrafficAgentBrain(graph, evaluator, new TrafficRouteSelector(graph, evaluator));
+            var occupancy = new TrafficOccupancyIndex(graph, evaluator);
+            var rng = new SeededTrafficRandom(710);
+
+            TrafficVehicleState ego = TrafficSimulationTestHelpers.SpawnStateOnLane(
+                1, evaluator, straightLane, 10f, initialSpeedMps: speedLimitMps, speedFactor: 1.0f);
+            ego.HornUrgeRemainingSeconds = 6.0f;
+
+            const float dt = 0.05f;
+            const int ticksFor2Point5Seconds = 50; // 50 * 0.05s = 2.5s
+            for (int t = 0; t < ticksFor2Point5Seconds; t++)
+            {
+                occupancy.Rebuild(new[] { ego }, TrafficBusSnapshot.Invalid);
+                TrafficDriveCommand cmd = brain.EvaluateTick(ego, TrafficBusSnapshot.Invalid, occupancy, tuning, rng, dt, t);
+                brain.AdvanceVehicleAlongPath(ego, cmd.TargetSpeedMps * dt, tuning, rng);
+            }
+
+            float finalSpeedKmh = ego.CurrentSpeedMps * 3.6f;
+            Assert.That(finalSpeedKmh, Is.GreaterThanOrEqualTo(54.5f),
+                "Un coche ya al 100% de 50 km/h debe acelerar hasta >= 54.5 km/h en <= 2.5 s tras recibir HornUrge.");
+            Assert.That(finalSpeedKmh, Is.LessThanOrEqualTo(55.5f),
+                "El bono de HornUrge no debe superar 55.5 km/h.");
+        }
+
+        [Test]
+        public void EvaluateTick_HornUrge_HeldByPedestrian_FreezesTimerAndAcceleratesUpToBonusWithoutRunningOver()
+        {
+            const float speedLimitKmh = 50f;
+            var tuning = TrafficSimulationTuning.Default;
+
+            TrafficLaneDefinition straightLane = TrafficSimulationTestHelpers.CreateStraightLane(
+                "Ida_HornFreeze", "T_HornFreeze", TrafficDirectionKind.Ida, 0, 1,
+                TrafficPoint3.Zero, new TrafficPoint3(0f, 0f, 1f), 260f, speedLimitKmh: speedLimitKmh);
+
+            var graph = new TrafficNetworkGraph(new[] { straightLane }, Array.Empty<TrafficLaneTransition>(), Array.Empty<TrafficValidationDiagnostic>());
+            var evaluator = new TrafficPathEvaluator(graph);
+            var brain = new TrafficAgentBrain(graph, evaluator, new TrafficRouteSelector(graph, evaluator));
+            var occupancy = new TrafficOccupancyIndex(graph, evaluator);
+            var rng = new SeededTrafficRandom(711);
+
+            const float initialUrgeSeconds = 8.0f;
+            TrafficVehicleState ego = TrafficSimulationTestHelpers.SpawnStateOnLane(
+                1, evaluator, straightLane, 42f, initialSpeedMps: 5.0f, speedFactor: 0.9f);
+            ego.HornUrgeRemainingSeconds = initialUrgeSeconds;
+
+            var pedestrian = new TrafficObstacleSnapshot(
+                new TrafficPoint3(0f, 0f, 55f),
+                radiusMeters: 0.45f,
+                speedMps: 0f,
+                isActive: true,
+                isPedestrian: true);
+
+            const float dt = 0.05f;
+            for (int t = 0; t < 80; t++)
+            {
+                occupancy.Rebuild(new[] { ego }, TrafficBusSnapshot.Invalid, new[] { pedestrian }, tuning.VehicleLengthMeters, tuning.VehicleWidthMeters);
+                TrafficDriveCommand cmd = brain.EvaluateTick(ego, TrafficBusSnapshot.Invalid, occupancy, tuning, rng, dt, t);
+                brain.AdvanceVehicleAlongPath(ego, cmd.TargetSpeedMps * dt, tuning, rng);
+
+                Assert.That(ego.Position.Z + tuning.VehicleLengthMeters * 0.5f, Is.LessThan(pedestrian.Position.Z - pedestrian.RadiusMeters),
+                    "Con peatón delante, el vehículo no debe atropellarlo.");
+                Assert.That(ego.HornUrgeRemainingSeconds, Is.EqualTo(initialUrgeSeconds).Within(0.001f),
+                    "Mientras espera al peatón, HornUrgeRemainingSeconds debe permanecer congelado sin descontar.");
+            }
+
+            Assert.That(ego.CurrentSpeedMps, Is.LessThanOrEqualTo(0.5f),
+                "Debe quedar detenido ante el peatón.");
+
+            // Al despejarse el peatón, el temporizador se reanuda y el coche acelera hasta +5 km/h (55 km/h)
+            float maxSpeedKmhAfterClear = 0f;
+            for (int t = 80; t < 240; t++)
+            {
+                occupancy.Rebuild(new[] { ego }, TrafficBusSnapshot.Invalid);
+                TrafficDriveCommand cmd = brain.EvaluateTick(ego, TrafficBusSnapshot.Invalid, occupancy, tuning, rng, dt, t);
+                brain.AdvanceVehicleAlongPath(ego, cmd.TargetSpeedMps * dt, tuning, rng);
+
+                float speedKmh = ego.CurrentSpeedMps * 3.6f;
+                if (speedKmh > maxSpeedKmhAfterClear)
+                {
+                    maxSpeedKmhAfterClear = speedKmh;
+                }
+            }
+
+            Assert.That(ego.HornUrgeRemainingSeconds, Is.LessThan(initialUrgeSeconds),
+                "Al despejarse el peatón, HornUrgeRemainingSeconds debe descontarse.");
+            Assert.That(maxSpeedKmhAfterClear, Is.GreaterThanOrEqualTo(54.0f),
+                "Al despejarse el paso debe acelerar aprovechando el bono +5 km/h de HornUrge.");
+            Assert.That(maxSpeedKmhAfterClear, Is.LessThanOrEqualTo(55.5f),
+                "No debe rebasar el límite +5 km/h.");
+        }
     }
 }

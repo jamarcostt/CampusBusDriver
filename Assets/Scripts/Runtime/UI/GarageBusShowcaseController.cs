@@ -26,8 +26,16 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Si está activo, el autobús gira suavemente mientras es visible en Play Mode.")]
         [SerializeField] private bool _rotateInPlayMode = true;
 
+        [Tooltip("Rapidez con la que la inercia tras soltar el arrastre converge a la velocidad automática por defecto.")]
+        [SerializeField] private float _autoRotateBlendSpeed = 4.5f;
+
+        private static readonly CosmeticItemDefinition DefaultFallbackPaint =
+            CosmeticCatalog.CreateDefault().GetDefaultEquipped(CosmeticCategory.BusPaint);
+
         private CareerState _boundCareer;
         private IPlayerCosmeticLoadout _boundLoadout;
+        private bool _isManualDragActive;
+        private float _currentAutoRotateSpeed;
 
         /// <summary>Visualizador de cosméticos enlazado al autobús de exhibición.</summary>
         public BusCosmeticsVisualizer CosmeticsVisualizer => _cosmeticsVisualizer;
@@ -57,12 +65,23 @@ namespace CampusBusDriver.Runtime.UI
 
         private void Awake()
         {
+            _currentAutoRotateSpeed = _rotateSpeedDegreesPerSecond;
             ResolveReferences();
+        }
+
+        private void Start()
+        {
+            RefreshVisuals();
         }
 
         private void Update()
         {
-            if (!Application.isPlaying || !_rotateInPlayMode || _showcaseRoot == null)
+            if (!Application.isPlaying || _isManualDragActive)
+            {
+                return;
+            }
+
+            if (!_rotateInPlayMode || _showcaseRoot == null)
             {
                 return;
             }
@@ -72,12 +91,18 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
-            if (Mathf.Approximately(_rotateSpeedDegreesPerSecond, 0f))
+            float dt = Time.unscaledDeltaTime;
+            _currentAutoRotateSpeed = Mathf.Lerp(
+                _currentAutoRotateSpeed,
+                _rotateSpeedDegreesPerSecond,
+                1f - Mathf.Exp(-_autoRotateBlendSpeed * dt));
+
+            if (Mathf.Abs(_currentAutoRotateSpeed) <= 0.001f)
             {
                 return;
             }
 
-            _showcaseRoot.Rotate(Vector3.up, _rotateSpeedDegreesPerSecond * Time.unscaledDeltaTime, Space.Self);
+            _showcaseRoot.Rotate(Vector3.up, _currentAutoRotateSpeed * dt, Space.Self);
         }
 
         private void OnDestroy()
@@ -98,6 +123,27 @@ namespace CampusBusDriver.Runtime.UI
             _rotateSpeedDegreesPerSecond = rotateSpeedDegreesPerSecond;
             ResolveReferences();
             RefreshVisuals();
+        }
+
+        /// <summary>
+        /// Notifica si el usuario está arrastrando manualmente la vista del autobús para pausar la rotación automática.
+        /// </summary>
+        public void SetManualDragActive(bool isDragging)
+        {
+            _isManualDragActive = isDragging;
+            if (isDragging)
+            {
+                _currentAutoRotateSpeed = 0f;
+            }
+        }
+
+        /// <summary>
+        /// Finaliza el arrastre manual transfiriendo la velocidad de inercia actual para converger sin pausas hacia el giro por defecto.
+        /// </summary>
+        public void ReleaseManualDragWithInertia(float releaseVelocityDegPerSec)
+        {
+            _isManualDragActive = false;
+            _currentAutoRotateSpeed = releaseVelocityDegPerSec;
         }
 
         /// <summary>
@@ -164,6 +210,12 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             IPlayerCosmeticLoadout loadout = _boundLoadout ?? _boundCareer?.Economy?.Cosmetics;
+            if (loadout == null)
+            {
+                _cosmeticsVisualizer.ApplyCosmetics(DefaultFallbackPaint, null);
+                return;
+            }
+
             _cosmeticsVisualizer.ApplyLoadout(loadout);
         }
 

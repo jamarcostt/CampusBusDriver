@@ -143,6 +143,14 @@ namespace CampusBusDriver.Core.Traffic.Simulation
         public float PedestrianWaitingLookaheadMeters { get; }
         public float PedestrianConeLateralMarginMeters { get; }
 
+        // Claxon y urgencia de despeje
+        public float HornUrgeDurationSeconds { get; }
+        public float HornUrgeAccelerationMultiplier { get; }
+        public float HornMinRangeMeters { get; }
+        public float HornMaxRangeMeters { get; }
+        public float HornSpeedRangeSeconds { get; }
+        public float HornUrgeSpeedBonusKmh { get; }
+
         public TrafficSimulationTuning(
             int maxActiveVehicles = 17,
             int targetActiveVehicles = 13,
@@ -249,7 +257,13 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             float pedestrianTrajectoryLookaheadStep1Meters = 1.4f,
             float pedestrianTrajectoryLookaheadStep2Meters = 2.8f,
             float pedestrianWaitingLookaheadMeters = 1.2f,
-            float pedestrianConeLateralMarginMeters = 1.05f)
+            float pedestrianConeLateralMarginMeters = 1.05f,
+            float hornUrgeDurationSeconds = 9.0f,
+            float hornUrgeAccelerationMultiplier = 1.45f,
+            float hornMinRangeMeters = 22f,
+            float hornMaxRangeMeters = 75f,
+            float hornSpeedRangeSeconds = 2.6f,
+            float hornUrgeSpeedBonusKmh = 5.0f)
         {
             MaxActiveVehicles = maxActiveVehicles;
             TargetActiveVehicles = targetActiveVehicles;
@@ -357,6 +371,12 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             PedestrianTrajectoryLookaheadStep2Meters = pedestrianTrajectoryLookaheadStep2Meters < 0f ? 0f : pedestrianTrajectoryLookaheadStep2Meters;
             PedestrianWaitingLookaheadMeters = pedestrianWaitingLookaheadMeters < 0f ? 0f : pedestrianWaitingLookaheadMeters;
             PedestrianConeLateralMarginMeters = pedestrianConeLateralMarginMeters < 0.2f ? 0.2f : pedestrianConeLateralMarginMeters;
+            HornUrgeDurationSeconds = hornUrgeDurationSeconds < 0f ? 0f : hornUrgeDurationSeconds;
+            HornUrgeAccelerationMultiplier = hornUrgeAccelerationMultiplier < 1f ? 1f : hornUrgeAccelerationMultiplier;
+            HornMinRangeMeters = hornMinRangeMeters < 1f ? 1f : hornMinRangeMeters;
+            HornMaxRangeMeters = Math.Max(HornMinRangeMeters, hornMaxRangeMeters);
+            HornSpeedRangeSeconds = hornSpeedRangeSeconds < 0f ? 0f : hornSpeedRangeSeconds;
+            HornUrgeSpeedBonusKmh = hornUrgeSpeedBonusKmh < 0f ? 0f : hornUrgeSpeedBonusKmh;
         }
 
         public TrafficSimulationTuning WithEventModifiers(
@@ -477,7 +497,13 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 pedestrianTrajectoryLookaheadStep1Meters: PedestrianTrajectoryLookaheadStep1Meters,
                 pedestrianTrajectoryLookaheadStep2Meters: PedestrianTrajectoryLookaheadStep2Meters,
                 pedestrianWaitingLookaheadMeters: PedestrianWaitingLookaheadMeters,
-                pedestrianConeLateralMarginMeters: PedestrianConeLateralMarginMeters);
+                pedestrianConeLateralMarginMeters: PedestrianConeLateralMarginMeters,
+                hornUrgeDurationSeconds: HornUrgeDurationSeconds,
+                hornUrgeAccelerationMultiplier: HornUrgeAccelerationMultiplier,
+                hornMinRangeMeters: HornMinRangeMeters,
+                hornMaxRangeMeters: HornMaxRangeMeters,
+                hornSpeedRangeSeconds: HornSpeedRangeSeconds,
+                hornUrgeSpeedBonusKmh: HornUrgeSpeedBonusKmh);
         }
     }
 }

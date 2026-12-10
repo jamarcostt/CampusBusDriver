@@ -214,11 +214,11 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
                 inputReader.SetDirectInputs(1.0f, 0.0f, 0.0f, false);
 
-                // A 29 km/h (cerca del objetivo de 30 km/h) con limitador ON: atenúa el par motor (~40%)
-                rb.linearVelocity = Vector3.forward * (29f / 3.6f);
+                // A 29.5 km/h (dentro de la ventana de 1.0 km/h del objetivo de 30 km/h) con limitador ON: atenúa el par motor (~50%)
+                rb.linearVelocity = Vector3.forward * (29.5f / 3.6f);
                 applyDriveMethod.Invoke(controller, null);
-                float limitedTorqueAt29 = controller.LastAppliedMotorTorque;
-                Assert.That(limitedTorqueAt29, Is.GreaterThan(0f));
+                float limitedTorqueAt29_5 = controller.LastAppliedMotorTorque;
+                Assert.That(limitedTorqueAt29_5, Is.GreaterThan(0f));
 
                 // A 30.5 km/h con limitador ON: corta el par motor a 0 para no superar el límite
                 rb.linearVelocity = Vector3.forward * (30.5f / 3.6f);
@@ -230,11 +230,11 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 Assert.That(session.IsSpeedLimiterEnabled, Is.False);
                 Assert.That(controller.SpeedLimiterEnabled, Is.False);
 
-                // A 29 km/h con limitador OFF: par motor completo (> que atenuado)
-                rb.linearVelocity = Vector3.forward * (29f / 3.6f);
+                // A 29.5 km/h con limitador OFF: par motor completo (> que atenuado)
+                rb.linearVelocity = Vector3.forward * (29.5f / 3.6f);
                 applyDriveMethod.Invoke(controller, null);
-                float unlimitedTorqueAt29 = controller.LastAppliedMotorTorque;
-                Assert.That(unlimitedTorqueAt29, Is.GreaterThan(limitedTorqueAt29));
+                float unlimitedTorqueAt29_5 = controller.LastAppliedMotorTorque;
+                Assert.That(unlimitedTorqueAt29_5, Is.GreaterThan(limitedTorqueAt29_5));
 
                 // A 30.5 km/h con limitador OFF: mantiene par motor positivo para superar los 30 km/h
                 rb.linearVelocity = Vector3.forward * (30.5f / 3.6f);

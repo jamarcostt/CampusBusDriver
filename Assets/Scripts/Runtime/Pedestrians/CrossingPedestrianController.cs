@@ -58,6 +58,9 @@ namespace CampusBusDriver.Runtime.Pedestrians
         /// <summary>Indica si el cruce único actual ha finalizado.</summary>
         public bool IsCompleted => _model != null && _model.IsCompleted;
 
+        /// <summary>Indica si el peatón está apresurando el cruce tras escuchar el claxon.</summary>
+        public bool IsHurrying => _model != null && _model.IsHurrying;
+
         /// <summary>Punto de destino actual según el sentido de cruce.</summary>
         public Vector3 DestinationPoint => _model != null && !_model.MovingToEnd ? _startPoint : _endPoint;
 
@@ -222,6 +225,20 @@ namespace CampusBusDriver.Runtime.Pedestrians
             }
         }
 
+        /// <summary>
+        /// Notifica al peatón que el autobús ha tocado el claxon para que apresure el cruce o espere en el bordillo.
+        /// </summary>
+        public bool NotifyHorn(float speedMultiplier = 2.3f, float curbDelaySeconds = 1.8f)
+        {
+            bool triggered = _model != null && _model.TriggerHornHurry(speedMultiplier, curbDelaySeconds);
+            if (_visual != null)
+            {
+                _visual.WalkCycleSpeedMultiplier = IsHurrying ? 2.0f : 1.0f;
+            }
+
+            return triggered;
+        }
+
         private void OnTriggerEnter(Collider other)
         {
             BusController bus = other.GetComponent<BusController>() ?? other.GetComponentInParent<BusController>();
@@ -292,6 +309,7 @@ namespace CampusBusDriver.Runtime.Pedestrians
             {
                 _visual.SetMoving(_model.Phase == PedestrianCrossingPhase.Crossing);
                 _visual.SetKnockedDown(_model.Phase == PedestrianCrossingPhase.KnockedDown);
+                _visual.WalkCycleSpeedMultiplier = IsHurrying ? 2.0f : 1.0f;
             }
         }
 

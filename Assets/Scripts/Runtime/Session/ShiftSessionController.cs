@@ -288,9 +288,10 @@ namespace CampusBusDriver.Runtime.Session
         public DailyEventDefinition ActiveDailyEvent => _activeDailyEvent ?? DailyEventDefinition.None;
 
         /// <summary>Límite efectivo de velocidad en km/h aplicando el ajuste del evento diario.</summary>
-        public double EffectiveSpeedingLimitKmh => _gameplayTuning != null
-            ? Math.Max(10.0, _gameplayTuning.Shift.SpeedingLimitKmh + ActiveDailyEvent.SpeedLimitOffsetKmh)
-            : 50.0;
+        public double EffectiveSpeedingLimitKmh => BusRoadSpeedLimitResolver.ComputeEffectiveBusLimitKmh(
+            _gameplayTuning != null ? (float)_gameplayTuning.Shift.SpeedingLimitKmh : 50f,
+            (float)ActiveDailyEvent.SpeedLimitOffsetKmh,
+            BusRoadSpeedLimitResolver.DefaultBusSpeedBonusKmh);
 
         /// <summary>Multiplicador de actividad peatonal del evento diario activo.</summary>
         public double PedestrianActivityMultiplier => ActiveDailyEvent.PedestrianActivityMultiplier;
@@ -342,10 +343,77 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Indica si el cierre de ruta en LC-01 está esperando finalización.</summary>
         public bool IsReturnClosureAwaitingFinish => _returnClosureAwaitingFinish;
 
+        /// <summary>Total de pasajeros transportados en la jornada actual.</summary>
+        public int TotalPassengersTransported => _passengerLedger?.TotalTransported ?? 0;
+
+        /// <summary>Objetivo de pasajeros de la jornada actual.</summary>
+        public int PassengerObjective => _passengerLedger?.Objective ?? 0;
+
+        /// <summary>Número total de paradas configuradas en la ruta activa.</summary>
+        public int TotalRouteStopsCount => _route != null && _route.Stops != null ? _route.Stops.Count : 0;
+
+        /// <summary>Número de paradas restantes hasta completar la ruta (incluyendo el cierre en LC-01).</summary>
+        public int RemainingStopsCount
+        {
+            get
+            {
+                if (_route == null || _route.Stops == null || _route.Stops.Count == 0)
+                {
+                    return 0;
+                }
+
+                if (_completedRouteEarly)
+                {
+                    return 0;
+                }
+
+                if (_hasReachedReturnLeg && NextExpectedStopIndex == 0)
+                {
+                    return 1;
+                }
+
+                int count = _route.Stops.Count;
+                int remaining = (count - NextExpectedStopIndex) + 1;
+                return Mathf.Clamp(remaining, 0, count);
+            }
+        }
+
+        /// <summary>Delta de reputación proyectado en vivo durante la jornada en curso.</summary>
+        public double LiveReputationDelta
+        {
+            get
+            {
+                if (_gameplayTuning == null)
+                {
+                    return 0.0;
+                }
+
+                IncidentTally incidents = _incidentLog != null ? _incidentLog.Tally : default;
+                double redZoneSeconds = _stressMeter != null ? _stressMeter.RedZoneSeconds : 0.0;
+                double remainingGameMinutes = _shiftClock != null ? _shiftClock.RemainingGameMinutes : 0.0;
+                double totalShiftGameMinutes = _shiftClock != null ? _shiftClock.Schedule.DurationGameMinutes : 0.0;
+
+                var inputs = new ReputationInputs(
+                    TotalPassengersTransported,
+                    PassengerObjective,
+                    incidents,
+                    redZoneSeconds,
+                    ActiveDailyEvent.ReputationDelta,
+                    routeCompleted: _completedRouteEarly,
+                    remainingGameMinutes: remainingGameMinutes,
+                    totalShiftGameMinutes: totalShiftGameMinutes);
+
+                return ReputationEngine.EvaluateInProgressDelta(inputs, _gameplayTuning);
+            }
+        }
+
         /// <summary>Indica si hay pasajeros a bordo que deban bajar en la siguiente parada esperada.</summary>
         public bool HasPassengersAlightingAtNextStop() =>
             _passengerLedger != null &&
             _passengerLedger.CountAlightingAt(NextExpectedStopIndex, includeOverdue: true, isReturnClosure: IsNextStopReturnClosure) > 0;
+
+        /// <summary>Límite de velocidad base de la vía actual sin bonificación ni evento en km/h.</summary>
+        public float CurrentBaseRoadSpeedLimitKmh => _currentBaseRoadSpeedLimitKmh;
 
         /// <summary>Límite de velocidad efectivo de la vía actual en km/h.</summary>
         public float CurrentRoadSpeedLimitKmh { get; private set; }
@@ -609,7 +677,7 @@ namespace CampusBusDriver.Runtime.Session
             }
             else if (_useVariableShiftSchedule)
             {
-                activeSchedule = ShiftSchedule.SelectVariableSchedule(_daySeed ^ 0x5A3C1, _gameplayTuning.Shift);
+                activeSchedule = ShiftSchedule.SelectVariableScheduleForDay(_daySeed, _gameplayTuning.Shift);
             }
             else
             {
@@ -695,7 +763,7 @@ namespace CampusBusDriver.Runtime.Session
 
             if (_trafficNetworkAsset == null)
             {
-                TrafficNetworkSceneAnchor networkAnchor = FindAnyObjectByType<TrafficNetworkSceneAnchor>();
+                TrafficNetworkSceneAnchor networkAnchor = FindAnyObjectByType<TrafficNetworkSceneAnchor>(FindObjectsInactive.Include);
                 if (networkAnchor != null)
                 {
                     _trafficNetworkAsset = networkAnchor.NetworkAsset;
@@ -706,7 +774,10 @@ namespace CampusBusDriver.Runtime.Session
             IReadOnlyList<TrafficLaneDefinition> lanes = _trafficNetworkAsset != null
                 ? _trafficNetworkAsset.ToCoreGraph().Lanes
                 : Array.Empty<TrafficLaneDefinition>();
-            _roadSpeedLimitResolver = new BusRoadSpeedLimitResolver(lanes, fallbackSpeedLimit);
+            _roadSpeedLimitResolver = new BusRoadSpeedLimitResolver(
+                lanes,
+                fallbackSpeedLimit,
+                BusRoadSpeedLimitResolver.DefaultBusSpeedBonusKmh);
             _speedLimitTracker = new SpeedLimitComplianceTracker();
 
             IsSpeedLimiterEnabled = true;
@@ -714,12 +785,14 @@ namespace CampusBusDriver.Runtime.Session
             SecondsSinceLeftStop = 0f;
             _speedingTimer = 0f;
             _currentBaseRoadSpeedLimitKmh = fallbackSpeedLimit;
-            CurrentRoadSpeedLimitKmh = Mathf.Max(
-                BusRoadSpeedLimitResolver.MinEffectiveSpeedLimitKmh,
-                fallbackSpeedLimit + (float)ActiveDailyEvent.SpeedLimitOffsetKmh);
+            CurrentRoadSpeedLimitKmh = BusRoadSpeedLimitResolver.ComputeEffectiveBusLimitKmh(
+                fallbackSpeedLimit,
+                (float)ActiveDailyEvent.SpeedLimitOffsetKmh,
+                BusRoadSpeedLimitResolver.DefaultBusSpeedBonusKmh);
 
             if (_busController != null)
             {
+                ResolveCurrentRoadSpeedLimit();
                 _busController.SpeedLimiterEnabled = true;
                 _busController.SpeedLimiterTargetKmh = CurrentRoadSpeedLimitKmh;
             }
@@ -747,6 +820,7 @@ namespace CampusBusDriver.Runtime.Session
                 SecondsSinceLeftStop = 0f;
                 _speedingTimer = 0f;
                 _speedLimitTracker?.Reset();
+                ResolveCurrentRoadSpeedLimit();
                 if (_busController != null)
                 {
                     _busController.SpeedLimiterEnabled = true;
@@ -1148,6 +1222,11 @@ namespace CampusBusDriver.Runtime.Session
 
             if (!IsShiftActive)
             {
+                if (!IsShiftFinished)
+                {
+                    ResolveCurrentRoadSpeedLimit();
+                }
+
                 return;
             }
 
@@ -1178,21 +1257,7 @@ namespace CampusBusDriver.Runtime.Session
             IsCurrentlySpeeding = false;
             if (_busController != null && _gameplayTuning != null)
             {
-                if (_roadSpeedLimitResolver != null)
-                {
-                    Vector3 busPos = _busController.transform.position;
-                    Vector3 busFwd = _busController.transform.forward;
-                    RoadSpeedLimitSample limitSample = _roadSpeedLimitResolver.Resolve(
-                        busPos.x,
-                        busPos.z,
-                        busFwd.x,
-                        busFwd.z,
-                        (float)ActiveDailyEvent.SpeedLimitOffsetKmh,
-                        _currentBaseRoadSpeedLimitKmh);
-                    _currentBaseRoadSpeedLimitKmh = limitSample.BaseLimitKmh;
-                    CurrentRoadSpeedLimitKmh = limitSample.EffectiveLimitKmh;
-                    _busController.SpeedLimiterTargetKmh = CurrentRoadSpeedLimitKmh;
-                }
+                ResolveCurrentRoadSpeedLimit();
 
                 double speedKmh = _busController.CurrentSpeedKmh;
                 bool isSpeeding = _speedLimitTracker != null
@@ -1864,6 +1929,27 @@ namespace CampusBusDriver.Runtime.Session
         {
             _useVariableShiftSchedule = useVariableSchedule;
             _overrideShiftStartMinutes = overrideStartMinutes;
+        }
+
+        private void ResolveCurrentRoadSpeedLimit()
+        {
+            if (_busController == null || _roadSpeedLimitResolver == null)
+            {
+                return;
+            }
+
+            Vector3 busPos = _busController.transform.position;
+            Vector3 busFwd = _busController.transform.forward;
+            RoadSpeedLimitSample limitSample = _roadSpeedLimitResolver.Resolve(
+                busPos.x,
+                busPos.z,
+                busFwd.x,
+                busFwd.z,
+                (float)ActiveDailyEvent.SpeedLimitOffsetKmh,
+                _currentBaseRoadSpeedLimitKmh);
+            _currentBaseRoadSpeedLimitKmh = limitSample.BaseLimitKmh;
+            CurrentRoadSpeedLimitKmh = limitSample.EffectiveLimitKmh;
+            _busController.SpeedLimiterTargetKmh = CurrentRoadSpeedLimitKmh;
         }
 
         /// <summary>

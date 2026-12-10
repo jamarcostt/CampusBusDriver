@@ -31,6 +31,7 @@ namespace CampusBusDriver.Core.Traffic.Simulation
         public TrafficOccupancyIndex Occupancy { get; }
         public TrafficAgentBrain Brain { get; }
         public TrafficSpawnerPlanner Spawner { get; }
+        private IReadOnlyList<TrafficVehicleState> _lastActiveVehicles;
 
         public TrafficSimulationStepCoordinator(TrafficNetworkGraph graph, TrafficSimulationTuning tuning = null)
         {
@@ -65,6 +66,7 @@ namespace CampusBusDriver.Core.Traffic.Simulation
         {
             if (despawnEvents != null) despawnEvents.Clear();
             if (spawnCandidates != null) spawnCandidates.Clear();
+            _lastActiveVehicles = activeVehicles;
 
             Occupancy.Rebuild(
                 activeVehicles,
@@ -118,6 +120,144 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                     rng,
                     spawnCandidates);
             }
+        }
+
+        public int NotifyBusHorn(TrafficBusSnapshot bus, float rangeMeters, float urgeDurationSeconds)
+        {
+            return NotifyBusHorn(_lastActiveVehicles, bus, rangeMeters, urgeDurationSeconds);
+        }
+
+        public int NotifyBusHorn(
+            IReadOnlyList<TrafficVehicleState> activeVehicles,
+            TrafficBusSnapshot bus,
+            float rangeMeters,
+            float urgeDurationSeconds)
+        {
+            if (!bus.IsValid || activeVehicles == null || rangeMeters <= 0f || urgeDurationSeconds <= 0f)
+            {
+                return 0;
+            }
+
+            TrafficPoint3 busFwd = bus.ForwardXZ.NormalizedXZ();
+            if (busFwd.LengthSquared <= 1e-6f)
+            {
+                return 0;
+            }
+
+            string busLaneId = null;
+            float bestLaneSqrDist = 6.0f * 6.0f;
+            IReadOnlyList<TrafficLaneDefinition> lanes = Graph.Lanes;
+            if (lanes != null)
+            {
+                for (int i = 0; i < lanes.Count; i++)
+                {
+                    TrafficLaneDefinition lane = lanes[i];
+                    if (!PathEvaluator.TryProjectPointToLane(lane, bus.Position, out float distAlong, out _, out float sqrDistXZ))
+                    {
+                        continue;
+                    }
+
+                    if (sqrDistXZ > bestLaneSqrDist)
+                    {
+                        continue;
+                    }
+
+                    TrafficLaneSample sample = PathEvaluator.SampleLaneAtDistance(lane, distAlong);
+                    if (TrafficPoint3.DotXZ(busFwd, sample.ForwardXZ.NormalizedXZ()) < 0.45f)
+                    {
+                        continue;
+                    }
+
+                    bestLaneSqrDist = sqrDistXZ;
+                    busLaneId = lane.LaneId;
+                }
+            }
+
+            IReadOnlyList<TrafficLaneTransition> busOutgoing = !string.IsNullOrEmpty(busLaneId)
+                ? Graph.GetOutgoingTransitions(busLaneId)
+                : null;
+
+            int notifiedCount = 0;
+            for (int i = 0; i < activeVehicles.Count; i++)
+            {
+                TrafficVehicleState state = activeVehicles[i];
+                if (state == null || (state.Mode != TrafficAgentMode.Driving && state.Mode != TrafficAgentMode.Yielding))
+                {
+                    continue;
+                }
+
+                TrafficPoint3 delta = state.Position - bus.Position;
+                float forwardDist = TrafficPoint3.DotXZ(delta, busFwd);
+                if (forwardDist <= 0f || forwardDist > rangeMeters)
+                {
+                    continue;
+                }
+
+                TrafficPoint3 carFwd = state.ForwardXZ.NormalizedXZ();
+                if (TrafficPoint3.DotXZ(busFwd, carFwd) < 0.45f)
+                {
+                    continue;
+                }
+
+                float lateralDist = delta.X * (-busFwd.Z) + delta.Z * busFwd.X;
+                bool sameOrContinuation = IsOnBusLaneOrContinuation(state, busLaneId, busOutgoing);
+                if (!sameOrContinuation && Math.Abs(lateralDist) > 2.8f)
+                {
+                    continue;
+                }
+
+                state.HornUrgeRemainingSeconds = Math.Max(state.HornUrgeRemainingSeconds, urgeDurationSeconds);
+                notifiedCount++;
+            }
+
+            return notifiedCount;
+        }
+
+        private static bool IsOnBusLaneOrContinuation(
+            TrafficVehicleState state,
+            string busLaneId,
+            IReadOnlyList<TrafficLaneTransition> busOutgoing)
+        {
+            if (string.IsNullOrEmpty(busLaneId))
+            {
+                return false;
+            }
+
+            if (string.Equals(state.CurrentLaneId, busLaneId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (state.ActiveTransition != null &&
+                string.Equals(state.ActiveTransition.FromLaneId, busLaneId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (busOutgoing != null)
+            {
+                for (int i = 0; i < busOutgoing.Count; i++)
+                {
+                    TrafficLaneTransition transition = busOutgoing[i];
+                    if (transition == null)
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(state.CurrentLaneId, transition.ToLaneId, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+
+                    if (state.ActiveTransition != null &&
+                        string.Equals(state.ActiveTransition.FromLaneId, transition.ToLaneId, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
     }
 }

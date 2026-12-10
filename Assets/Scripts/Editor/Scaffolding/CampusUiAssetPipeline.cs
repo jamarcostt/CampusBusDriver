@@ -403,10 +403,10 @@ namespace CampusBusDriver.Editor.Scaffolding
             var dialPixels = new Color32[size * size];
             var arcPixels = new Color32[size * size];
 
-            Color dialBgColor = new Color(0x16 / 255f, 0x1D / 255f, 0x28 / 255f, 0.94f);
-            Color outerRingColor = new Color(0x2D / 255f, 0x37 / 255f, 0x48 / 255f, 1f);
-            Color trackColor = new Color(0x27 / 255f, 0x2F / 255f, 0x3C / 255f, 1f);
-            Color tickColor = new Color(0x70 / 255f, 0x77 / 255f, 0x82 / 255f, 1f);
+            Color dialBgColor = new Color(0x11 / 255f, 0x11 / 255f, 0x13 / 255f, 0.94f);
+            Color outerRingColor = new Color(0x2E / 255f, 0x2E / 255f, 0x32 / 255f, 1f);
+            Color trackColor = new Color(0x22 / 255f, 0x22 / 255f, 0x25 / 255f, 1f);
+            Color tickColor = new Color(0x7A / 255f, 0x7A / 255f, 0x80 / 255f, 1f);
 
             var tickDirs = new Vector2[tickCount];
             for (int i = 0; i < tickCount; i++)
@@ -517,6 +517,16 @@ namespace CampusBusDriver.Editor.Scaffolding
             {
                 skins[arcFileName] = arcSprite;
             }
+        }
+
+        public static string RegenerateSpeedometerDialTextureOnly()
+        {
+            EnsureFolder(TexturesDir);
+            var skins = new Dictionary<string, Sprite>(StringComparer.Ordinal);
+            GenerateAndImportSpeedometerSprites(skins);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            return $"{{\"ok\":true,\"regenerated\":{skins.Count},\"dial\":\"{TexturesDir}/Tex_Speedo_Dial.png\",\"arc\":\"{TexturesDir}/Tex_Speedo_ArcMask.png\"}}";
         }
 
         private static Sprite SaveAndImportSpriteTexture(Texture2D texture, string assetPath)

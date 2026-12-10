@@ -270,6 +270,95 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
             Assert.That(engine.Evaluate(50.0, routeNotCompleted).TimeBonusComponent, Is.EqualTo(0.0).Within(Tolerance));
         }
 
+        [Test]
+        public void EvaluateInProgressDelta_StartsAtZeroOnNormalDayWithoutPenalizingPendingPassengers()
+        {
+            var inputs = new ReputationInputs(
+                passengersTransported: 0,
+                passengerObjective: 20,
+                incidents: IncidentTally.Empty,
+                redZoneSeconds: 0.0,
+                dailyEventReputationDelta: 0.0,
+                routeCompleted: false,
+                remainingGameMinutes: 180.0,
+                totalShiftGameMinutes: 180.0);
+
+            double delta = ReputationEngine.EvaluateInProgressDelta(inputs, GameplayTuning.Default);
+            Assert.That(delta, Is.EqualTo(0.0).Within(Tolerance));
+        }
+
+        [Test]
+        public void EvaluateInProgressDelta_IncludesDailyEventModifier_AndDropsOnCollisionOrRedZoneStress()
+        {
+            var eventOnlyInputs = new ReputationInputs(
+                passengersTransported: 5,
+                passengerObjective: 20,
+                incidents: IncidentTally.Empty,
+                redZoneSeconds: 0.0,
+                dailyEventReputationDelta: 1.5);
+
+            double eventDelta = ReputationEngine.EvaluateInProgressDelta(eventOnlyInputs, GameplayTuning.Default);
+            Assert.That(eventDelta, Is.EqualTo(1.5).Within(Tolerance));
+
+            var collisionInputs = new ReputationInputs(
+                passengersTransported: 5,
+                passengerObjective: 20,
+                incidents: IncidentTally.Empty.WithCollision(),
+                redZoneSeconds: 0.0,
+                dailyEventReputationDelta: 0.0);
+
+            double collisionDelta = ReputationEngine.EvaluateInProgressDelta(collisionInputs, GameplayTuning.Default);
+            Assert.That(collisionDelta, Is.LessThan(0.0));
+
+            var redZoneInputs = new ReputationInputs(
+                passengersTransported: 5,
+                passengerObjective: 20,
+                incidents: IncidentTally.Empty,
+                redZoneSeconds: 15.0,
+                dailyEventReputationDelta: 0.0);
+
+            double redZoneDelta = ReputationEngine.EvaluateInProgressDelta(redZoneInputs, GameplayTuning.Default);
+            Assert.That(redZoneDelta, Is.LessThan(0.0));
+        }
+
+        [Test]
+        public void EvaluateInProgressDelta_AwardsPassengerBonusOnceObjectiveIsMet_AndRespectsClamps()
+        {
+            var objectiveMetInputs = new ReputationInputs(
+                passengersTransported: 10,
+                passengerObjective: 10,
+                incidents: IncidentTally.Empty,
+                redZoneSeconds: 0.0,
+                dailyEventReputationDelta: 0.0);
+
+            double metDelta = ReputationEngine.EvaluateInProgressDelta(objectiveMetInputs, GameplayTuning.Default);
+            Assert.That(metDelta, Is.GreaterThan(0.0));
+            Assert.That(metDelta, Is.EqualTo(GameplayTuning.Default.Reputation.ObjectiveMetBaseBonus).Within(Tolerance));
+
+            var extremeNegative = new ReputationInputs(
+                passengersTransported: 0,
+                passengerObjective: 10,
+                incidents: IncidentTally.Empty.WithCollision(10),
+                redZoneSeconds: 120.0,
+                dailyEventReputationDelta: -5.0);
+
+            double minClamped = ReputationEngine.EvaluateInProgressDelta(extremeNegative, GameplayTuning.Default);
+            Assert.That(minClamped, Is.EqualTo(-12.0).Within(Tolerance));
+
+            var extremePositive = new ReputationInputs(
+                passengersTransported: 30,
+                passengerObjective: 10,
+                incidents: IncidentTally.Empty,
+                redZoneSeconds: 0.0,
+                dailyEventReputationDelta: 8.0,
+                routeCompleted: true,
+                remainingGameMinutes: 90.0,
+                totalShiftGameMinutes: 180.0);
+
+            double maxClamped = ReputationEngine.EvaluateInProgressDelta(extremePositive, GameplayTuning.Default);
+            Assert.That(maxClamped, Is.EqualTo(12.0).Within(Tolerance));
+        }
+
         private static ReputationTuning CustomReputation(
             double? shortfallPenaltyPoints = null,
             double? objectiveMetBaseBonus = null,

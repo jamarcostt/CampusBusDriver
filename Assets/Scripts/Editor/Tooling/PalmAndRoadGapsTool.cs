@@ -590,6 +590,12 @@ namespace CampusBusDriver.Editor.Tooling
             btnSettingsGo.transform.SetSiblingIndex(btnHelpTf.GetSiblingIndex() + 1);
             SetRectTopCenter(btnSettingsGo.GetComponent<RectTransform>(), new Vector2(0f, -424f), new Vector2(416f, 62f));
             ApplyPaperOutlineButtonStyle(btnSettingsGo, "AJUSTES", CampusBusDriver.Runtime.UI.LabelTone.OnPaper, theme);
+            if (theme != null)
+            {
+                var settingsHoverAnim = btnSettingsGo.GetComponent<CampusBusDriver.Runtime.UI.Components.UiButtonHoverAnimator>()
+                    ?? btnSettingsGo.AddComponent<CampusBusDriver.Runtime.UI.Components.UiButtonHoverAnimator>();
+                settingsHoverAnim.Configure(theme);
+            }
             var btnSettingsComp = btnSettingsGo.GetComponent<UnityEngine.UI.Button>();
 
             // 3. Btn_Restart: borde rojo y texto rojo (estilo de Btn_Abandon original = LabelTone.Alert)
@@ -607,6 +613,13 @@ namespace CampusBusDriver.Editor.Tooling
 
             var abandonThemedBtn = btnAbandonGo.GetComponent<CampusBusDriver.Runtime.UI.Components.ThemedButton>();
             if (abandonThemedBtn != null) UnityEngine.Object.DestroyImmediate(abandonThemedBtn);
+
+            if (theme != null)
+            {
+                var abandonHoverAnim = btnAbandonGo.GetComponent<CampusBusDriver.Runtime.UI.Components.UiButtonHoverAnimator>()
+                    ?? btnAbandonGo.AddComponent<CampusBusDriver.Runtime.UI.Components.UiButtonHoverAnimator>();
+                abandonHoverAnim.Configure(theme);
+            }
 
             var btnAbandonImg = btnAbandonGo.GetComponent<UnityEngine.UI.Image>();
             if (btnAbandonImg != null) btnAbandonImg.color = Color.white;
@@ -662,6 +675,9 @@ namespace CampusBusDriver.Editor.Tooling
             GameObject settingsCardGo = UnityEngine.Object.Instantiate(cardTicketTf.gameObject, pausePanelTf, false);
             settingsCardGo.name = "Card_PauseSettings";
             settingsCardGo.SetActive(false);
+            Transform clonedTopStripe = settingsCardGo.transform.Find("TopStripe");
+            if (clonedTopStripe != null)
+                UnityEngine.Object.DestroyImmediate(clonedTopStripe.gameObject);
             var settingsCardRt = settingsCardGo.GetComponent<RectTransform>();
             if (settingsCardRt != null)
             {

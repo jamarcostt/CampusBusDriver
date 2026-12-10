@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TMPro;
 using UnityEditor;
@@ -14,6 +16,8 @@ using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Persistence;
 using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Core.Reputation;
+using CampusBusDriver.Core.Shift;
+using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Input;
@@ -729,10 +733,21 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             CareerState career = mainMenu.CreateAndSelectProfile("Clara Montaña");
             Assert.That(career, Is.Not.Null);
             Assert.That(AnnualCalendarSchedule.GetCurrentMonthIndex(career.Calendar), Is.EqualTo(1));
-            Assert.That(nextShiftSummaryText.text, Does.Contain("09:00 - 12:00"));
+
+            AnnualMonthView januaryView = AnnualCalendarSchedule.BuildMonth(career.Calendar, career.BaseSeed, 1);
+            Assert.That(januaryView.IsCurrentMonth, Is.True);
+            AnnualDayCell firstWorkday = januaryView.Cells[0];
+            Assert.That(firstWorkday.IsWorkday, Is.True);
+            Assert.That(firstWorkday.AssignedSchedule.HasValue, Is.True);
+            ShiftSchedule expectedDay0Schedule = ShiftSchedule.SelectVariableScheduleForDay(
+                firstWorkday.DaySeed,
+                ShiftTuning.Default);
+            Assert.That(firstWorkday.AssignedSchedule.Value, Is.EqualTo(expectedDay0Schedule));
+
+            Assert.That(nextShiftSummaryText.text, Does.Contain(expectedDay0Schedule.FormatRange24h()));
             Assert.That(equippedBusSummaryText.text, Is.Not.Empty);
 
-            // 2. Abrir calendario anual -> sección Calendar, mes 1 y horarios visibles en días laborables de Enero
+            // 2. Abrir calendario anual -> sección Calendar, mes 1 y horarios variables deterministas en Enero
             mainMenu.OpenAnnualCalendar();
             Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Calendar));
             Assert.That(calendarPanel.activeSelf, Is.True);
@@ -741,21 +756,29 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(annualTitleText.text, Does.Contain("CALENDARIO ANUAL"));
             Assert.That(annualSubtitleText.text, Does.Contain("Enero"));
             Assert.That(annualSubtitleText.text, Does.Contain("Mes en curso"));
-            Assert.That(annualDetailScheduleText.text, Does.Contain("09:00 - 12:00"));
+            Assert.That(annualDetailScheduleText.text, Does.Contain(expectedDay0Schedule.FormatRange24h()));
 
-            AnnualMonthView januaryView = AnnualCalendarSchedule.BuildMonth(career.Calendar, career.BaseSeed, 1);
-            Assert.That(januaryView.IsCurrentMonth, Is.True);
             for (int i = 0; i < januaryView.Cells.Count; i++)
             {
                 AnnualDayCell cell = januaryView.Cells[i];
                 if (cell.IsWorkday)
                 {
+                    ShiftSchedule expectedCellSchedule = ShiftSchedule.SelectVariableScheduleForDay(
+                        cell.DaySeed,
+                        ShiftTuning.Default);
                     Assert.That(cell.IsScheduleVisible, Is.True);
-                    Assert.That(cell.AssignedHoursLabel, Is.EqualTo("09:00 - 12:00"));
-                    Assert.That(annualDayHoursTexts[i].text, Is.EqualTo("09-12"));
+                    Assert.That(cell.AssignedSchedule.HasValue, Is.True);
+                    Assert.That(cell.AssignedSchedule.Value, Is.EqualTo(expectedCellSchedule));
+                    Assert.That(cell.AssignedHoursLabel, Is.EqualTo(expectedCellSchedule.FormatRange24h()));
+                    Assert.That(cell.CompactHoursLabel, Is.EqualTo(expectedCellSchedule.FormatCompactRange24h()));
+                    Assert.That(annualDayHoursTexts[i].text, Is.EqualTo(expectedCellSchedule.FormatCompactRange24h()));
                 }
                 else
                 {
+                    Assert.That(cell.IsScheduleVisible, Is.False);
+                    Assert.That(cell.AssignedSchedule.HasValue, Is.False);
+                    Assert.That(cell.CompactHoursLabel, Is.EqualTo("DESC"));
+                    Assert.That(cell.AssignedHoursLabel, Is.EqualTo("Sin servicio"));
                     Assert.That(annualDayHoursTexts[i].text, Is.EqualTo("DESC"));
                 }
             }
@@ -775,12 +798,14 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             AnnualDayCell juneFirstWorkday = juneView.Cells[0];
             Assert.That(juneFirstWorkday.IsWorkday, Is.True);
             Assert.That(juneFirstWorkday.IsScheduleVisible, Is.False);
+            Assert.That(juneFirstWorkday.AssignedSchedule.HasValue, Is.False);
+            Assert.That(juneFirstWorkday.CompactHoursLabel, Is.EqualTo("Oculto"));
             Assert.That(juneFirstWorkday.AssignedHoursLabel, Is.EqualTo("Solo mes en curso"));
 
             Assert.That(annualDayHoursTexts[0].text, Is.EqualTo("Oculto"));
-            Assert.That(annualDayHoursTexts[0].text, Does.Not.Contain("09-12"));
+            Assert.That(annualDayHoursTexts[0].text, Does.Not.Contain(expectedDay0Schedule.FormatCompactRange24h()));
             Assert.That(annualDetailScheduleText.text, Does.Contain("mes actual"));
-            Assert.That(annualDetailScheduleText.text, Does.Not.Contain("09:00 - 12:00"));
+            Assert.That(annualDetailScheduleText.text, Does.Not.Contain(expectedDay0Schedule.FormatRange24h()));
 
             Assert.That(annualDayEventTexts[0].text, Is.EqualTo(juneFirstWorkday.DailyEvent.Title));
             Assert.That(annualDayEventTexts[0].text, Is.Not.Empty);
@@ -1493,6 +1518,284 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 observedEventSprites.Count,
                 Is.EqualTo(expectedEventSprites.Count),
                 "Todos los iconos de Events/*.png deben aparecer asignados sin nulls en los eventos del calendario anual.");
+        }
+
+        [Test]
+        public void MainMenuScene_VariableScheduleBriefAndCalendarIdentity_AndAnnualDetailWeekendCompaction()
+        {
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+            MainMenuUIController mainMenu = FindInScene<MainMenuUIController>(mainMenuScene);
+            Assert.That(mainMenu, Is.Not.Null);
+
+            CareerManager careerManager = CreateCareerManager("SceneTask040ScheduleCareer");
+            mainMenu.SetReferences(careerManager);
+            CareerState career = mainMenu.CreateAndSelectProfile("Horario Variable Cáceres");
+            Assert.That(career, Is.Not.Null);
+
+            // 1. Identidad exacta entre ShiftSchedule.SelectVariableScheduleForDay, Card_NextShiftBrief y Calendario Anual (mes actual)
+            int todaySeed = career.Calendar.GetDaySeed(career.BaseSeed);
+            ShiftSchedule expectedTodaySchedule = ShiftSchedule.SelectVariableScheduleForDay(todaySeed, ShiftTuning.Default);
+
+            GameObject nextShiftBrief = FindGameObjectInScene(mainMenuScene, "Card_NextShiftBrief");
+            Assert.That(nextShiftBrief, Is.Not.Null);
+            TMP_Text nextShiftSummary = FindGameObjectInScene(mainMenuScene, "Text_NextShiftSummary")?.GetComponent<TMP_Text>();
+            Assert.That(nextShiftSummary, Is.Not.Null);
+            Assert.That(nextShiftSummary.text, Does.Contain(expectedTodaySchedule.FormatRange24h()));
+
+            mainMenu.OpenAnnualCalendar();
+            mainMenu.SelectAnnualMonth(1);
+            AnnualMonthView januaryView = AnnualCalendarSchedule.BuildMonth(career.Calendar, career.BaseSeed, 1);
+            Assert.That(januaryView.IsCurrentMonth, Is.True);
+            Assert.That(januaryView.Cells[0].AssignedSchedule.HasValue, Is.True);
+            Assert.That(januaryView.Cells[0].AssignedSchedule.Value, Is.EqualTo(expectedTodaySchedule));
+
+            SerializedObject serializedMenu = new SerializedObject(mainMenu);
+            SerializedProperty dayHoursArray = serializedMenu.FindProperty("_annualDayHoursTexts");
+            Assert.That(dayHoursArray, Is.Not.Null);
+            Assert.That(dayHoursArray.arraySize, Is.GreaterThanOrEqualTo(januaryView.Cells.Count));
+
+            for (int i = 0; i < januaryView.Cells.Count; i++)
+            {
+                AnnualDayCell cell = januaryView.Cells[i];
+                TMP_Text cellHoursText = dayHoursArray.GetArrayElementAtIndex(i).objectReferenceValue as TMP_Text;
+                Assert.That(cellHoursText, Is.Not.Null);
+                if (cell.IsWorkday)
+                {
+                    ShiftSchedule expectedCellSchedule = ShiftSchedule.SelectVariableScheduleForDay(cell.DaySeed, ShiftTuning.Default);
+                    Assert.That(cellHoursText.text, Is.EqualTo(expectedCellSchedule.FormatCompactRange24h()));
+                }
+                else
+                {
+                    Assert.That(cellHoursText.text, Is.EqualTo("DESC"));
+                }
+            }
+
+            // Mes bloqueado (Junio) mantiene horarios ocultos
+            mainMenu.SelectAnnualMonth(6);
+            TMP_Text juneWorkdayHours = dayHoursArray.GetArrayElementAtIndex(0).objectReferenceValue as TMP_Text;
+            Assert.That(juneWorkdayHours, Is.Not.Null);
+            Assert.That(juneWorkdayHours.text, Is.EqualTo("Oculto"));
+
+            // 2. Compactación vertical de Panel_AnnualDetailStrip en fin de semana y restauración en día laborable
+            mainMenu.SelectAnnualMonth(1);
+            mainMenu.SelectAnnualDay(0);
+
+            GameObject detailStrip = FindGameObjectInScene(mainMenuScene, "Panel_AnnualDetailStrip");
+            GameObject jornadaObj = FindGameObjectInScene(mainMenuScene, "Text_AnnualDetailJornada");
+            GameObject modifiersHeadingObj = FindGameObjectInScene(mainMenuScene, "Text_AnnualModifiersHeading");
+            RectTransform scheduleIconRect = FindGameObjectInScene(mainMenuScene, "Icon_AnnualDetailSchedule")?.GetComponent<RectTransform>();
+            RectTransform scheduleTextRect = FindGameObjectInScene(mainMenuScene, "Text_AnnualDetailSchedule")?.GetComponent<RectTransform>();
+            RectTransform eventTextRect = FindGameObjectInScene(mainMenuScene, "Text_AnnualDetailEvent")?.GetComponent<RectTransform>();
+
+            Assert.That(detailStrip, Is.Not.Null);
+            Assert.That(jornadaObj, Is.Not.Null);
+            Assert.That(modifiersHeadingObj, Is.Not.Null);
+            Assert.That(scheduleIconRect, Is.Not.Null);
+            Assert.That(scheduleTextRect, Is.Not.Null);
+            Assert.That(eventTextRect, Is.Not.Null);
+
+            Assert.That(jornadaObj.activeSelf, Is.True);
+            Assert.That(modifiersHeadingObj.activeSelf, Is.True);
+            float baseIconY = scheduleIconRect.anchoredPosition.y;
+            float baseScheduleY = scheduleTextRect.anchoredPosition.y;
+            float baseEventY = eventTextRect.anchoredPosition.y;
+
+            // Seleccionar sábado (índice 5, fin de semana)
+            mainMenu.SelectAnnualDay(5);
+            Assert.That(jornadaObj.activeSelf, Is.False);
+            Assert.That(modifiersHeadingObj.activeSelf, Is.False);
+            Assert.That(scheduleIconRect.anchoredPosition.y, Is.GreaterThan(baseIconY));
+            Assert.That(scheduleTextRect.anchoredPosition.y, Is.GreaterThan(baseScheduleY));
+            Assert.That(eventTextRect.anchoredPosition.y, Is.GreaterThan(baseEventY));
+
+            // Volver a día laborable (índice 0) -> restauración exacta
+            mainMenu.SelectAnnualDay(0);
+            Assert.That(jornadaObj.activeSelf, Is.True);
+            Assert.That(modifiersHeadingObj.activeSelf, Is.True);
+            Assert.That(scheduleIconRect.anchoredPosition.y, Is.EqualTo(baseIconY).Within(0.01f));
+            Assert.That(scheduleTextRect.anchoredPosition.y, Is.EqualTo(baseScheduleY).Within(0.01f));
+            Assert.That(eventTextRect.anchoredPosition.y, Is.EqualTo(baseEventY).Within(0.01f));
+        }
+
+        [Test]
+        public void MainMenuScene_HubBottomShade_DragZoneSensitivity_NextShiftModifiers_AndCompatibility()
+        {
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+            MainMenuUIController mainMenu = FindInScene<MainMenuUIController>(mainMenuScene);
+            Assert.That(mainMenu, Is.Not.Null);
+
+            // 1. Geometría de Panel_HubBottomShade
+            RectTransform bottomShadeRect = FindGameObjectInScene(mainMenuScene, "Panel_HubBottomShade")?.GetComponent<RectTransform>();
+            Assert.That(bottomShadeRect, Is.Not.Null, "Falta Panel_HubBottomShade en MainMenuScene.");
+            Assert.That(bottomShadeRect.anchorMin.x, Is.EqualTo(0f).Within(0.001f));
+            Assert.That(bottomShadeRect.anchorMin.y, Is.EqualTo(0f).Within(0.001f));
+            Assert.That(bottomShadeRect.anchorMax.x, Is.EqualTo(0f).Within(0.001f));
+            Assert.That(bottomShadeRect.anchorMax.y, Is.EqualTo(0.32f).Within(0.001f));
+            Assert.That(bottomShadeRect.sizeDelta.x, Is.EqualTo(960f).Within(0.01f));
+
+            // 2. BusShowcaseDragZone sensibilidad 0.20f + pausa de auto-giro en GarageBusShowcaseController
+            BusShowcaseDragZone dragZone = FindInScene<BusShowcaseDragZone>(mainMenuScene);
+            Assert.That(dragZone, Is.Not.Null, "Falta BusShowcaseDragZone en MainMenuScene.");
+            SerializedObject serializedDrag = new SerializedObject(dragZone);
+            SerializedProperty sensitivityProp = serializedDrag.FindProperty("_sensitivity");
+            Assert.That(sensitivityProp, Is.Not.Null);
+            Assert.That(sensitivityProp.floatValue, Is.EqualTo(0.20f).Within(0.001f));
+
+            var busGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            _createdObjects.Add(busGo);
+            var visualizer = busGo.AddComponent<BusCosmeticsVisualizer>();
+            visualizer.ConfigureVisuals(new Renderer[] { busGo.GetComponent<MeshRenderer>() });
+
+            var showcaseGo = new GameObject("DragShowcaseTest");
+            _createdObjects.Add(showcaseGo);
+            var showcase = showcaseGo.AddComponent<GarageBusShowcaseController>();
+            showcase.Configure(visualizer, busGo.transform, 18f);
+
+            var testDragGo = new GameObject("TestDragZone", typeof(RectTransform));
+            _createdObjects.Add(testDragGo);
+            var testDragZone = testDragGo.AddComponent<BusShowcaseDragZone>();
+            testDragZone.Configure(showcase, 0.20f);
+
+            FieldInfo manualDragField = typeof(GarageBusShowcaseController).GetField(
+                "_isManualDragActive",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(manualDragField, Is.Not.Null);
+
+            var pointerData = new PointerEventData(EventSystem.current)
+            {
+                delta = new Vector2(-50f, 0f)
+            };
+
+            float yawBefore = busGo.transform.eulerAngles.y;
+            testDragZone.OnBeginDrag(pointerData);
+            Assert.That((bool)manualDragField.GetValue(showcase), Is.True);
+
+            testDragZone.OnDrag(pointerData);
+            float yawAfterDrag = busGo.transform.eulerAngles.y;
+            float appliedDelta = Mathf.DeltaAngle(yawBefore, yawAfterDrag);
+            Assert.That(appliedDelta, Is.EqualTo(10f).Within(0.01f));
+
+            testDragZone.OnEndDrag(pointerData);
+            Assert.That((bool)manualDragField.GetValue(showcase), Is.False);
+
+            // 3. Card_NextShiftBrief <= 460x340, Container_NextShiftModifiers / Row_NextShiftModifier_0..3 (icono + título sin valor numérico)
+            RectTransform briefRect = FindGameObjectInScene(mainMenuScene, "Card_NextShiftBrief")?.GetComponent<RectTransform>();
+            Assert.That(briefRect, Is.Not.Null);
+            Assert.That(briefRect.sizeDelta.x, Is.LessThanOrEqualTo(460f + 0.01f));
+            Assert.That(briefRect.sizeDelta.y, Is.LessThanOrEqualTo(340f + 0.01f));
+
+            GameObject modifiersContainer = FindGameObjectInScene(mainMenuScene, "Container_NextShiftModifiers");
+            Assert.That(modifiersContainer, Is.Not.Null);
+            for (int i = 0; i < 4; i++)
+            {
+                Assert.That(
+                    FindGameObjectInScene(mainMenuScene, $"Row_NextShiftModifier_{i}"),
+                    Is.Not.Null,
+                    $"Falta Row_NextShiftModifier_{i} en MainMenuScene.");
+            }
+
+            // Buscar evento con múltiples modificadores (p. ej. UNIVERSITY_FESTIVAL) y verificar filas en Card_NextShiftBrief
+            MethodInfo refreshModifiersMethod = typeof(MainMenuUIController).GetMethod(
+                "RefreshNextShiftModifiers",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(refreshModifiersMethod, Is.Not.Null);
+
+            CampusUiThemeAsset theme = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(ThemeAssetPath);
+            DailyEventDefinition festivalEvent = DailyEventCatalog.CreateDefault().GetById("UNIVERSITY_FESTIVAL");
+            Assert.That(festivalEvent, Is.Not.Null);
+            refreshModifiersMethod.Invoke(mainMenu, new object[] { festivalEvent, theme });
+
+            int activeModifierRows = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                GameObject row = FindGameObjectInScene(mainMenuScene, $"Row_NextShiftModifier_{i}");
+                if (row != null && row.activeSelf)
+                {
+                    activeModifierRows++;
+                    Image rowIcon = row.GetComponentInChildren<Image>(true);
+                    TMP_Text rowLabel = row.GetComponentInChildren<TMP_Text>(true);
+                    Assert.That(rowIcon, Is.Not.Null);
+                    Assert.That(rowIcon.enabled, Is.True);
+                    Assert.That(rowIcon.sprite, Is.Not.Null);
+                    Assert.That(rowLabel, Is.Not.Null);
+                    Assert.That(rowLabel.text, Is.Not.Empty);
+                    Assert.That(
+                        Regex.IsMatch(rowLabel.text, @"\d"),
+                        Is.False,
+                        $"La fila '{row.name}' no debe incluir valores numéricos: '{rowLabel.text}'.");
+                }
+            }
+
+            Assert.That(activeModifierRows, Is.GreaterThanOrEqualTo(2));
+
+            // 4. _menuMusicClip intacto y compatibilidad con sellos de evento y Key_X
+            SerializedObject serializedMenu = new SerializedObject(mainMenu);
+            SerializedProperty musicProp = serializedMenu.FindProperty("_menuMusicClip");
+            Assert.That(musicProp, Is.Not.Null);
+            Assert.That(musicProp.objectReferenceValue, Is.Not.Null, "_menuMusicClip debe mantenerse asignado en MainMenuScene.");
+
+            Assert.That(
+                FindGameObjectInScene(mainMenuScene, "Key_X"),
+                Is.Not.Null,
+                "Key_X debe mantenerse en MainMenuScene.");
+            Assert.That(
+                FindGameObjectInScene(mainMenuScene, "Panel_AnnualCalendarModal")?.GetComponentsInChildren<EventStampWidget>(true).Length,
+                Is.GreaterThanOrEqualTo(35),
+                "Los sellos EventStampWidget deben mantenerse en MainMenuScene.");
+        }
+
+        [Test]
+        public void GarageBusShowcaseController_WithoutProfileAppliesCampusGreen_AndStartScreenLayoutMatchesSpec()
+        {
+            // 1. GarageBusShowcaseController sin perfil aplica PAINT_CAMPUS_GREEN (RGB(34, 122, 74))
+            var busGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            _createdObjects.Add(busGo);
+            var visualizer = busGo.AddComponent<BusCosmeticsVisualizer>();
+            visualizer.ConfigureVisuals(new Renderer[] { busGo.GetComponent<MeshRenderer>() });
+
+            var showcaseGo = new GameObject("ShowcaseNoProfileTest");
+            _createdObjects.Add(showcaseGo);
+            var showcase = showcaseGo.AddComponent<GarageBusShowcaseController>();
+            showcase.Configure(visualizer, busGo.transform, 18f);
+
+            showcase.BindCareer(null);
+            showcase.RefreshVisuals();
+
+            Assert.That(visualizer.AppliedPaintId, Is.EqualTo("PAINT_CAMPUS_GREEN"));
+            Assert.That(visualizer.AppliedPrimaryColor.r, Is.EqualTo(34f / 255f).Within(0.01f));
+            Assert.That(visualizer.AppliedPrimaryColor.g, Is.EqualTo(122f / 255f).Within(0.01f));
+            Assert.That(visualizer.AppliedPrimaryColor.b, Is.EqualTo(74f / 255f).Within(0.01f));
+
+            // 2. MainMenuScene.unity: Panel_StartScreen sin Text_StartSubtitle y posiciones de elementos
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+            GameObject startPanel = FindGameObjectInScene(mainMenuScene, "Panel_StartScreen");
+            Assert.That(startPanel, Is.Not.Null, "Falta Panel_StartScreen en MainMenuScene.");
+
+            bool hasSubtitleInStartPanel = false;
+            foreach (Transform t in startPanel.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name == "Text_StartSubtitle")
+                {
+                    hasSubtitleInStartPanel = true;
+                    break;
+                }
+            }
+            Assert.That(hasSubtitleInStartPanel, Is.False, "Panel_StartScreen no debe contener Text_StartSubtitle.");
+
+            AssertAnchoredPosition(mainMenuScene, "Text_StartTitle", new Vector2(120f, -100f));
+            AssertAnchoredPosition(mainMenuScene, "Text_StartTitleSecond", new Vector2(120f, -270f));
+            AssertAnchoredPosition(mainMenuScene, "Panel_StartLed", new Vector2(120f, -525f));
+            AssertAnchoredPosition(mainMenuScene, "Card_StartCta", new Vector2(120f, -705f));
+        }
+
+        private static void AssertAnchoredPosition(Scene scene, string objectName, Vector2 expected)
+        {
+            GameObject go = FindGameObjectInScene(scene, objectName);
+            Assert.That(go, Is.Not.Null, $"Falta '{objectName}' en MainMenuScene.");
+            RectTransform rect = go.GetComponent<RectTransform>();
+            Assert.That(rect, Is.Not.Null, $"'{objectName}' debe tener RectTransform.");
+            Assert.That(rect.anchoredPosition.x, Is.EqualTo(expected.x).Within(0.5f), $"Posición X inesperada en '{objectName}'.");
+            Assert.That(rect.anchoredPosition.y, Is.EqualTo(expected.y).Within(0.5f), $"Posición Y inesperada en '{objectName}'.");
         }
     }
 }

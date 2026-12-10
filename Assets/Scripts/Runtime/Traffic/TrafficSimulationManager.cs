@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Pedestrians;
 using CampusBusDriver.Core.Shift;
@@ -546,6 +547,7 @@ namespace CampusBusDriver.Runtime.Traffic
 
             _sessionController.OnBusRepositioned += HandleBusRepositioned;
             _sessionController.OnDailyEventSelected += HandleDailyEventSelected;
+            _sessionController.OnHornTriggered += HandleBusHornTriggered;
             _subscribedSession = _sessionController;
         }
 
@@ -558,6 +560,7 @@ namespace CampusBusDriver.Runtime.Traffic
 
             _subscribedSession.OnBusRepositioned -= HandleBusRepositioned;
             _subscribedSession.OnDailyEventSelected -= HandleDailyEventSelected;
+            _subscribedSession.OnHornTriggered -= HandleBusHornTriggered;
             _subscribedSession = null;
         }
 
@@ -593,6 +596,116 @@ namespace CampusBusDriver.Runtime.Traffic
         {
             float clearRadius = _coordinator != null ? _coordinator.Tuning.RepositionClearRadiusMeters : 15f;
             ClearVehiclesNearPosition(targetPos, clearRadius);
+        }
+
+        private void HandleBusHornTriggered()
+        {
+            if (_busController == null)
+            {
+                return;
+            }
+
+            Transform busTransform = _busController.transform;
+            Vector3 busPos = busTransform.position;
+            Vector3 busForwardXZ = busTransform.forward;
+            float busSpeedMps = _busController.CurrentSpeedKmh / 3.6f;
+
+            int hornUpgradeLevel = _sessionController != null ? _sessionController.HornUpgradeLevel : 0;
+
+            HandleBusHornAt(busPos, busForwardXZ, busSpeedMps, hornUpgradeLevel);
+        }
+
+        /// <summary>
+        /// Propaga la notificación del claxon del autobús a los vehículos de tráfico y peatones cercanos.
+        /// </summary>
+        public void HandleBusHornAt(Vector3 busPos, Vector3 busForwardXZ, float busSpeedMps, int hornUpgradeLevel = 0)
+        {
+            TrafficSimulationTuning tuning = _coordinator != null
+                ? _coordinator.Tuning
+                : (_baseTuning ?? BuildTuningFromInspector());
+
+            float baseRange = Mathf.Clamp(
+                tuning.HornMinRangeMeters + (busSpeedMps * tuning.HornSpeedRangeSeconds),
+                tuning.HornMinRangeMeters,
+                tuning.HornMaxRangeMeters);
+            float rangeMeters = baseRange * (1f + (0.08f * Mathf.Max(0, hornUpgradeLevel)));
+
+            if (_coordinator != null)
+            {
+                TrafficBusSnapshot busSnapshot = new TrafficBusSnapshot(
+                    isValid: true,
+                    position: new TrafficPoint3(busPos.x, busPos.y, busPos.z),
+                    forwardXZ: new TrafficPoint3(busForwardXZ.x, 0f, busForwardXZ.z),
+                    speedMps: busSpeedMps,
+                    isStopped: busSpeedMps <= 0.2f);
+                _coordinator.NotifyBusHorn(busSnapshot, rangeMeters, tuning.HornUrgeDurationSeconds);
+            }
+
+            float maxZoneDist = rangeMeters + 15f;
+            float maxZoneDistSq = maxZoneDist * maxZoneDist;
+            for (int i = 0; i < _crosswalkZones.Count; i++)
+            {
+                CrosswalkZone zone = _crosswalkZones[i];
+                if (zone == null)
+                {
+                    continue;
+                }
+
+                Vector3 zonePos = zone.transform.position;
+                float dx = zonePos.x - busPos.x;
+                float dz = zonePos.z - busPos.z;
+                if ((dx * dx) + (dz * dz) <= maxZoneDistSq)
+                {
+                    zone.NotifyHorn(busPos, busForwardXZ, rangeMeters);
+                }
+            }
+
+            if (_trackedPedestrians.Count > 0)
+            {
+                Vector2 fwdXZ = new Vector2(busForwardXZ.x, busForwardXZ.z);
+                if (fwdXZ.sqrMagnitude < 1e-6f)
+                {
+                    fwdXZ = new Vector2(0f, 1f);
+                }
+                else
+                {
+                    fwdXZ.Normalize();
+                }
+
+                float rangeSq = rangeMeters > 0f ? rangeMeters * rangeMeters : 0f;
+                for (int i = 0; i < _trackedPedestrians.Count; i++)
+                {
+                    CrossingPedestrianController ped = _trackedPedestrians[i];
+                    if (ped == null || !ped.gameObject.activeInHierarchy || ped.IsCompleted)
+                    {
+                        continue;
+                    }
+
+                    Vector3 pedPos = ped.transform.position;
+                    float dx = pedPos.x - busPos.x;
+                    float dz = pedPos.z - busPos.z;
+                    float distSq = (dx * dx) + (dz * dz);
+
+                    bool inRange = distSq <= 100f;
+                    if (!inRange && rangeSq > 0f && distSq <= rangeSq)
+                    {
+                        float dist = Mathf.Sqrt(distSq);
+                        if (dist > 1e-4f)
+                        {
+                            Vector2 toPedDirXZ = new Vector2(dx / dist, dz / dist);
+                            if (Vector2.Dot(fwdXZ, toPedDirXZ) >= 0.35f)
+                            {
+                                inRange = true;
+                            }
+                        }
+                    }
+
+                    if (inRange)
+                    {
+                        ped.NotifyHorn();
+                    }
+                }
+            }
         }
 
         private void HandleDailyEventSelected(DailyEventDefinition dailyEvent)

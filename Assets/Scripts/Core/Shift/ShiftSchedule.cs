@@ -8,6 +8,9 @@ namespace CampusBusDriver.Core.Shift
     /// </summary>
     public readonly struct ShiftSchedule
     {
+        /// <summary>Sal determinista aplicada a la semilla diaria para seleccionar el horario variable.</summary>
+        public const int VariableScheduleSeedSalt = 0x5A3C1;
+
         /// <summary>Hora de inicio de la jornada.</summary>
         public GameTime Start { get; }
 
@@ -54,9 +57,21 @@ namespace CampusBusDriver.Core.Shift
         }
 
         /// <summary>
+        /// Selecciona un horario variable determinista para un día concreto aplicando <see cref="VariableScheduleSeedSalt"/>.
+        /// </summary>
+        public static ShiftSchedule SelectVariableScheduleForDay(int daySeed, ShiftTuning tuning) =>
+            SelectVariableSchedule(daySeed ^ VariableScheduleSeedSalt, tuning);
+
+        /// <summary>
         /// Formatea el rango horario en formato 24h (ej. "09:00 - 12:00").
         /// </summary>
         public string FormatRange24h() =>
             $"{Start.Hours:00}:{Start.Minutes:00} - {End.Hours:00}:{End.Minutes:00}";
+
+        /// <summary>
+        /// Formatea el rango horario compacto en formato 24h sin espacios (ej. "16:30-19:30").
+        /// </summary>
+        public string FormatCompactRange24h() =>
+            $"{Start.Hours:00}:{Start.Minutes:00}-{End.Hours:00}:{End.Minutes:00}";
     }
 }

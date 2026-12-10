@@ -861,5 +861,84 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(session.FinalEvaluation.TimeBonusComponent, Is.GreaterThan(0.0));
             Assert.That(session.FinalEvaluation.TimeBonusComponent, Is.LessThanOrEqualTo(3.0));
         }
+
+        [Test]
+        public void ShiftSession_ExposesLivePassengersRemainingStopsAndReputationDelta()
+        {
+            var sessionGo = CreateGameObject("TestSession_LiveMetrics");
+            var session = sessionGo.AddComponent<ShiftSessionController>();
+            session.Initialize(null, 42, 50.0);
+            session.SetBusController(_busController);
+            session.SetDoorController(_doorController);
+            session.SetOccupancyDynamics(_occupancyDynamics);
+
+            var curbGo = CreateGameObject("Curb");
+            curbGo.transform.position = Vector3.zero;
+            var triggers = new StopZoneTrigger[session.Route.StopCount];
+            for (int i = 0; i < session.Route.StopCount; i++)
+            {
+                var zoneGo = CreateGameObject($"Zone_{i}");
+                zoneGo.AddComponent<BoxCollider>();
+                var trigger = zoneGo.AddComponent<StopZoneTrigger>();
+                var stop = session.Route.Stops[i];
+                trigger.Configure(i, stop.Id, stop.DisplayName, curbGo.transform, 2.0f);
+                session.RegisterStopTrigger(trigger);
+                triggers[i] = trigger;
+            }
+
+            session.StartShift();
+            _busController.Rigidbody.linearVelocity = Vector3.zero;
+
+            int totalStops = session.TotalRouteStopsCount;
+            Assert.That(totalStops, Is.EqualTo(session.Route.StopCount));
+            Assert.That(session.PassengerObjective, Is.EqualTo(session.Passengers.Objective));
+            Assert.That(session.PassengerObjective, Is.GreaterThan(0));
+            Assert.That(session.TotalPassengersTransported, Is.EqualTo(0));
+            Assert.That(session.RemainingStopsCount, Is.EqualTo(totalStops));
+
+            double initialDelta = session.LiveReputationDelta;
+            Assert.That(initialDelta, Is.EqualTo(session.ActiveDailyEvent.ReputationDelta).Within(0.001));
+
+            // Colisión en ruta -> LiveReputationDelta cae inmediatamente
+            session.RecordCollision("Test live delta drop");
+            double deltaAfterCollision = session.LiveReputationDelta;
+            Assert.That(deltaAfterCollision, Is.LessThan(initialDelta));
+
+            // Ida: recorrer paradas 1..20 (deja 2 paradas restantes antes de la última parada de ida y vuelta LC-01)
+            for (int i = 1; i < triggers.Length - 1; i++)
+            {
+                triggers[i].SimulateEnter(_busController);
+                _doorController.OpenDoors();
+                session.ProcessPassengerExchange();
+                _doorController.CloseDoors();
+                triggers[i].SimulateExit(_busController);
+            }
+
+            Assert.That(session.TotalPassengersTransported, Is.EqualTo(session.Passengers.TotalTransported));
+            Assert.That(session.TotalPassengersTransported, Is.GreaterThan(0));
+            Assert.That(session.IsReturnLegActive, Is.True);
+            Assert.That(session.RemainingStopsCount, Is.EqualTo(2));
+
+            // Última parada de ida -> activa la vuelta hacia LC-01 (RemainingStopsCount == 1)
+            int lastIndex = triggers.Length - 1;
+            triggers[lastIndex].SimulateEnter(_busController);
+            _doorController.OpenDoors();
+            session.ProcessPassengerExchange();
+            _doorController.CloseDoors();
+            triggers[lastIndex].SimulateExit(_busController);
+
+            Assert.That(session.IsReturnLegActive, Is.True);
+            Assert.That(session.RemainingStopsCount, Is.EqualTo(1));
+
+            // Cierre en cabecera LC-01 -> RemainingStopsCount == 0 y bonus positivo aplicado al LiveReputationDelta
+            triggers[0].SimulateEnter(_busController);
+            _doorController.OpenDoors();
+            session.ProcessPassengerExchange();
+            session.UpdatePassengerExchange(1.1f);
+
+            Assert.That(session.IsShiftFinished, Is.True);
+            Assert.That(session.RemainingStopsCount, Is.EqualTo(0));
+            Assert.That(session.LiveReputationDelta, Is.GreaterThan(deltaAfterCollision));
+        }
     }
 }

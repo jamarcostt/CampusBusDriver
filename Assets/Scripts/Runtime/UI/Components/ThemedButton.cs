@@ -24,6 +24,7 @@ namespace CampusBusDriver.Runtime.UI.Components
         [SerializeField] private AudioClip _hoverClip;
         [SerializeField] private AudioClip _clickClip;
         [SerializeField] private bool _simulatedHoverForPreview;
+        [SerializeField] private bool _preserveExistingColors;
 
         private Button _button;
         private Image _image;
@@ -85,7 +86,10 @@ namespace CampusBusDriver.Runtime.UI.Components
                 _rectTransform.localScale = Vector3.one;
             }
 
-            ApplyForegroundColors(Theme);
+            if (!_preserveExistingColors)
+            {
+                ApplyForegroundColors(Theme);
+            }
         }
 
         private void OnValidate()
@@ -105,7 +109,11 @@ namespace CampusBusDriver.Runtime.UI.Components
                     _isPressed = false;
                 }
 
-                ApplyForegroundColors(Theme);
+                if (!_preserveExistingColors)
+                {
+                    ApplyForegroundColors(Theme);
+                }
+
                 UpdateScaleTarget();
             }
 
@@ -142,6 +150,18 @@ namespace CampusBusDriver.Runtime.UI.Components
             ApplyTheme(theme);
         }
 
+        public void ConfigureHoverOnly(CampusUiThemeAsset theme)
+        {
+            _theme = theme;
+            _preserveExistingColors = true;
+            EnsureCached();
+            if (_button != null)
+            {
+                _lastInteractable = _button.interactable;
+            }
+            UpdateScaleTarget();
+        }
+
         public void SetInteractable(bool interactable)
         {
             EnsureCached();
@@ -161,14 +181,20 @@ namespace CampusBusDriver.Runtime.UI.Components
                 }
             }
 
-            ApplyForegroundColors(Theme);
+            if (!_preserveExistingColors)
+            {
+                ApplyForegroundColors(Theme);
+            }
         }
 
         public void SetSimulatedHoverForPreview(bool hovered)
         {
             EnsureCached();
             _simulatedHoverForPreview = hovered;
-            ApplyForegroundColors(Theme);
+            if (!_preserveExistingColors)
+            {
+                ApplyForegroundColors(Theme);
+            }
             UpdateScaleTarget();
         }
 
@@ -185,6 +211,16 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         private void ApplyThemeInternal(CampusUiThemeAsset theme, bool allowAddComponent)
         {
+            if (_preserveExistingColors)
+            {
+                if (_button != null)
+                {
+                    _lastInteractable = _button.interactable;
+                }
+
+                return;
+            }
+
             CampusUiThemeAsset resolved = CampusUiThemeAsset.Resolve(theme);
 
             if (_button != null)
@@ -204,7 +240,10 @@ namespace CampusBusDriver.Runtime.UI.Components
             }
 
             _isHovered = true;
-            ApplyForegroundColors(Theme);
+            if (!_preserveExistingColors)
+            {
+                ApplyForegroundColors(Theme);
+            }
             UpdateScaleTarget();
 
             OnHoverSound?.Invoke();
@@ -218,7 +257,10 @@ namespace CampusBusDriver.Runtime.UI.Components
         {
             _isHovered = false;
             _isPressed = false;
-            ApplyForegroundColors(Theme);
+            if (!_preserveExistingColors)
+            {
+                ApplyForegroundColors(Theme);
+            }
             UpdateScaleTarget();
         }
 
@@ -230,14 +272,20 @@ namespace CampusBusDriver.Runtime.UI.Components
             }
 
             _isPressed = true;
-            ApplyForegroundColors(Theme);
+            if (!_preserveExistingColors)
+            {
+                ApplyForegroundColors(Theme);
+            }
             UpdateScaleTarget();
         }
 
         public void OnPointerUp(PointerEventData eventData)
         {
             _isPressed = false;
-            ApplyForegroundColors(Theme);
+            if (!_preserveExistingColors)
+            {
+                ApplyForegroundColors(Theme);
+            }
             UpdateScaleTarget();
         }
 

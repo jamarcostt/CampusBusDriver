@@ -15,6 +15,7 @@ namespace CampusBusDriver.Editor.Scaffolding
         private const int Size = 128;
         private const int ClockSpriteSize = 256;
         private const int ClockTicksSpriteSize = 512;
+        private const int TrendTriangleSpriteSize = 32;
 
         public const string CircleFile = "hud-circle.png";
         public const string CircleRingFile = "hud-circle-ring.png";
@@ -36,6 +37,7 @@ namespace CampusBusDriver.Editor.Scaffolding
         public const string ClockHourHandFile = "hud-clock-hour-hand.png";
         public const string ClockMinuteHandFile = "hud-clock-minute-hand.png";
         public const string ClockPivotFile = "hud-clock-pivot.png";
+        public const string TrendTriangleFile = "hud-trend-triangle.png";
 
         private static readonly string[] RequiredIcons =
         {
@@ -57,7 +59,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             ClockHandFile,
             ClockHourHandFile,
             ClockMinuteHandFile,
-            ClockPivotFile
+            ClockPivotFile,
+            TrendTriangleFile
         };
 
         [MenuItem("CampusBusDriver/UI/Generate Circular HUD Icons")]
@@ -98,6 +101,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             anyWritten |= WriteIfNeeded(ClockHourHandFile, ClockSpriteSize, forceRegenerate, RenderClockHourHand);
             anyWritten |= WriteIfNeeded(ClockMinuteHandFile, ClockSpriteSize, forceRegenerate, RenderClockMinuteHand);
             anyWritten |= WriteIfNeeded(ClockPivotFile, ClockSpriteSize, forceRegenerate, RenderClockPivot);
+            anyWritten |= WriteIfNeeded(TrendTriangleFile, TrendTriangleSpriteSize, forceRegenerate, RenderTrendTriangle);
 
             if (anyWritten)
             {
@@ -671,6 +675,13 @@ namespace CampusBusDriver.Editor.Scaffolding
             float minD = Mathf.Min(d0, Mathf.Min(d1, d2));
             float minC = Mathf.Min(c0, Mathf.Min(c1, c2));
             return -Mathf.Sqrt(minD) * Mathf.Sign(minC);
+        }
+
+        private static float RenderTrendTriangle(float x, float y)
+        {
+            // Triángulo equilátero centrado en 32x32 apuntando arriba, con esquinas suavizadas (r = 1px).
+            // Lado = 22px, altura = 22 * sqrt(3)/2 = 19.05256px.
+            return SdfTriangle(x, y, 5f, 7f, 27f, 7f, 16f, 26.05256f) - 1.0f;
         }
     }
 }

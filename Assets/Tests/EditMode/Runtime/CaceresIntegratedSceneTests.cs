@@ -1163,5 +1163,84 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 CloseIfOpened(scene, openedByTest);
             }
         }
+
+        [Test]
+        public void IntegratedScene_HasShiftInfoPanelWiredToHud_AndPreservesRefTraficoAndAnnouncementClips()
+        {
+            Scene scene = OpenForInspection(ScenePath, out bool openedByTest);
+            try
+            {
+                GameObject canvas = FindObjectInScene(scene, "Canvas_HUD");
+                Assert.That(canvas, Is.Not.Null, "Falta Canvas_HUD en CaceresCampusIntegrated.");
+
+                DrivingHUDController hud = FindInScene<DrivingHUDController>(scene);
+                Assert.That(hud, Is.Not.Null, "Falta DrivingHUDController en CaceresCampusIntegrated.");
+
+                GameObject shiftInfoGo = FindDescendantByName(canvas, "Panel_ShiftInfo");
+                Assert.That(shiftInfoGo, Is.Not.Null, "Falta Panel_ShiftInfo en Canvas_HUD.");
+
+                RectTransform shiftInfoRt = shiftInfoGo.GetComponent<RectTransform>();
+                Assert.That(shiftInfoRt, Is.Not.Null);
+                Assert.That(shiftInfoRt.anchoredPosition, Is.EqualTo(new Vector2(30f, -40f)));
+                Assert.That(shiftInfoRt.sizeDelta.x, Is.LessThanOrEqualTo(330f));
+
+                Canvas subCanvas = shiftInfoGo.GetComponent<Canvas>();
+                Assert.That(subCanvas, Is.Not.Null, "Panel_ShiftInfo debe tener su propio sub-Canvas.");
+                Assert.That(subCanvas.overrideSorting, Is.False, "Panel_ShiftInfo sub-Canvas debe tener overrideSorting == false.");
+
+                GameObject pauseMenuGo = FindDescendantByName(canvas, "Panel_PauseMenu");
+                GameObject shiftSummaryGo = FindDescendantByName(canvas, "Panel_ShiftSummary");
+                Assert.That(pauseMenuGo, Is.Not.Null, "Falta Panel_PauseMenu en Canvas_HUD.");
+                Assert.That(shiftSummaryGo, Is.Not.Null, "Falta Panel_ShiftSummary en Canvas_HUD.");
+                Assert.That(shiftInfoGo.transform.GetSiblingIndex(), Is.LessThan(pauseMenuGo.transform.GetSiblingIndex()),
+                    "Panel_ShiftInfo debe ser hermano anterior a Panel_PauseMenu.");
+                Assert.That(shiftInfoGo.transform.GetSiblingIndex(), Is.LessThan(shiftSummaryGo.transform.GetSiblingIndex()),
+                    "Panel_ShiftInfo debe ser hermano anterior a Panel_ShiftSummary.");
+
+                GameObject passengersGo = FindDescendantByName(shiftInfoGo, "Text_InfoPassengers");
+                GameObject remainingGo = FindDescendantByName(shiftInfoGo, "Text_InfoRemainingStops");
+                GameObject repRowGo = FindDescendantByName(shiftInfoGo, "Row_InfoReputation");
+                Assert.That(repRowGo, Is.Not.Null, "Falta Row_InfoReputation en Panel_ShiftInfo.");
+                GameObject repIndexGo = FindDescendantByName(repRowGo, "Text_InfoReputationIndex");
+                GameObject trendIconGo = FindDescendantByName(repRowGo, "Icon_InfoReputationTrend");
+                Assert.That(passengersGo, Is.Not.Null);
+                Assert.That(remainingGo, Is.Not.Null);
+                Assert.That(repIndexGo, Is.Not.Null);
+                Assert.That(trendIconGo, Is.Not.Null);
+
+                UnityEngine.UI.Image trendImage = trendIconGo.GetComponent<UnityEngine.UI.Image>();
+                Assert.That(trendImage, Is.Not.Null);
+                Assert.That(trendImage.rectTransform.pivot, Is.EqualTo(new Vector2(0.5f, 0.5f)));
+                Assert.That(trendImage.enabled, Is.True);
+                Assert.That(trendImage.sprite, Is.Not.Null);
+                string spritePath = AssetDatabase.GetAssetPath(trendImage.sprite);
+                Assert.That(spritePath, Does.EndWith("hud-trend-triangle.png"),
+                    "Icon_InfoReputationTrend debe tener asignado hud-trend-triangle.png.");
+
+                SerializedObject hudSo = new SerializedObject(hud);
+                Assert.That(hudSo.FindProperty("_shiftInfoPanel").objectReferenceValue, Is.EqualTo(shiftInfoGo));
+                Assert.That(hudSo.FindProperty("_infoPassengersValueText").objectReferenceValue, Is.EqualTo(passengersGo.GetComponent<TMPro.TMP_Text>()));
+                Assert.That(hudSo.FindProperty("_infoRemainingStopsValueText").objectReferenceValue, Is.EqualTo(remainingGo.GetComponent<TMPro.TMP_Text>()));
+                Assert.That(hudSo.FindProperty("_infoReputationIndexValueText").objectReferenceValue, Is.EqualTo(repIndexGo.GetComponent<TMPro.TMP_Text>()));
+                Assert.That(hudSo.FindProperty("_infoReputationTrendIcon").objectReferenceValue, Is.EqualTo(trendImage));
+
+                SerializedProperty clipsProp = hudSo.FindProperty("_nextStopAnnouncementClips");
+                Assert.That(clipsProp, Is.Not.Null);
+                Assert.That(clipsProp.arraySize, Is.EqualTo(22), "Debe preservar los 22 clips en _nextStopAnnouncementClips.");
+                for (int i = 0; i < clipsProp.arraySize; i++)
+                {
+                    Assert.That(clipsProp.GetArrayElementAtIndex(i).objectReferenceValue, Is.Not.Null,
+                        $"Clip de anuncio de parada {i} debe permanecer asignado.");
+                }
+
+                GameObject refTrafico = FindObjectInScene(scene, "Ref_Trafico");
+                Assert.That(refTrafico, Is.Not.Null, "Falta el contenedor Ref_Trafico en CaceresCampusIntegrated.");
+                Assert.That(refTrafico.activeSelf, Is.False, "Ref_Trafico debe permanecer inactivo en la escena integrada.");
+            }
+            finally
+            {
+                CloseIfOpened(scene, openedByTest);
+            }
+        }
     }
 }
