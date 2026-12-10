@@ -97,6 +97,11 @@ namespace CampusBusDriver.Runtime.UI
         /// <summary>Último frame en el que se cerró el menú de pausa mediante Resume().</summary>
         public static int ClosedFrame { get; private set; }
 
+        public static void ResetClosedFrameForTest()
+        {
+            ClosedFrame = -1;
+        }
+
         /// <summary>Panel contenedor de la interfaz de pausa.</summary>
         public GameObject PausePanel => _pausePanel;
 
@@ -245,7 +250,42 @@ namespace CampusBusDriver.Runtime.UI
                 {
                     Resume();
                 }
+                return;
             }
+
+            if (IsPaused && InputDeviceModeTracker.IsGamepadActive)
+            {
+                Transform activeRoot = _isSettingsOpen
+                    ? (_settingsPanel != null ? _settingsPanel.transform : transform)
+                    : (_pauseCardRoot != null
+                        ? _pauseCardRoot.transform
+                        : (_pausePanel != null ? _pausePanel.transform : transform));
+
+                GamepadUiNavigationHelper.HandleDpadNavigationAssist(activeRoot, SelectDefaultPauseControl);
+            }
+        }
+
+        private bool SelectDefaultPauseControl()
+        {
+            if (_isSettingsOpen)
+            {
+                if (!GamepadUiNavigationHelper.SelectFirstInteractable(
+                        _masterVolumeSlider,
+                        _musicVolumeSlider,
+                        _sfxVolumeSlider) && _settingsPanel != null)
+                {
+                    return GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_settingsPanel.transform);
+                }
+
+                return EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null;
+            }
+
+            return GamepadUiNavigationHelper.SelectFirstInteractable(
+                _resumeButton,
+                _settingsButton,
+                _helpButton,
+                _restartButton,
+                _abandonButton);
         }
 
         /// <summary>
@@ -531,11 +571,13 @@ namespace CampusBusDriver.Runtime.UI
             ConfigureExplicitPauseNavigation();
             if (InputDeviceModeTracker.IsGamepadActive)
             {
-                GamepadUiNavigationHelper.SelectFirstInteractable(
-                    _masterVolumeSlider,
-                    _musicVolumeSlider,
-                    _sfxVolumeSlider,
-                    _settingsBackButton);
+                if (!GamepadUiNavigationHelper.SelectFirstInteractable(
+                        _masterVolumeSlider,
+                        _musicVolumeSlider,
+                        _sfxVolumeSlider) && _settingsPanel != null)
+                {
+                    GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_settingsPanel.transform);
+                }
             }
         }
 
@@ -586,11 +628,13 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_isSettingsOpen)
             {
-                GamepadUiNavigationHelper.SelectFirstInteractable(
-                    _masterVolumeSlider,
-                    _musicVolumeSlider,
-                    _sfxVolumeSlider,
-                    _settingsBackButton);
+                if (!GamepadUiNavigationHelper.SelectFirstInteractable(
+                        _masterVolumeSlider,
+                        _musicVolumeSlider,
+                        _sfxVolumeSlider) && _settingsPanel != null)
+                {
+                    GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_settingsPanel.transform);
+                }
             }
             else
             {
@@ -872,8 +916,14 @@ namespace CampusBusDriver.Runtime.UI
                 _sfxVolumeSlider,
                 _cameraSensitivitySlider,
                 _gamepadCameraSensitivitySlider,
-                _inverseSteeringToggle,
-                _settingsBackButton);
+                _inverseSteeringToggle);
+
+            if (_settingsBackButton != null)
+            {
+                Navigation backNav = _settingsBackButton.navigation;
+                backNav.mode = Navigation.Mode.None;
+                _settingsBackButton.navigation = backNav;
+            }
         }
 
         private void ConfigureVerticalExplicitChain(params Selectable[] candidates)
