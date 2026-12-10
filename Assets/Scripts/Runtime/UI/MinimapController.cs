@@ -2,8 +2,11 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
+using CampusBusDriver.Core.Traffic;
 using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.Stops;
+using CampusBusDriver.Runtime.Traffic;
 
 namespace CampusBusDriver.Runtime.UI
 {
@@ -33,8 +36,27 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField, Min(0f)] private float _minYawDeltaDegrees = 0.75f;
         [SerializeField] private bool _useOnDemandRendering = true;
 
+        [Header("GPS")]
+        [SerializeField] private ShiftSessionController _sessionController;
+        [SerializeField] private TrafficNetworkSceneAnchor _trafficAnchor;
+        [SerializeField] private MinimapGpsLineGraphic _gpsLineGraphic;
+        [SerializeField] private Color _gpsLineColor = new Color(1f, 0.86f, 0.12f, 0.96f);
+        [SerializeField, Min(1f)] private float _gpsLineWidthPx = 4.2f;
+        [SerializeField, Min(0.5f)] private float _gpsRecomputeDistanceMeters = 4.0f;
+        [SerializeField, Min(1f)] private float _gpsArrivalClearDistanceMeters = 14.0f;
+
         private readonly List<(StopZoneTrigger trigger, RectTransform blip)> _stopBlips =
             new List<(StopZoneTrigger, RectTransform)>();
+        private readonly Dictionary<int, StopZoneTrigger> _stopTriggersByIndex =
+            new Dictionary<int, StopZoneTrigger>();
+        private readonly TrafficGpsRoutePlanner _gpsPlanner = new TrafficGpsRoutePlanner();
+        private readonly List<TrafficPoint3> _gpsWorldWaypoints = new List<TrafficPoint3>(128);
+        private readonly List<Vector2> _gpsUiPoints = new List<Vector2>(128);
+
+        private TrafficNetworkGraph _cachedTrafficGraph;
+        private int _lastGpsStopIndex = int.MinValue;
+        private Vector3 _lastGpsComputePos;
+        private bool _hasGpsRoute;
 
         private Texture2D _arrowTexture;
         private Sprite _arrowSprite;
@@ -74,6 +96,7 @@ namespace CampusBusDriver.Runtime.UI
             ConfigureMinimapCamera();
             EnsureRenderTexture();
             EnsurePlayerIconSprite();
+            EnsureGpsLineGraphic();
             BuildStopBlips();
         }
 
@@ -104,7 +127,9 @@ namespace CampusBusDriver.Runtime.UI
             Vector3 targetPos = _target.position;
             float targetYaw = _target.eulerAngles.y;
             UpdateCameraAndPlayerTransform(targetPos, targetYaw);
-            UpdateStopBlips(targetPos, _rotateWithTarget ? targetYaw : 0f);
+            float yawForOverlay = _rotateWithTarget ? targetYaw : 0f;
+            UpdateStopBlips(targetPos, yawForOverlay);
+            UpdateGpsRoute(targetPos, _target.forward, yawForOverlay);
 
             if (_useOnDemandRendering)
             {
@@ -167,6 +192,16 @@ namespace CampusBusDriver.Runtime.UI
                 {
                     _target = bus.transform;
                 }
+            }
+
+            if (_sessionController == null)
+            {
+                _sessionController = FindFirstObjectByType<ShiftSessionController>();
+            }
+
+            if (_trafficAnchor == null)
+            {
+                _trafficAnchor = FindFirstObjectByType<TrafficNetworkSceneAnchor>();
             }
 
             if (_minimapCamera != null)
@@ -314,7 +349,142 @@ namespace CampusBusDriver.Runtime.UI
                 img.raycastTarget = false;
 
                 _stopBlips.Add((triggers[i], rt));
+                _stopTriggersByIndex[triggers[i].StopIndex] = triggers[i];
             }
+        }
+
+        private void EnsureGpsLineGraphic()
+        {
+            if (_markersContainer == null)
+            {
+                return;
+            }
+
+            if (_markersContainer.GetComponent<RectMask2D>() == null &&
+                _markersContainer.GetComponent<Mask>() == null)
+            {
+                _markersContainer.gameObject.AddComponent<RectMask2D>();
+            }
+
+            if (_gpsLineGraphic == null)
+            {
+                Transform existing = _markersContainer.Find("GpsRouteLine");
+                if (existing != null)
+                {
+                    _gpsLineGraphic = existing.GetComponent<MinimapGpsLineGraphic>();
+                }
+            }
+
+            if (_gpsLineGraphic == null)
+            {
+                GameObject lineGo = new GameObject("GpsRouteLine", typeof(RectTransform), typeof(MinimapGpsLineGraphic));
+                lineGo.transform.SetParent(_markersContainer, false);
+                lineGo.transform.SetAsFirstSibling();
+
+                RectTransform rt = lineGo.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = Vector2.zero;
+                rt.sizeDelta = Vector2.zero;
+
+                _gpsLineGraphic = lineGo.GetComponent<MinimapGpsLineGraphic>();
+            }
+
+            _gpsLineGraphic.color = _gpsLineColor;
+            _gpsLineGraphic.LineWidth = _gpsLineWidthPx;
+            _gpsLineGraphic.raycastTarget = false;
+        }
+
+        private void UpdateGpsRoute(Vector3 targetPos, Vector3 targetForward, float cameraYawDeg)
+        {
+            if (_gpsLineGraphic == null || _markersContainer == null)
+            {
+                return;
+            }
+
+            if (_sessionController == null || _trafficAnchor == null)
+            {
+                _gpsLineGraphic.ClearPoints();
+                return;
+            }
+
+            int nextStopIndex = _sessionController.NextExpectedStopIndex;
+            if (!_stopTriggersByIndex.TryGetValue(nextStopIndex, out StopZoneTrigger stopTrigger) || stopTrigger == null)
+            {
+                _gpsLineGraphic.ClearPoints();
+                return;
+            }
+
+            Vector3 stopPos = stopTrigger.transform.position;
+            float dxStop = stopPos.x - targetPos.x;
+            float dzStop = stopPos.z - targetPos.z;
+            float distSqToStop = dxStop * dxStop + dzStop * dzStop;
+            bool inTargetStopZone = _sessionController.IsBusInAnyStopZone && _sessionController.CurrentStopIndex == nextStopIndex;
+            if (inTargetStopZone || distSqToStop <= _gpsArrivalClearDistanceMeters * _gpsArrivalClearDistanceMeters)
+            {
+                _lastGpsStopIndex = nextStopIndex;
+                _hasGpsRoute = false;
+                _gpsWorldWaypoints.Clear();
+                _gpsLineGraphic.ClearPoints();
+                return;
+            }
+
+            if (_cachedTrafficGraph == null)
+            {
+                _cachedTrafficGraph = _trafficAnchor.GetOrBuildGraph();
+            }
+
+            if (_cachedTrafficGraph == null || _cachedTrafficGraph.Lanes.Count == 0)
+            {
+                _gpsLineGraphic.ClearPoints();
+                return;
+            }
+
+            float recomputeDistSq = _gpsRecomputeDistanceMeters * _gpsRecomputeDistanceMeters;
+            bool stopChanged = nextStopIndex != _lastGpsStopIndex;
+            bool movedEnough = !_hasGpsRoute || (targetPos - _lastGpsComputePos).sqrMagnitude >= recomputeDistSq;
+
+            if (stopChanged || movedEnough)
+            {
+                _lastGpsStopIndex = nextStopIndex;
+                _lastGpsComputePos = targetPos;
+                _hasGpsRoute = _gpsPlanner.TryFindRoute(
+                    _cachedTrafficGraph,
+                    new TrafficPoint3(targetPos.x, targetPos.y, targetPos.z),
+                    new TrafficPoint3(targetForward.x, 0f, targetForward.z),
+                    new TrafficPoint3(stopTrigger.transform.position.x, stopTrigger.transform.position.y, stopTrigger.transform.position.z),
+                    _gpsWorldWaypoints);
+            }
+
+            if (!_hasGpsRoute || _gpsWorldWaypoints.Count < 2)
+            {
+                _gpsLineGraphic.ClearPoints();
+                return;
+            }
+
+            Rect rect = _markersContainer.rect;
+            float halfW = rect.width * 0.5f;
+            float halfH = rect.height * 0.5f;
+            float worldHalfSpan = Mathf.Max(1f, _orthographicSize);
+
+            float rad = cameraYawDeg * Mathf.Deg2Rad;
+            float cos = Mathf.Cos(rad);
+            float sin = Mathf.Sin(rad);
+
+            _gpsUiPoints.Clear();
+            for (int i = 0; i < _gpsWorldWaypoints.Count; i++)
+            {
+                TrafficPoint3 wp = _gpsWorldWaypoints[i];
+                float dx = wp.X - targetPos.x;
+                float dz = wp.Z - targetPos.z;
+                float rx = dx * cos - dz * sin;
+                float rz = dx * sin + dz * cos;
+
+                _gpsUiPoints.Add(new Vector2((rx / worldHalfSpan) * halfW, (rz / worldHalfSpan) * halfH));
+            }
+
+            _gpsLineGraphic.SetPoints(_gpsUiPoints);
         }
 
         private void UpdateStopBlips(Vector3 targetPos, float cameraYawDeg)
