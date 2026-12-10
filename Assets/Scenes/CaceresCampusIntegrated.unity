@@ -39561,6 +39561,12 @@ MonoBehaviour:
   _minPositionDeltaMeters: 0.2
   _minYawDeltaDegrees: 0.75
   _useOnDemandRendering: 1
+  _sessionController: {fileID: 0}
+  _trafficAnchor: {fileID: 0}
+  _gpsLineGraphic: {fileID: 0}
+  _gpsLineColor: {r: 1, g: 0.86, b: 0.12, a: 0.96}
+  _gpsLineWidthPx: 4.2
+  _gpsRecomputeDistanceMeters: 4
 --- !u!114 &193791746
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -254555,7 +254561,7 @@ Transform:
   m_GameObject: {fileID: 1202707108}
   serializedVersion: 2
   m_LocalRotation: {x: 0.040592995, y: 0.9989315, z: -0.008216687, w: 0.020507164}
-  m_LocalPosition: {x: 1919.5719, y: 446.14462, z: 280.18314}
+  m_LocalPosition: {x: 1920.5677, y: 446.06387, z: 280.22476}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
