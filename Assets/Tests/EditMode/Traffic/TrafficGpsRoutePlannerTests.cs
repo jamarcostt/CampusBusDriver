@@ -188,6 +188,73 @@ namespace CampusBusDriver.Tests.EditMode.Traffic
             }
         }
 
+        [Test]
+        public void TryFindRoute_RepeatedTargetUsesGoalCacheAndProducesDeterministicOptimalRoute()
+        {
+            // Grafo con dos rutas hacia D:
+            // Ruta óptima: A (Z: 0->50) -> C (X: 0, Z: 50->100) -> D (X: 0, Z: 100->150)
+            // Ruta larga:  A (Z: 0->50) -> B (X: 60, Z: 50->100) -> D (X: 0, Z: 100->150)
+            TrafficLaneDefinition laneA = BuildStraightLane(
+                "A", TrafficDirectionKind.Ida, false,
+                new TrafficPoint3(0f, 0f, 0f),
+                new TrafficPoint3(0f, 0f, 25f),
+                new TrafficPoint3(0f, 0f, 50f));
+
+            TrafficLaneDefinition laneC = BuildStraightLane(
+                "C", TrafficDirectionKind.Ida, false,
+                new TrafficPoint3(0f, 0f, 52f),
+                new TrafficPoint3(0f, 0f, 75f),
+                new TrafficPoint3(0f, 0f, 98f));
+
+            TrafficLaneDefinition laneB = BuildStraightLane(
+                "B", TrafficDirectionKind.Ida, false,
+                new TrafficPoint3(60f, 0f, 52f),
+                new TrafficPoint3(60f, 0f, 75f),
+                new TrafficPoint3(60f, 0f, 98f));
+
+            TrafficLaneDefinition laneD = BuildStraightLane(
+                "D", TrafficDirectionKind.Ida, false,
+                new TrafficPoint3(0f, 0f, 100f),
+                new TrafficPoint3(0f, 0f, 125f),
+                new TrafficPoint3(0f, 0f, 150f));
+
+            var transitions = new[]
+            {
+                new TrafficLaneTransition("A", 2, "C", 0, TrafficTransitionKind.Continuation, 2f, 1f),
+                new TrafficLaneTransition("C", 2, "D", 0, TrafficTransitionKind.Continuation, 2f, 1f),
+                new TrafficLaneTransition("A", 2, "B", 0, TrafficTransitionKind.Continuation, 60.03f, 0.4f),
+                new TrafficLaneTransition("B", 2, "D", 0, TrafficTransitionKind.Continuation, 60.03f, 0.4f)
+            };
+
+            var graph = new TrafficNetworkGraph(new[] { laneA, laneB, laneC, laneD }, transitions, null);
+            var target = new TrafficPoint3(0f, 0f, 145f);
+            var firstWaypoints = new List<TrafficPoint3>();
+            var secondWaypoints = new List<TrafficPoint3>();
+
+            bool firstOk = _planner.TryFindRoute(graph, new TrafficPoint3(0f, 0f, 5f), new TrafficPoint3(0f, 0f, 1f), target, firstWaypoints);
+            bool secondOk = _planner.TryFindRoute(graph, new TrafficPoint3(0f, 0f, 5f), new TrafficPoint3(0f, 0f, 1f), target, secondWaypoints);
+
+            Assert.IsTrue(firstOk);
+            Assert.IsTrue(secondOk);
+            Assert.AreEqual(firstWaypoints.Count, secondWaypoints.Count, "La ruta con caché de parada destino debe ser determinista.");
+            for (int i = 0; i < firstWaypoints.Count; i++)
+            {
+                Assert.AreEqual(firstWaypoints[i].X, secondWaypoints[i].X, 0.001f);
+                Assert.AreEqual(firstWaypoints[i].Z, secondWaypoints[i].Z, 0.001f);
+                Assert.Less(firstWaypoints[i].X, 10f, "El heap/A* debe elegir la ruta óptima directa por C y no el desvío por B.");
+            }
+
+            // Tercera consulta desde otro inicio hacia el mismo destino cacheado
+            var thirdWaypoints = new List<TrafficPoint3>();
+            bool thirdOk = _planner.TryFindRoute(graph, new TrafficPoint3(0f, 0f, 25f), new TrafficPoint3(0f, 0f, 1f), target, thirdWaypoints);
+            Assert.IsTrue(thirdOk);
+            Assert.GreaterOrEqual(thirdWaypoints.Count, 3);
+            for (int i = 0; i < thirdWaypoints.Count; i++)
+            {
+                Assert.Less(thirdWaypoints[i].X, 10f);
+            }
+        }
+
         private static TrafficLaneDefinition BuildStraightLane(
             string laneId,
             TrafficDirectionKind direction,

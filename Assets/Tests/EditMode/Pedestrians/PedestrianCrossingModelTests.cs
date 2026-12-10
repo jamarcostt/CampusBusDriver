@@ -287,24 +287,98 @@ namespace CampusBusDriver.Tests.EditMode.Pedestrians
             PedestrianTuning tuning = PedestrianTuning.Default;
             var model = new PedestrianCrossingModel(tuning, crossingLengthMeters: 7.0);
 
+            // Avanza hasta progress = 0.70 moviéndose hacia 1.0 (7.0 m / 1.4 m/s = 5.0 s -> 3.5 s)
             model.Advance(tuning.WaitAtCurbSeconds);
+            model.Advance(3.5);
             Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.Progress01, Is.EqualTo(0.70).Within(Tolerance));
+            Assert.That(model.MovingToEnd, Is.True);
             Assert.That(model.IsHurrying, Is.False);
 
             double progressBefore = model.Progress01;
             Assert.That(model.TriggerHornHurry(), Is.True);
             Assert.That(model.IsHurrying, Is.True);
+            Assert.That(model.MovingToEnd, Is.True);
 
-            // 1.4 m/s * 2.3 * 1.0 s = 3.22 m en 7.0 m => +0.46 de progreso
-            model.Advance(1.0);
-            double expectedDelta = (tuning.CrossingSpeedMetersPerSecond * 2.3 * 1.0) / 7.0;
+            // 1.4 m/s * 2.3 * 0.5 s = 1.61 m en 7.0 m => +0.23 de progreso (0.93)
+            model.Advance(0.5);
+            double expectedDelta = (tuning.CrossingSpeedMetersPerSecond * 2.3 * 0.5) / 7.0;
             Assert.That(model.Progress01 - progressBefore, Is.EqualTo(expectedDelta).Within(Tolerance));
             Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.MovingToEnd, Is.True);
             Assert.That(model.IsHurrying, Is.True);
 
             // Al llegar al bordillo opuesto debe resetear IsHurrying
-            model.Advance(2.0);
+            model.Advance(1.0);
             Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.WaitingAtCurb));
+            Assert.That(model.Progress01, Is.EqualTo(1.0).Within(Tolerance));
+            Assert.That(model.IsHurrying, Is.False);
+        }
+
+        [Test]
+        public void TriggerHornHurry_BeforeHalfwayMovingToEnd_ReversesTowardsStartCurbAndHurries()
+        {
+            PedestrianTuning tuning = PedestrianTuning.Default;
+            var model = new PedestrianCrossingModel(tuning, crossingLengthMeters: 7.0);
+
+            // Avanza hasta progress = 0.25 moviéndose hacia 1.0
+            model.Advance(tuning.WaitAtCurbSeconds);
+            model.Advance(1.25);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.Progress01, Is.EqualTo(0.25).Within(Tolerance));
+            Assert.That(model.MovingToEnd, Is.True);
+
+            Assert.That(model.TriggerHornHurry(), Is.True);
+            Assert.That(model.MovingToEnd, Is.False);
+            Assert.That(model.IsHurrying, Is.True);
+
+            // Corre hacia 0.0: 1.4 m/s * 2.3 * 0.25 s = 0.805 m en 7.0 m => -0.115 de progreso (0.135)
+            model.Advance(0.25);
+            double expectedDelta = (tuning.CrossingSpeedMetersPerSecond * 2.3 * 0.25) / 7.0;
+            Assert.That(model.Progress01, Is.EqualTo(0.25 - expectedDelta).Within(Tolerance));
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.MovingToEnd, Is.False);
+            Assert.That(model.IsHurrying, Is.True);
+
+            // Completa el regreso al bordillo inicial
+            model.Advance(1.0);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.WaitingAtCurb));
+            Assert.That(model.Progress01, Is.EqualTo(0.0).Within(Tolerance));
+            Assert.That(model.IsHurrying, Is.False);
+        }
+
+        [Test]
+        public void TriggerHornHurry_PastHalfwayMovingToStart_ReversesTowardsOppositeCurbAndHurries()
+        {
+            PedestrianTuning tuning = PedestrianTuning.Default;
+            var model = new PedestrianCrossingModel(
+                tuning,
+                crossingLengthMeters: 7.0,
+                startAtOppositeCurb: true);
+
+            // Avanza hasta progress = 0.75 moviéndose hacia 0.0
+            model.Advance(tuning.WaitAtCurbSeconds);
+            model.Advance(1.25);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.Progress01, Is.EqualTo(0.75).Within(Tolerance));
+            Assert.That(model.MovingToEnd, Is.False);
+
+            Assert.That(model.TriggerHornHurry(), Is.True);
+            Assert.That(model.MovingToEnd, Is.True);
+            Assert.That(model.IsHurrying, Is.True);
+
+            // Corre hacia 1.0: 1.4 m/s * 2.3 * 0.25 s = 0.805 m en 7.0 m => +0.115 de progreso (0.865)
+            model.Advance(0.25);
+            double expectedDelta = (tuning.CrossingSpeedMetersPerSecond * 2.3 * 0.25) / 7.0;
+            Assert.That(model.Progress01, Is.EqualTo(0.75 + expectedDelta).Within(Tolerance));
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(model.MovingToEnd, Is.True);
+            Assert.That(model.IsHurrying, Is.True);
+
+            // Completa el regreso al bordillo opuesto
+            model.Advance(1.0);
+            Assert.That(model.Phase, Is.EqualTo(PedestrianCrossingPhase.WaitingAtCurb));
+            Assert.That(model.Progress01, Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(model.IsHurrying, Is.False);
         }
 

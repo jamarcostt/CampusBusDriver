@@ -922,13 +922,17 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 agent1.ActivateFromPool(1, cand1);
                 agent2.ActivateFromPool(2, cand2);
 
-                Assert.That(Physics.GetIgnoreCollision(agent1.BoxCollider, agent2.BoxCollider), Is.True,
+                bool drivingIsolated = Physics.GetIgnoreCollision(agent1.BoxCollider, agent2.BoxCollider) ||
+                                       Physics.GetIgnoreLayerCollision(agent1.gameObject.layer, agent2.gameObject.layer);
+                Assert.That(drivingIsolated, Is.True,
                     "Dos agentes en conducción deben ignorar colisiones físicas entre sí.");
 
                 agent1.TriggerDisabledByCollision(5.0f);
                 pool.SetDrivingCollisionIsolation(agent1, false);
 
-                Assert.That(Physics.GetIgnoreCollision(agent1.BoxCollider, agent2.BoxCollider), Is.False,
+                bool disabledIsolated = Physics.GetIgnoreCollision(agent1.BoxCollider, agent2.BoxCollider) ||
+                                        Physics.GetIgnoreLayerCollision(agent1.gameObject.layer, agent2.gameObject.layer);
+                Assert.That(disabledIsolated, Is.False,
                     "Tras pasar a DisabledByCollision y desactivar aislamiento, las colisiones deben reactivarse.");
             }
             finally
