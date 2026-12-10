@@ -877,22 +877,9 @@ namespace CampusBusDriver.Runtime.Bus
             if (isMoving && isBrakingInput)
             {
                 _wasBrakingWhileMoving = true;
-                if (_skidSource != null)
-                {
-                    _skidSource.volume = _brakeSkidVolume * sfxScale;
-                    if (!_skidSource.isPlaying)
-                    {
-                        _skidSource.Play();
-                    }
-                }
             }
             else
             {
-                if (_skidSource != null && _skidSource.isPlaying)
-                {
-                    _skidSource.Stop();
-                }
-
                 if (!isMoving && _wasBrakingWhileMoving)
                 {
                     _wasBrakingWhileMoving = false;
@@ -905,6 +892,24 @@ namespace CampusBusDriver.Runtime.Bus
                 {
                     _wasBrakingWhileMoving = false;
                 }
+            }
+
+            bool shouldPlaySkid = isMoving && (handbrake || (brake >= 0.65f && CurrentSpeedKmh > 18f));
+            if (shouldPlaySkid)
+            {
+                if (_skidSource != null)
+                {
+                    float skidIntensity = handbrake ? 1f : Mathf.InverseLerp(0.65f, 1f, brake);
+                    _skidSource.volume = _brakeSkidVolume * sfxScale * skidIntensity;
+                    if (!_skidSource.isPlaying && _skidSource.volume > 0.001f)
+                    {
+                        _skidSource.Play();
+                    }
+                }
+            }
+            else if (_skidSource != null && _skidSource.isPlaying)
+            {
+                _skidSource.Stop();
             }
         }
 

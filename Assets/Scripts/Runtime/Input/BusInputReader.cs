@@ -1,4 +1,6 @@
 using System;
+using CampusBusDriver.Core.Input;
+using CampusBusDriver.Runtime.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -34,6 +36,9 @@ namespace CampusBusDriver.Runtime.Input
         [SerializeField] private bool _invertSteering;
 
         private bool _lockedHoldHandbrake;
+
+        /// <summary>Indica si el último dispositivo de entrada con actividad real fue un gamepad.</summary>
+        public static bool LastInputWasGamepad => InputDeviceModeTracker.IsGamepadActive;
 
         /// <summary>Indica si la entrada del jugador está bloqueada (por ejemplo, durante el conteo regresivo inicial).</summary>
         public bool IsInputLocked { get; private set; }
@@ -113,12 +118,12 @@ namespace CampusBusDriver.Runtime.Input
 
         private void Update()
         {
-            if (IsInputLocked)
+            if (IsInputLocked || Time.timeScale <= 0f)
             {
                 ThrottleInput = 0f;
                 BrakeInput = 0f;
                 SteerInput = 0f;
-                HandbrakeInput = _lockedHoldHandbrake;
+                HandbrakeInput = IsInputLocked && _lockedHoldHandbrake;
                 return;
             }
 
@@ -156,7 +161,8 @@ namespace CampusBusDriver.Runtime.Input
         {
             float throttle = 0f;
             float brake = 0f;
-            float steer = 0f;
+            float kbSteer = 0f;
+            float gpSteer = 0f;
             bool handbrake = false;
             bool toggleDoors = false;
             bool hornPressed = false;
@@ -179,7 +185,6 @@ namespace CampusBusDriver.Runtime.Input
                 }
 
                 // Dirección (A/D o Flechas Izquierda/Derecha)
-                float kbSteer = 0f;
                 if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed)
                 {
                     kbSteer -= 1f;
@@ -188,7 +193,6 @@ namespace CampusBusDriver.Runtime.Input
                 {
                     kbSteer += 1f;
                 }
-                steer = kbSteer;
 
                 // Freno de mano (Space por defecto o tecla configurada)
                 if (keyboard.spaceKey.isPressed || (_handbrakeKey != Key.None && keyboard[_handbrakeKey].isPressed))
@@ -224,56 +228,57 @@ namespace CampusBusDriver.Runtime.Input
             Gamepad gamepad = Gamepad.current;
             if (gamepad != null)
             {
-                // Gatillos para aceleración y freno
-                float padThrottle = gamepad.rightTrigger.ReadValue();
-                if (padThrottle > throttle)
-                {
-                    throttle = padThrottle;
-                }
+                bool suppressUiSharedButtons =
+                    PauseMenuController.ClosedFrame == Time.frameCount ||
+                    HelpPanelController.LastClosedFrame == Time.frameCount;
 
-                float padBrake = gamepad.leftTrigger.ReadValue();
-                if (padBrake > brake)
-                {
-                    brake = padBrake;
-                }
+                // Gatillos para aceleración y freno con curva exponencial
+                float padThrottle = GamepadInputConditioner.ApplyTriggerCurve(gamepad.rightTrigger.ReadValue());
+                throttle = Mathf.Max(throttle, padThrottle);
 
-                // Stick analógico o D-Pad para dirección
-                float padSteer = gamepad.leftStick.x.ReadValue();
-                if (Mathf.Abs(padSteer) < 0.1f)
-                {
-                    padSteer = gamepad.dpad.x.ReadValue();
-                }
+                float padBrake = GamepadInputConditioner.ApplyTriggerCurve(gamepad.leftTrigger.ReadValue());
+                brake = Mathf.Max(brake, padBrake);
 
-                if (Mathf.Abs(padSteer) > Mathf.Abs(steer))
-                {
-                    steer = padSteer;
-                }
+                // Stick analógico izquierdo para dirección con deadzone y curva
+                gpSteer = GamepadInputConditioner.ApplyStickAxisCurve(gamepad.leftStick.x.ReadValue());
 
-                // Freno de mano (Botón Sur / Gatillo Izquierdo Superior)
-                if (gamepad.buttonSouth.isPressed || gamepad.leftShoulder.isPressed)
+                // Freno de mano (Botón Este)
+                bool gpHandbrake = !suppressUiSharedButtons && gamepad.buttonEast.isPressed;
+                if (gpHandbrake)
                 {
                     handbrake = true;
                 }
 
-                // Puertas (Botón Norte / Botón Oeste)
-                if (gamepad.buttonNorth.wasPressedThisFrame || gamepad.buttonWest.wasPressedThisFrame)
+                // Limitador de velocidad (Botón Sur)
+                bool gpSpeedLimiter = !suppressUiSharedButtons && gamepad.buttonSouth.wasPressedThisFrame;
+                if (gpSpeedLimiter)
+                {
+                    toggleSpeedLimiter = true;
+                }
+
+                // Puertas (Botón Oeste)
+                bool gpDoors = !suppressUiSharedButtons && gamepad.buttonWest.wasPressedThisFrame;
+                if (gpDoors)
                 {
                     toggleDoors = true;
                 }
 
-                // Claxon (Botón Este)
-                if (gamepad.buttonEast.wasPressedThisFrame)
+                // Claxon (Botón Norte)
+                bool gpHorn = !suppressUiSharedButtons && gamepad.buttonNorth.wasPressedThisFrame;
+                if (gpHorn)
                 {
                     hornPressed = true;
                 }
 
-                // Recolocación (Botón Select)
-                if (gamepad.selectButton.wasPressedThisFrame)
+                // Recolocación (D-Pad Arriba)
+                bool gpReposition = !suppressUiSharedButtons && gamepad.dpad.up.wasPressedThisFrame;
+                if (gpReposition)
                 {
                     repositionPressed = true;
                 }
             }
 
+            float steer = Mathf.Clamp(kbSteer + gpSteer, -1f, 1f);
             if (_invertSteering)
             {
                 steer = -steer;
