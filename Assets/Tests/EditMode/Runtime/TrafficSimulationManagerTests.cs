@@ -393,13 +393,13 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 Assert.That(TrafficSimulationTuning.Default.InitialPrepopulateCount, Is.EqualTo(9));
                 Assert.That(TrafficSimulationTuning.Default.MinInterVehicleSpawnSpacingMeters, Is.EqualTo(28f).Within(1e-4f));
 
-                Assert.That(manager.Coordinator.Tuning.TargetActiveVehicles, Is.EqualTo(17), "RAINY_DAY (1.30x) debe escalar 13 -> 17.");
+                Assert.That(manager.Coordinator.Tuning.TargetActiveVehicles, Is.EqualTo(18), "RAINY_DAY (1.30x * 1.05x diurno) debe escalar 13 -> 18.");
                 Assert.That(manager.Coordinator.Tuning.EventSpeedScale, Is.EqualTo(0.85f).Within(0.001f), "RAINY_DAY (-15 km/h) debe ajustar EventSpeedScale a 0.85.");
                 Assert.That(manager.Pool.TotalInstantiations, Is.EqualTo(poolCapacity));
 
                 session.Initialize(seed: 42, dailyEventId: "FREE_TRANSIT");
 
-                Assert.That(manager.Coordinator.Tuning.TargetActiveVehicles, Is.EqualTo(11), "FREE_TRANSIT (0.85x) debe escalar 13 -> 11.");
+                Assert.That(manager.Coordinator.Tuning.TargetActiveVehicles, Is.EqualTo(12), "FREE_TRANSIT (0.85x * 1.05x diurno) debe escalar 13 -> 12.");
                 Assert.That(manager.Coordinator.Tuning.EventSpeedScale, Is.EqualTo(1.0f).Within(0.001f), "FREE_TRANSIT (0 km/h) debe restaurar EventSpeedScale a 1.0.");
                 Assert.That(manager.Pool.TotalInstantiations, Is.EqualTo(poolCapacity));
             }
