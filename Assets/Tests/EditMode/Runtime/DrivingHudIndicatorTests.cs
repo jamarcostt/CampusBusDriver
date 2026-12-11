@@ -863,6 +863,32 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test, Category("Scene")]
+        public void CaceresCampusIntegratedScene_ShiftInfoReputationIndexText_HasSufficientHeightAndOverflow()
+        {
+            const string scenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
+            Scene scene = OpenSceneForInspection(scenePath, out bool openedByTest);
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True);
+
+                Transform repIndexTf = FindTransformByPathInScene(
+                    scene,
+                    "Canvas_HUD/Panel_ShiftInfo/Row_InfoReputation/Text_InfoReputationIndex");
+                Assert.That(repIndexTf, Is.Not.Null, "Falta Text_InfoReputationIndex en Panel_ShiftInfo de CaceresCampusIntegrated.");
+
+                TMP_Text repIndexText = repIndexTf.GetComponent<TMP_Text>();
+                Assert.That(repIndexText, Is.Not.Null, "Text_InfoReputationIndex debe tener componente TMP_Text.");
+                Assert.That(repIndexText.rectTransform.rect.height, Is.GreaterThanOrEqualTo(34f), "La altura de Text_InfoReputationIndex debe ser >= 34f.");
+                Assert.That(repIndexText.extraPadding, Is.True, "Text_InfoReputationIndex debe tener extraPadding == true.");
+                Assert.That(repIndexText.overflowMode, Is.EqualTo(TextOverflowModes.Overflow), "Text_InfoReputationIndex debe tener overflowMode == TextOverflowModes.Overflow.");
+            }
+            finally
+            {
+                CloseSceneIfOpened(scene, openedByTest);
+            }
+        }
+
+        [Test, Category("Scene")]
         public void MainMenuScene_CalendarAndExitButtons_HaveEnabledHoverAnimatorAndNoThemedButton()
         {
             const string mainMenuPath = "Assets/Scenes/MainMenuScene.unity";

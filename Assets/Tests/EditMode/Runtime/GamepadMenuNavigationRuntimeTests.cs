@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using NUnit.Framework;
+using TMPro;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -12,6 +13,8 @@ using UnityEngine.InputSystem.UI;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Persistence;
+using CampusBusDriver.Core.Progression;
+using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Persistence;
 using CampusBusDriver.Runtime.Progression;
@@ -1042,6 +1045,427 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             return (name.StartsWith("Btn_", StringComparison.OrdinalIgnoreCase) &&
                     name.EndsWith("Back", StringComparison.OrdinalIgnoreCase)) ||
                    name.IndexOf("Volver", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        [Test]
+        public void MainMenuUIController_GamepadDefaultFocus_SelectsExpectedControlOnProfilesCalendarCustomizeShopAndStats()
+        {
+            InputDeviceModeTracker.EnsureInitialized();
+            InputDeviceModeTracker.SetModeForTest(InputDeviceMode.Gamepad, notify: false);
+
+            GameObject eventSystemGo = new GameObject("EventSystem_DefaultFocusTest", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            _createdObjects.Add(eventSystemGo);
+            EventSystem eventSystem = eventSystemGo.GetComponent<EventSystem>();
+            MethodInfo esOnEnable = typeof(EventSystem).GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo esOnDisable = typeof(EventSystem).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic);
+            esOnEnable?.Invoke(eventSystem, null);
+            EventSystem.current = eventSystem;
+
+            try
+            {
+                GameObject careerGo = new GameObject("CareerManager_DefaultFocus");
+                _createdObjects.Add(careerGo);
+                CareerManager careerManager = careerGo.AddComponent<CareerManager>();
+                careerManager.Initialize(new JsonSaveGameRepository(_tempDirectory));
+                careerManager.CreateProfile("perfil-foco-1", "Conductor Uno");
+
+                GameObject menuGo = new GameObject("MainMenuUIController_DefaultFocus");
+                _createdObjects.Add(menuGo);
+                MainMenuUIController mainMenu = menuGo.AddComponent<MainMenuUIController>();
+
+                GameObject startPanel = CreateUiObject("Panel_StartScreen");
+                GameObject headerPanel = CreateUiObject("Panel_Header");
+                GameObject profilesPanel = CreateUiObject("Panel_ProfilesScreen");
+                GameObject hubPanel = CreateUiObject("Panel_GameHub");
+                GameObject shopPanel = CreateUiObject("Panel_UpgradesModal");
+                GameObject customizePanel = CreateUiObject("Panel_CustomizeModal");
+                GameObject statsPanel = CreateUiObject("Panel_StatsModal");
+                GameObject calendarPanel = CreateUiObject("Panel_AnnualCalendarModal");
+                GameObject settingsPanel = CreateUiObject("Panel_SettingsModal");
+
+                Button profileSlot0 = CreateButton("Btn_ProfileSlot_0", profilesPanel.transform);
+                Button dayCell0 = CreateButton("Btn_AnnualDay_0", calendarPanel.transform);
+                Button cosmeticBtn0 = CreateButton("Btn_Cosmetic_0", customizePanel.transform);
+                Button upgradeBtn0 = CreateButton("Btn_Upgrade_0", shopPanel.transform);
+                Button kpiSeasonProgress = CreateButton("KPI_SeasonProgress", statsPanel.transform);
+
+                var so = new UnityEditor.SerializedObject(mainMenu);
+                so.FindProperty("_headerPanel").objectReferenceValue = headerPanel;
+
+                var profileSlotsProp = so.FindProperty("_profileSelectButtons");
+                profileSlotsProp.arraySize = 1;
+                profileSlotsProp.GetArrayElementAtIndex(0).objectReferenceValue = profileSlot0;
+
+                var dayCellsProp = so.FindProperty("_annualDayCellButtons");
+                dayCellsProp.arraySize = 1;
+                dayCellsProp.GetArrayElementAtIndex(0).objectReferenceValue = dayCell0;
+
+                var cosmeticBtnsProp = so.FindProperty("_cosmeticButtons");
+                cosmeticBtnsProp.arraySize = 1;
+                cosmeticBtnsProp.GetArrayElementAtIndex(0).objectReferenceValue = cosmeticBtn0;
+
+                var upgradeBtnsProp = so.FindProperty("_upgradeButtons");
+                upgradeBtnsProp.arraySize = 1;
+                upgradeBtnsProp.GetArrayElementAtIndex(0).objectReferenceValue = upgradeBtn0;
+
+                var statsKpiProp = so.FindProperty("_statsKpiSelectables");
+                statsKpiProp.arraySize = 1;
+                statsKpiProp.GetArrayElementAtIndex(0).objectReferenceValue = kpiSeasonProgress;
+
+                so.ApplyModifiedPropertiesWithoutUndo();
+
+                mainMenu.SetReferences(careerManager);
+                mainMenu.SetSectionPanels(
+                    profilesPanel,
+                    hubPanel,
+                    shopPanel,
+                    statsPanel,
+                    calendarPanel,
+                    settingsPanel);
+                mainMenu.SetCustomizePanel(customizePanel);
+                mainMenu.SetStartPanel(startPanel);
+
+                mainMenu.ShowSection(MainMenuSection.Profiles);
+                Assert.That(eventSystem.currentSelectedGameObject, Is.EqualTo(profileSlot0.gameObject));
+
+                mainMenu.ShowSection(MainMenuSection.Calendar);
+                Assert.That(eventSystem.currentSelectedGameObject, Is.EqualTo(dayCell0.gameObject));
+
+                mainMenu.ShowSection(MainMenuSection.Customize);
+                Assert.That(eventSystem.currentSelectedGameObject, Is.EqualTo(cosmeticBtn0.gameObject));
+
+                mainMenu.ShowSection(MainMenuSection.Shop);
+                Assert.That(eventSystem.currentSelectedGameObject, Is.EqualTo(upgradeBtn0.gameObject));
+
+                mainMenu.ShowSection(MainMenuSection.Stats);
+                Assert.That(eventSystem.currentSelectedGameObject, Is.EqualTo(kpiSeasonProgress.gameObject));
+            }
+            finally
+            {
+                esOnDisable?.Invoke(eventSystem, null);
+            }
+        }
+
+        [Test]
+        public void MainMenuUIController_CalendarShoulderNavigation_MovesFocusFromMonthTabToDayOne()
+        {
+            var inputFixture = new InputTestFixture();
+            inputFixture.Setup();
+
+            GameObject eventSystemGo = new GameObject("EventSystem_CalendarShoulderTest", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            _createdObjects.Add(eventSystemGo);
+            EventSystem eventSystem = eventSystemGo.GetComponent<EventSystem>();
+            MethodInfo esOnEnable = typeof(EventSystem).GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo esOnDisable = typeof(EventSystem).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic);
+            esOnEnable?.Invoke(eventSystem, null);
+            EventSystem.current = eventSystem;
+
+            try
+            {
+                Gamepad gamepad = InputSystem.AddDevice<Gamepad>();
+                InputDeviceModeTracker.EnsureInitialized();
+                InputDeviceModeTracker.SetModeForTest(InputDeviceMode.Gamepad, notify: false);
+
+                GameObject careerGo = new GameObject("CareerManager_CalendarShoulder");
+                _createdObjects.Add(careerGo);
+                CareerManager careerManager = careerGo.AddComponent<CareerManager>();
+                careerManager.Initialize(new JsonSaveGameRepository(_tempDirectory));
+                careerManager.CreateProfile("perfil-shoulder", "Conductor Meses");
+
+                GameObject menuGo = new GameObject("MainMenuUIController_CalendarShoulder");
+                _createdObjects.Add(menuGo);
+                MainMenuUIController mainMenu = menuGo.AddComponent<MainMenuUIController>();
+
+                GameObject startPanel = CreateUiObject("Panel_StartScreen");
+                GameObject headerPanel = CreateUiObject("Panel_Header");
+                GameObject profilesPanel = CreateUiObject("Panel_ProfilesScreen");
+                GameObject hubPanel = CreateUiObject("Panel_GameHub");
+                GameObject shopPanel = CreateUiObject("Panel_UpgradesModal");
+                GameObject customizePanel = CreateUiObject("Panel_CustomizeModal");
+                GameObject statsPanel = CreateUiObject("Panel_StatsModal");
+                GameObject calendarPanel = CreateUiObject("Panel_AnnualCalendarModal");
+                GameObject settingsPanel = CreateUiObject("Panel_SettingsModal");
+
+                Button[] monthButtons = new Button[12];
+                for (int i = 0; i < monthButtons.Length; i++)
+                {
+                    monthButtons[i] = CreateButton($"Btn_AnnualMonth_{i}", calendarPanel.transform);
+                }
+
+                Button[] dayCellButtons = new Button[35];
+                for (int i = 0; i < dayCellButtons.Length; i++)
+                {
+                    dayCellButtons[i] = CreateButton($"Btn_AnnualDay_{i}", calendarPanel.transform);
+                }
+
+                var so = new UnityEditor.SerializedObject(mainMenu);
+                so.FindProperty("_headerPanel").objectReferenceValue = headerPanel;
+
+                var monthsProp = so.FindProperty("_annualMonthButtons");
+                monthsProp.arraySize = monthButtons.Length;
+                for (int i = 0; i < monthButtons.Length; i++)
+                {
+                    monthsProp.GetArrayElementAtIndex(i).objectReferenceValue = monthButtons[i];
+                }
+
+                var daysProp = so.FindProperty("_annualDayCellButtons");
+                daysProp.arraySize = dayCellButtons.Length;
+                for (int i = 0; i < dayCellButtons.Length; i++)
+                {
+                    daysProp.GetArrayElementAtIndex(i).objectReferenceValue = dayCellButtons[i];
+                }
+
+                so.ApplyModifiedPropertiesWithoutUndo();
+
+                mainMenu.SetReferences(careerManager);
+                mainMenu.SetSectionPanels(
+                    profilesPanel,
+                    hubPanel,
+                    shopPanel,
+                    statsPanel,
+                    calendarPanel,
+                    settingsPanel);
+                mainMenu.SetCustomizePanel(customizePanel);
+                mainMenu.SetStartPanel(startPanel);
+
+                mainMenu.ShowSection(MainMenuSection.Calendar);
+                Assert.That(mainMenu.SelectedAnnualMonthIndex, Is.EqualTo(1));
+
+                MethodInfo updateMethod = typeof(MainMenuUIController).GetMethod(
+                    "Update",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(updateMethod, Is.Not.Null);
+
+                // Foco en una pestaña de mes (Btn_AnnualMonth_3) y pulsar R1 -> pasa a mes 2 y mueve foco a Día 1 (_annualDayCellButtons[0])
+                eventSystem.SetSelectedGameObject(monthButtons[3].gameObject);
+                Assert.That(eventSystem.currentSelectedGameObject, Is.EqualTo(monthButtons[3].gameObject));
+
+                InputSystem.QueueStateEvent(gamepad, new GamepadState());
+                InputSystem.Update();
+                InputSystem.QueueStateEvent(gamepad, new GamepadState().WithButton(GamepadButton.RightShoulder, true));
+                InputSystem.Update();
+                updateMethod.Invoke(mainMenu, null);
+
+                Assert.That(mainMenu.SelectedAnnualMonthIndex, Is.EqualTo(2));
+                Assert.That(eventSystem.currentSelectedGameObject, Is.EqualTo(dayCellButtons[0].gameObject));
+
+                // Foco en otra pestaña de mes (Btn_AnnualMonth_5) y pulsar L1 -> vuelve a mes 1 y mueve foco a Día 1 (_annualDayCellButtons[0])
+                eventSystem.SetSelectedGameObject(monthButtons[5].gameObject);
+                Assert.That(eventSystem.currentSelectedGameObject, Is.EqualTo(monthButtons[5].gameObject));
+
+                InputSystem.QueueStateEvent(gamepad, new GamepadState());
+                InputSystem.Update();
+                InputSystem.QueueStateEvent(gamepad, new GamepadState().WithButton(GamepadButton.LeftShoulder, true));
+                InputSystem.Update();
+                updateMethod.Invoke(mainMenu, null);
+
+                Assert.That(mainMenu.SelectedAnnualMonthIndex, Is.EqualTo(1));
+                Assert.That(eventSystem.currentSelectedGameObject, Is.EqualTo(dayCellButtons[0].gameObject));
+            }
+            finally
+            {
+                esOnDisable?.Invoke(eventSystem, null);
+                inputFixture.TearDown();
+            }
+        }
+
+        [Test, Category("Scene")]
+        public void MainMenuScene_CardNextShiftBrief_OpensCalendarAtExactNextShiftDayWithDetailAndFocus()
+        {
+            Scene mainMenuScene = OpenForInspection(MainMenuScenePath, out bool openedByTest);
+            EventSystem createdEventSystem = null;
+            EventSystem eventSystem = null;
+            bool enabledSceneEventSystem = false;
+            MethodInfo esOnEnable = typeof(EventSystem).GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo esOnDisable = typeof(EventSystem).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            try
+            {
+                Assert.That(mainMenuScene.IsValid() && mainMenuScene.isLoaded, Is.True);
+
+                eventSystem = Object.FindAnyObjectByType<EventSystem>();
+                if (eventSystem == null)
+                {
+                    GameObject esGo = new GameObject("EventSystem_NextShiftBriefSceneTest", typeof(EventSystem), typeof(InputSystemUIInputModule));
+                    _createdObjects.Add(esGo);
+                    createdEventSystem = esGo.GetComponent<EventSystem>();
+                    esOnEnable?.Invoke(createdEventSystem, null);
+                    eventSystem = createdEventSystem;
+                }
+                else if (!eventSystem.enabled || EventSystem.current != eventSystem)
+                {
+                    esOnEnable?.Invoke(eventSystem, null);
+                    enabledSceneEventSystem = true;
+                }
+                EventSystem.current = eventSystem;
+
+                InputDeviceModeTracker.EnsureInitialized();
+                InputDeviceModeTracker.SetModeForTest(InputDeviceMode.Gamepad, notify: false);
+
+                MainMenuUIController mainMenu = null;
+                GameObject[] roots = mainMenuScene.GetRootGameObjects();
+                for (int i = 0; i < roots.Length && mainMenu == null; i++)
+                {
+                    mainMenu = roots[i].GetComponentInChildren<MainMenuUIController>(true);
+                }
+                Assert.That(mainMenu, Is.Not.Null, "Falta MainMenuUIController en MainMenuScene.");
+
+                GameObject nextShiftBrief = null;
+                for (int i = 0; i < roots.Length && nextShiftBrief == null; i++)
+                {
+                    Transform[] transforms = roots[i].GetComponentsInChildren<Transform>(true);
+                    for (int t = 0; t < transforms.Length; t++)
+                    {
+                        if (transforms[t].name == "Card_NextShiftBrief")
+                        {
+                            nextShiftBrief = transforms[t].gameObject;
+                            break;
+                        }
+                    }
+                }
+                Assert.That(nextShiftBrief, Is.Not.Null, "Falta Card_NextShiftBrief en MainMenuScene.");
+
+                Button nextShiftButton = nextShiftBrief.GetComponent<Button>();
+                Assert.That(nextShiftButton, Is.Not.Null, "Card_NextShiftBrief debe tener componente Button.");
+
+                GameObject careerGo = new GameObject("CareerManager_NextShiftBriefScene");
+                _createdObjects.Add(careerGo);
+                CareerManager careerManager = careerGo.AddComponent<CareerManager>();
+                careerManager.Initialize(new JsonSaveGameRepository(_tempDirectory));
+                mainMenu.SetReferences(careerManager);
+
+                CareerState career = mainMenu.CreateAndSelectProfile("Conductor Próximo Turno");
+                Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+
+                int expectedMonthIndex = AnnualCalendarSchedule.GetCurrentMonthIndex(career.Calendar);
+                ShiftTuning shiftTuning = career.Tuning != null ? career.Tuning.Shift : ShiftTuning.Default;
+                AnnualMonthView monthView = AnnualCalendarSchedule.BuildMonth(
+                    career.Calendar,
+                    career.BaseSeed,
+                    expectedMonthIndex,
+                    shiftTuning);
+
+                int expectedCellIndex = -1;
+                for (int i = 0; i < monthView.Cells.Count; i++)
+                {
+                    if (monthView.Cells[i].IsCurrent)
+                    {
+                        expectedCellIndex = i;
+                        break;
+                    }
+                }
+                Assert.That(expectedCellIndex, Is.GreaterThanOrEqualTo(0));
+
+                nextShiftButton.onClick.Invoke();
+
+                Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Calendar));
+                Assert.That(mainMenu.SelectedAnnualMonthIndex, Is.EqualTo(expectedMonthIndex));
+                Assert.That(mainMenu.SelectedAnnualDayCellIndex, Is.EqualTo(expectedCellIndex));
+
+                var so = new UnityEditor.SerializedObject(mainMenu);
+                var dayCellsProp = so.FindProperty("_annualDayCellButtons");
+                Assert.That(dayCellsProp, Is.Not.Null);
+                Assert.That(expectedCellIndex, Is.LessThan(dayCellsProp.arraySize));
+                Button expectedCellButton = dayCellsProp.GetArrayElementAtIndex(expectedCellIndex).objectReferenceValue as Button;
+                Assert.That(expectedCellButton, Is.Not.Null);
+                Assert.That(eventSystem.currentSelectedGameObject, Is.EqualTo(expectedCellButton.gameObject));
+
+                TMP_Text detailDateTitle = so.FindProperty("_annualDetailDateTitleText")?.objectReferenceValue as TMP_Text;
+                TMP_Text detailSchedule = so.FindProperty("_annualDetailScheduleText")?.objectReferenceValue as TMP_Text;
+                Assert.That(detailDateTitle, Is.Not.Null);
+                Assert.That(detailDateTitle.text, Is.Not.Null.And.Not.Empty);
+                Assert.That(detailSchedule, Is.Not.Null);
+                Assert.That(detailSchedule.text, Is.Not.Null.And.Not.Empty);
+            }
+            finally
+            {
+                if (createdEventSystem != null)
+                {
+                    esOnDisable?.Invoke(createdEventSystem, null);
+                }
+                else if (enabledSceneEventSystem && eventSystem != null)
+                {
+                    esOnDisable?.Invoke(eventSystem, null);
+                }
+                CloseIfOpened(mainMenuScene, openedByTest);
+            }
+        }
+
+        [Test]
+        public void GamepadFriendlyInputField_OnProfileName_AllowsFreeNavigationOnSelect_AndEditsOnlyOnSubmit()
+        {
+            InputDeviceModeTracker.EnsureInitialized();
+            InputDeviceModeTracker.SetModeForTest(InputDeviceMode.Gamepad, notify: false);
+
+            GameObject eventSystemGo = new GameObject("EventSystem_InputFieldTest", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            _createdObjects.Add(eventSystemGo);
+            EventSystem eventSystem = eventSystemGo.GetComponent<EventSystem>();
+            MethodInfo esOnEnable = typeof(EventSystem).GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo esOnDisable = typeof(EventSystem).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic);
+            esOnEnable?.Invoke(eventSystem, null);
+            EventSystem.current = eventSystem;
+
+            try
+            {
+                GameObject root = CreateUiObject("ProfileInputTestRoot");
+                GameObject inputGo = CreateUiObject("Input_ProfileName", root.transform);
+                TMP_InputField inputField = inputGo.AddComponent<TMP_InputField>();
+
+                GameObject textChild = CreateUiObject("Text", inputGo.transform);
+                TextMeshProUGUI tmpText = textChild.AddComponent<TextMeshProUGUI>();
+                inputField.textComponent = tmpText;
+
+                GamepadFriendlyInputField gamepadInput = inputGo.AddComponent<GamepadFriendlyInputField>();
+                Button adjacentButton = CreateButton("Btn_CreateProfile", root.transform);
+
+                Navigation nav = new Navigation
+                {
+                    mode = Navigation.Mode.Explicit,
+                    selectOnDown = adjacentButton
+                };
+                inputField.navigation = nav;
+
+                MethodInfo inputAwake = typeof(GamepadFriendlyInputField).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic);
+                inputAwake?.Invoke(gamepadInput, null);
+
+                MethodInfo tmpLateUpdate = typeof(TMP_InputField).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
+                MethodInfo gamepadLateUpdate = typeof(GamepadFriendlyInputField).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
+
+                // 1. OnSelect en modo mando no activa edición
+                eventSystem.SetSelectedGameObject(inputGo);
+                gamepadInput.OnSelect(new BaseEventData(eventSystem));
+                tmpLateUpdate?.Invoke(inputField, null);
+                gamepadLateUpdate?.Invoke(gamepadInput, null);
+
+                Assert.That(gamepadInput.IsEditingWithGamepad, Is.False);
+                Assert.That(inputField.isFocused, Is.False);
+
+                // 2. OnMove permite mover el foco hacia fuera libremente
+                var moveEvent = new AxisEventData(eventSystem) { moveDir = MoveDirection.Down };
+                gamepadInput.OnMove(moveEvent);
+                Assert.That(moveEvent.used, Is.True);
+                Assert.That(eventSystem.currentSelectedGameObject, Is.EqualTo(adjacentButton.gameObject));
+
+                // 3. Al volver a seleccionar y confirmar con OnSubmit, activa edición
+                eventSystem.SetSelectedGameObject(inputGo);
+                gamepadInput.OnSelect(new BaseEventData(eventSystem));
+                gamepadInput.OnSubmit(new BaseEventData(eventSystem));
+                tmpLateUpdate?.Invoke(inputField, null);
+
+                Assert.That(inputField.isFocused, Is.True);
+                Assert.That(gamepadInput.IsEditingWithGamepad, Is.True);
+
+                // 4. ExitEditModeIfActive() cierra el modo edición
+                bool exited = gamepadInput.ExitEditModeIfActive();
+                Assert.That(exited, Is.True);
+                Assert.That(gamepadInput.IsEditingWithGamepad, Is.False);
+                Assert.That(inputField.isFocused, Is.False);
+                Assert.That(gamepadInput.ExitEditModeIfActive(), Is.False);
+            }
+            finally
+            {
+                esOnDisable?.Invoke(eventSystem, null);
+            }
         }
 
         private static void AdvanceMotorTicks(MonoBehaviour component, int steps = 30, float dt = 0.016f)
