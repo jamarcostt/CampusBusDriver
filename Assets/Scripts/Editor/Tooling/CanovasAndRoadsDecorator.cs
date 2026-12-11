@@ -14,36 +14,36 @@ namespace CampusBusDriver.Editor.Tooling
     /// </summary>
     public static class CanovasAndRoadsDecorator
     {
-        private const string Bench1PrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Bench1.prefab";
-        private const string Bin5PrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Bin5.prefab";
-        private const string Bush2PrefabPath = "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 2 Variant.prefab";
-        private const string Lamp7PrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Lamp7.prefab";
+        private const string Bench1PrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Bench1.prefab";
+        private const string Bin5PrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Bin5.prefab";
+        private const string Bush2PrefabPath = "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 2 Variant.prefab";
+        private const string Lamp7PrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Lamp7.prefab";
 
-        private const string Fence5PrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Fence5.prefab";
-        private const string Fence10PrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Fence10.prefab";
+        private const string Fence5PrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence5.prefab";
+        private const string Fence10PrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence10.prefab";
 
-        private const string Tree1PrefabPath = "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 1 (1) Variant.prefab";
-        private const string Tree2PrefabPath = "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 2 (1) Variant.prefab";
+        private const string Tree1PrefabPath = "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 1 (1) Variant.prefab";
+        private const string Tree2PrefabPath = "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 2 (1) Variant.prefab";
 
         private static readonly string[] ExtraVegPrefabs =
         {
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 1 Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 2 Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 1 Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 2 Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 1 (2) Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 2 (2) Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 3 (5) Variant.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Bush_01.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Bush_02.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Bush_03.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Flowers_01.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Flowers_02.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Grass_01.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Grass_02.prefab"
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 1 Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 2 Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 1 Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 2 Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 1 (2) Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 2 (2) Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 3 (5) Variant.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Bush_01.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Bush_02.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Bush_03.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Flowers_01.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Flowers_02.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Grass_01.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Grass_02.prefab"
         };
 
-        private const string Fence7PrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Fence7.prefab";
+        private const string Fence7PrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence7.prefab";
 
         public static string NudgeFence7PerpendicularOffHighway(string argsJson = null)
         {
@@ -1622,9 +1622,9 @@ namespace CampusBusDriver.Editor.Tooling
 
                 string pp = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(root);
                 if (!string.IsNullOrEmpty(pp) &&
-                    (pp.StartsWith("Assets/FastMesh/", StringComparison.Ordinal) ||
-                     pp.StartsWith("Assets/Nature Low-Poly Pack By TexTheMess/", StringComparison.Ordinal) ||
-                     pp.StartsWith("Assets/SimpleNaturePack/", StringComparison.Ordinal)))
+                    (pp.StartsWith("Assets/Imported/Environment/FastMesh/", StringComparison.Ordinal) ||
+                     pp.StartsWith("Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/", StringComparison.Ordinal) ||
+                     pp.StartsWith("Assets/Imported/Environment/SimpleNaturePack/", StringComparison.Ordinal)))
                 {
                     Vector3 p = root.transform.position;
                     grid.AddCircle(new Vector2(p.x, p.z), 2.0f);
@@ -1745,9 +1745,9 @@ namespace CampusBusDriver.Editor.Tooling
 
                 string pp = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(root);
                 if (!string.IsNullOrEmpty(pp) &&
-                    (pp.StartsWith("Assets/FastMesh/", StringComparison.Ordinal) ||
-                     pp.StartsWith("Assets/Nature Low-Poly Pack By TexTheMess/", StringComparison.Ordinal) ||
-                     pp.StartsWith("Assets/SimpleNaturePack/", StringComparison.Ordinal)))
+                    (pp.StartsWith("Assets/Imported/Environment/FastMesh/", StringComparison.Ordinal) ||
+                     pp.StartsWith("Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/", StringComparison.Ordinal) ||
+                     pp.StartsWith("Assets/Imported/Environment/SimpleNaturePack/", StringComparison.Ordinal)))
                 {
                     if (pp.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) && processedPrefabs.Add(pp))
                     {

@@ -43,6 +43,10 @@ namespace CampusBusDriver.Core.Economy
 
         /// <summary>Tiempo efectivo de enfriamiento del claxon en segundos reales (ECO-10).</summary>
         public double HornCooldownSeconds { get; }
+        public double BaseTopSpeedMultiplier { get; }
+
+        public const double BaseMaxSpeedKmh = 110.0;
+        public const double UpgradedMaxSpeedKmh = 120.0;
 
         /// <summary>
         /// Crea la estructura de modificadores efectivos.
@@ -59,7 +63,8 @@ namespace CampusBusDriver.Core.Economy
             double maxLoadSpeedPenalty,
             double doorFlowDurationMultiplier,
             double stressIncreaseMultiplier,
-            double hornCooldownSeconds)
+            double hornCooldownSeconds,
+            double baseTopSpeedMultiplier = 1.0)
         {
             HandlingLevel = handlingLevel;
             SpeedLevel = speedLevel;
@@ -73,6 +78,7 @@ namespace CampusBusDriver.Core.Economy
             DoorFlowDurationMultiplier = doorFlowDurationMultiplier;
             StressIncreaseMultiplier = stressIncreaseMultiplier;
             HornCooldownSeconds = hornCooldownSeconds;
+            BaseTopSpeedMultiplier = baseTopSpeedMultiplier > 0.0 ? baseTopSpeedMultiplier : 1.0;
         }
 
         /// <summary>
@@ -90,7 +96,8 @@ namespace CampusBusDriver.Core.Economy
         public double GetTopSpeedMultiplier(double loadRatio)
         {
             double clampedLoad = Clamp01(loadRatio);
-            return Math.Max(0.0, 1.0 - (clampedLoad * MaxLoadSpeedPenalty));
+            double effectiveBase = BaseTopSpeedMultiplier > 0.0 ? BaseTopSpeedMultiplier : 1.0;
+            return effectiveBase * Math.Max(0.0, 1.0 - (clampedLoad * MaxLoadSpeedPenalty));
         }
 
         /// <summary>
@@ -151,6 +158,12 @@ namespace CampusBusDriver.Core.Economy
             double speedReductionFactor = Math.Max(0.0, 1.0 - (clampedSpeed * economyTuning.SpeedLoadPenaltyReductionPerLevel));
             double effectiveSpeedPenalty = economyTuning.MaxLoadSpeedPenalty * speedReductionFactor;
 
+            double maxTopSpeedFactor = UpgradedMaxSpeedKmh / BaseMaxSpeedKmh;
+            double speedLevelRatio = economyTuning.MaxUpgradeLevel > 0
+                ? clampedSpeed / (double)economyTuning.MaxUpgradeLevel
+                : 0.0;
+            double baseTopSpeedMultiplier = 1.0 + (speedLevelRatio * (maxTopSpeedFactor - 1.0));
+
             double doorMultiplier = Math.Max(
                 economyTuning.MinDoorDurationMultiplier,
                 1.0 - (clampedDoors * economyTuning.DoorDurationReductionPerLevel));
@@ -173,7 +186,8 @@ namespace CampusBusDriver.Core.Economy
                 maxLoadSpeedPenalty: effectiveSpeedPenalty,
                 doorFlowDurationMultiplier: doorMultiplier,
                 stressIncreaseMultiplier: stressMultiplier,
-                hornCooldownSeconds: hornCooldownSeconds);
+                hornCooldownSeconds: hornCooldownSeconds,
+                baseTopSpeedMultiplier: baseTopSpeedMultiplier);
         }
 
         /// <summary>Modificadores base sin ninguna mejora comprada (nivel 0 en todas).</summary>

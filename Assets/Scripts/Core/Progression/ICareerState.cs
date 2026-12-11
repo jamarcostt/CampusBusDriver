@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CampusBusDriver.Core.Achievements;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Reputation;
@@ -69,7 +70,9 @@ namespace CampusBusDriver.Core.Progression
             int passengersTransported,
             int passengerObjective,
             int incidentsCount,
-            bool applyEarningsToWallet = true);
+            bool applyEarningsToWallet = true,
+            AchievementShiftContext? achievementContext = null,
+            int starsEarned = 0);
 
         /// <summary>
         /// Registra el abandono de una jornada consolidando únicamente la nueva reputación penalizada,

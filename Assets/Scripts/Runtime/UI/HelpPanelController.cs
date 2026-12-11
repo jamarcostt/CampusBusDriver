@@ -1,13 +1,16 @@
 using System;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Help;
 using CampusBusDriver.Core.Persistence;
 using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Persistence;
 using CampusBusDriver.Runtime.Progression;
+using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.UI.Components;
 
 namespace CampusBusDriver.Runtime.UI
@@ -25,6 +28,7 @@ namespace CampusBusDriver.Runtime.UI
 
         [Header("System References")]
         [SerializeField] private CareerManager _careerManager;
+        [SerializeField] private ShiftSessionController _sessionController;
 
         [Header("UI Bindings")]
         [SerializeField] private GameObject _helpPanel;
@@ -34,6 +38,8 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private Button _startShiftButton;
         [SerializeField] private GameObject _footerContainer;
         [SerializeField] private Toggle _dontShowAgainToggle;
+        [SerializeField] private TMP_Text _shiftEventTitleText;
+        [SerializeField] private TMP_Text _shiftEventBodyText;
 
         [Header("Layout Sizing")]
         [SerializeField] private float _windowHeightWithFooter = 740f;
@@ -333,6 +339,11 @@ namespace CampusBusDriver.Runtime.UI
 
         private void ApplySnapshot(HelpPanelSnapshot snapshot)
         {
+            if (snapshot.IsOpen)
+            {
+                RefreshShiftFeaturesCard();
+            }
+
             if (_helpPanel != null)
             {
                 _helpPanel.SetActive(snapshot.IsOpen);
@@ -525,6 +536,47 @@ namespace CampusBusDriver.Runtime.UI
         private void HandleCloseClicked()
         {
             CloseHelp();
+        }
+
+        private void RefreshShiftFeaturesCard()
+        {
+            if (_sessionController == null)
+            {
+                _sessionController = FindAnyObjectByType<ShiftSessionController>();
+            }
+
+            if ((_shiftEventTitleText == null || _shiftEventBodyText == null) && _helpPanel != null)
+            {
+                foreach (TMP_Text tmp in _helpPanel.GetComponentsInChildren<TMP_Text>(true))
+                {
+                    if (_shiftEventTitleText == null && tmp.name == "Text_ShiftEventTitle")
+                    {
+                        _shiftEventTitleText = tmp;
+                    }
+                    else if (_shiftEventBodyText == null && tmp.name == "Text_ShiftEventBody")
+                    {
+                        _shiftEventBodyText = tmp;
+                    }
+                }
+            }
+
+            DailyEventDefinition ev = _sessionController != null
+                ? _sessionController.ActiveDailyEvent
+                : DailyEventDefinition.None;
+            if (ev == null)
+            {
+                ev = DailyEventDefinition.None;
+            }
+
+            if (_shiftEventTitleText != null)
+            {
+                _shiftEventTitleText.text = ev.Title;
+            }
+
+            if (_shiftEventBodyText != null)
+            {
+                _shiftEventBodyText.text = DailyEventExplanationFormatter.GetNumberedExplanation(ev);
+            }
         }
     }
 }

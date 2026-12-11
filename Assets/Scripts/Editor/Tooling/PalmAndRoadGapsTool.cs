@@ -15,18 +15,18 @@ namespace CampusBusDriver.Editor.Tooling
     {
         private const string IntegratedScenePath = "Assets/Scenes/CaceresCampusIntegrated.unity";
 
-        private const string Tree2PrefabPath = "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 2 (1) Variant.prefab";
+        private const string Tree2PrefabPath = "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 2 (1) Variant.prefab";
         private static readonly string[] GrassPrefabs =
         {
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 1 (2) Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 2 (2) Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 3 (5) Variant.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Grass_01.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Grass_02.prefab"
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 1 (2) Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 2 (2) Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 3 (5) Variant.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Grass_01.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Grass_02.prefab"
         };
 
-        private const string Palm7PrefabPath = "Assets/PolyRonin/Desert Oasis Pack/Prefabs/Palm7.prefab";
-        private const string Bush2PrefabPath = "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 2 Variant.prefab";
+        private const string Palm7PrefabPath = "Assets/Imported/Environment/PolyRonin/Desert Oasis Pack/Prefabs/Palm7.prefab";
+        private const string Bush2PrefabPath = "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 2 Variant.prefab";
 
         private const string BrickRedMatPath = "Assets/Materials/Environment/Mat_Park_Pillar_BrickRed.mat";
         private const string BrickCapMatPath = "Assets/Materials/Environment/Mat_Wall_BrickCap.mat";
@@ -117,7 +117,7 @@ namespace CampusBusDriver.Editor.Tooling
             return $"{{\"status\":\"success\",\"wall1Segments\":{segs1},\"backOffset\":{backOffset.ToString(CultureInfo.InvariantCulture)}}}";
         }
 
-        private const string ParkFence7PrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Fence7.prefab";
+        private const string ParkFence7PrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence7.prefab";
 
         public static string PlaceFencesOnBrickWalls(string argsJson = null)
         {
@@ -306,7 +306,7 @@ namespace CampusBusDriver.Editor.Tooling
             return sb.ToString();
         }
 
-        private const string ParkFence10PrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Fence10.prefab";
+        private const string ParkFence10PrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence10.prefab";
 
         public static string ConnectParkFence10Curves(string argsJson = null)
         {
@@ -541,7 +541,7 @@ namespace CampusBusDriver.Editor.Tooling
             if (pm == null) return "ERROR: PauseMenuController not found in scene.";
             if (pm.PausePanel == null) return "ERROR: PauseMenuController.PausePanel is null.";
 
-            const string popClipPath = "Assets/Free UI Click Sound Effects Pack/AUDIO/Pop/SFX_UI_Click_Organic_Pop_Thin_Generic_2.wav";
+            const string popClipPath = "Assets/Imported/Audio/Free UI Click Sound Effects Pack/AUDIO/Pop/SFX_UI_Click_Organic_Pop_Thin_Generic_2.wav";
             var popClip = AssetDatabase.LoadAssetAtPath<AudioClip>(popClipPath);
             if (popClip == null) return $"ERROR: AudioClip not found at {popClipPath}";
 
@@ -854,6 +854,1072 @@ namespace CampusBusDriver.Editor.Tooling
             return "OK: AddSpeedLimiterHelpTutorialToScene applied and saved CaceresCampusIntegrated.unity.";
         }
 
+        public static string OrganizeImportedAssetPacks(string argsJson = null)
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/Imported"))
+                AssetDatabase.CreateFolder("Assets", "Imported");
+            if (!AssetDatabase.IsValidFolder("Assets/Imported/Audio"))
+                AssetDatabase.CreateFolder("Assets/Imported", "Audio");
+            if (!AssetDatabase.IsValidFolder("Assets/Imported/Environment"))
+                AssetDatabase.CreateFolder("Assets/Imported", "Environment");
+
+            string[] audioPacks =
+            {
+                "Cyberleaf Music - Casual Soldiers",
+                "Free UI Click Sound Effects Pack",
+                "Racing Music Pack",
+                "Synthwave Retrowave Music Pack",
+                "Vehicle_Essentials"
+            };
+
+            string[] environmentPacks =
+            {
+                "FastMesh",
+                "Nature Low-Poly Pack By TexTheMess",
+                "PolyRonin",
+                "SimpleNaturePack"
+            };
+
+            var sb = new System.Text.StringBuilder();
+            int moved = 0;
+
+            foreach (string pack in audioPacks)
+            {
+                string src = "Assets/" + pack;
+                string dst = "Assets/Imported/Audio/" + pack;
+                if (AssetDatabase.IsValidFolder(src) && !AssetDatabase.IsValidFolder(dst))
+                {
+                    string err = AssetDatabase.MoveAsset(src, dst);
+                    if (!string.IsNullOrEmpty(err)) return $"ERROR moving {src} -> {dst}: {err}";
+                    moved++;
+                    sb.AppendLine($"{src} -> {dst}");
+                }
+            }
+
+            foreach (string pack in environmentPacks)
+            {
+                string src = "Assets/" + pack;
+                string dst = "Assets/Imported/Environment/" + pack;
+                if (AssetDatabase.IsValidFolder(src) && !AssetDatabase.IsValidFolder(dst))
+                {
+                    string err = AssetDatabase.MoveAsset(src, dst);
+                    if (!string.IsNullOrEmpty(err)) return $"ERROR moving {src} -> {dst}: {err}";
+                    moved++;
+                    sb.AppendLine($"{src} -> {dst}");
+                }
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            return $"OK: moved={moved}\n{sb}";
+        }
+
+        public static string SetupAchievementsInMainMenuScene(string argsJson = null)
+        {
+            Sprite trophySprite = EnsureTrophyIconSprite();
+            if (trophySprite == null)
+            {
+                return "ERROR: Could not create or load Assets/UI/Icons/trophy.png.";
+            }
+
+            const string mainMenuScenePath = "Assets/Scenes/MainMenuScene.unity";
+            var scene = EditorSceneManager.OpenScene(mainMenuScenePath, OpenSceneMode.Single);
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.UI.MainMenuUIController>(FindObjectsInactive.Include);
+            if (menuCtrl == null)
+            {
+                return "ERROR: MainMenuUIController not found in MainMenuScene.unity.";
+            }
+
+            var theme = menuCtrl.Theme;
+            Canvas canvas = menuCtrl.GetComponentInParent<Canvas>();
+            if (canvas == null) canvas = UnityEngine.Object.FindFirstObjectByType<Canvas>(FindObjectsInactive.Include);
+            if (canvas == null) return "ERROR: Canvas not found in MainMenuScene.unity.";
+
+            Transform headerTf = canvas.transform.Find("Panel_Header");
+            if (headerTf == null)
+            {
+                foreach (Transform t in canvas.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "Panel_Header") { headerTf = t; break; }
+                }
+            }
+            if (headerTf == null) return "ERROR: Panel_Header not found.";
+
+            Transform btnSettingsTf = headerTf.Find("Btn_NavSettings");
+            Transform btnStatsTf = headerTf.Find("Btn_NavStats");
+            if (btnSettingsTf == null || btnStatsTf == null)
+                return "ERROR: Btn_NavSettings or Btn_NavStats not found under Panel_Header.";
+
+            var btnSettingsRt = btnSettingsTf as RectTransform;
+            if (btnSettingsRt != null)
+            {
+                btnSettingsRt.anchoredPosition = new Vector2(-176f, 0f);
+                btnSettingsRt.sizeDelta = new Vector2(152f, 46f);
+            }
+
+            var btnStatsRt = btnStatsTf as RectTransform;
+            if (btnStatsRt != null)
+            {
+                btnStatsRt.anchoredPosition = new Vector2(-342f, 0f);
+                btnStatsRt.sizeDelta = new Vector2(182f, 46f);
+            }
+
+            Transform existingAchBtn = headerTf.Find("Btn_NavAchievements");
+            if (existingAchBtn != null) UnityEngine.Object.DestroyImmediate(existingAchBtn.gameObject);
+
+            GameObject achBtnGo = UnityEngine.Object.Instantiate(btnStatsTf.gameObject, headerTf, false);
+            achBtnGo.name = "Btn_NavAchievements";
+            achBtnGo.transform.SetSiblingIndex(btnStatsTf.GetSiblingIndex());
+            var achBtnRt = achBtnGo.GetComponent<RectTransform>();
+            if (achBtnRt != null)
+            {
+                achBtnRt.anchoredPosition = new Vector2(-538f, 0f);
+                achBtnRt.sizeDelta = new Vector2(154f, 46f);
+            }
+
+            var achBtnTmp = achBtnGo.GetComponentInChildren<TMPro.TMP_Text>(true);
+            if (achBtnTmp != null) achBtnTmp.text = "Logros";
+
+            foreach (var img in achBtnGo.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+            {
+                if (img.gameObject != achBtnGo && img.name.IndexOf("Icon", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    img.sprite = trophySprite;
+                    break;
+                }
+            }
+
+            Transform existingAchPanel = canvas.transform.Find("Panel_AchievementsModal");
+            if (existingAchPanel != null) UnityEngine.Object.DestroyImmediate(existingAchPanel.gameObject);
+
+            GameObject achPanelGo = BuildAchievementsPanel(canvas.transform, trophySprite, theme, menuCtrl);
+
+            SerializedObject menuSo = new SerializedObject(menuCtrl);
+            menuSo.FindProperty("_navAchievementsButton").objectReferenceValue = achBtnGo.GetComponent<UnityEngine.UI.Button>();
+            menuSo.FindProperty("_achievementsPanel").objectReferenceValue = achPanelGo;
+            menuSo.ApplyModifiedPropertiesWithoutUndo();
+
+            EditorUtility.SetDirty(menuCtrl);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+
+            return "OK: SetupAchievementsInMainMenuScene applied and saved MainMenuScene.unity.";
+        }
+
+        private static GameObject BuildAchievementsPanel(
+            Transform canvasTransform,
+            Sprite trophySprite,
+            CampusBusDriver.Runtime.UI.CampusUiThemeAsset theme,
+            CampusBusDriver.Runtime.UI.MainMenuUIController menuCtrl)
+        {
+            GameObject panelGo = CampusBusDriver.Editor.Scaffolding.CampusUiScaffoldKit.CreateRightGaragePanel(
+                canvasTransform,
+                "Panel_AchievementsModal",
+                theme.PanelSkin,
+                theme);
+            panelGo.SetActive(false);
+
+            Sprite backSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/UI/Icons/arrow-left.png");
+            var backBtn = CampusBusDriver.Editor.Scaffolding.CampusUiScaffoldKit.CreatePanelHeader(
+                panelGo.transform,
+                "LOGROS Y TROFEOS",
+                trophySprite,
+                theme.SignalAmber,
+                backSprite,
+                null,
+                theme,
+                out _);
+
+            if (backBtn != null)
+            {
+                UnityEditor.Events.UnityEventTools.AddPersistentListener(backBtn.onClick, menuCtrl.HandleBackRequested);
+            }
+
+            CreateAchLabel(
+                panelGo.transform,
+                "Text_AchievementsSummary",
+                "0 / 8 CONSEGUIDOS",
+                20f,
+                CampusBusDriver.Runtime.UI.TextRole.Data,
+                TMPro.TextAlignmentOptions.MidlineRight,
+                theme.SignalAmber,
+                new Vector2(1f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(-34f, -38f),
+                new Vector2(300f, 34f),
+                theme,
+                TMPro.FontStyles.Bold,
+                TMPro.TextWrappingModes.NoWrap,
+                TMPro.TextOverflowModes.Overflow);
+
+            GameObject scrollGo = CampusBusDriver.Editor.Scaffolding.CampusUiScaffoldKit.CreateVerticalScrollContent(
+                panelGo.transform,
+                "Scroll_Achievements",
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(20f, 24f),
+                new Vector2(-20f, -84f),
+                theme,
+                out RectTransform contentRt);
+
+            var scrollRect = scrollGo.GetComponent<UnityEngine.UI.ScrollRect>();
+            if (scrollRect != null)
+            {
+                scrollRect.horizontal = false;
+            }
+
+            var vlg = contentRt.GetComponent<UnityEngine.UI.VerticalLayoutGroup>();
+            if (vlg != null)
+            {
+                vlg.spacing = 16f;
+                vlg.padding = new RectOffset(4, 4, 8, 16);
+            }
+
+            BuildAchievementSectionGroup(
+                contentRt,
+                "LOGROS COMUNES",
+                CampusBusDriver.Core.Achievements.AchievementRarity.Common,
+                trophySprite,
+                theme);
+
+            BuildAchievementSectionGroup(
+                contentRt,
+                "LOGROS RAROS",
+                CampusBusDriver.Core.Achievements.AchievementRarity.Rare,
+                trophySprite,
+                theme);
+
+            return panelGo;
+        }
+
+        private static void BuildAchievementSectionGroup(
+            Transform contentRt,
+            string sectionTitle,
+            CampusBusDriver.Core.Achievements.AchievementRarity rarity,
+            Sprite trophySprite,
+            CampusBusDriver.Runtime.UI.CampusUiThemeAsset theme)
+        {
+            var all = CampusBusDriver.Core.Achievements.AchievementCatalog.All;
+            var groupDefs = new List<CampusBusDriver.Core.Achievements.AchievementDefinition>();
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (all[i].Rarity == rarity) groupDefs.Add(all[i]);
+            }
+
+            const float headerH = 58f;
+            const float rowH = 74f;
+            const float rowSpacing = 8f;
+            const float bottomPad = 18f;
+            float sectionHeight = headerH + (groupDefs.Count * (rowH + rowSpacing)) - rowSpacing + bottomPad;
+
+            GameObject sectionCard = CampusBusDriver.Editor.Scaffolding.CampusUiScaffoldKit.CreatePaperAccentCard(
+                contentRt,
+                $"Card_Achievements_{rarity}",
+                Vector2.zero,
+                new Vector2(982f, sectionHeight),
+                theme,
+                out UnityEngine.UI.Image accentStripe);
+            if (accentStripe != null)
+            {
+                accentStripe.gameObject.SetActive(false);
+            }
+
+            var sLe = sectionCard.AddComponent<UnityEngine.UI.LayoutElement>();
+            sLe.preferredHeight = sectionHeight;
+            sLe.minHeight = sectionHeight;
+
+            Color sectionColor = rarity == CampusBusDriver.Core.Achievements.AchievementRarity.Rare
+                ? theme.BusGreen
+                : theme.SignalAmber;
+
+            CreateAchLabel(
+                sectionCard.transform,
+                $"Text_Section_{rarity}",
+                sectionTitle,
+                theme.SectionHeaderSize,
+                CampusBusDriver.Runtime.UI.TextRole.SectionHeader,
+                TMPro.TextAlignmentOptions.MidlineLeft,
+                sectionColor,
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(0f, 1f),
+                new Vector2(24f, -18f),
+                new Vector2(480f, 30f),
+                theme,
+                TMPro.FontStyles.Bold,
+                TMPro.TextWrappingModes.NoWrap,
+                TMPro.TextOverflowModes.Overflow);
+
+            for (int i = 0; i < groupDefs.Count; i++)
+            {
+                var def = groupDefs[i];
+                float rowY = -(headerH + i * (rowH + rowSpacing));
+
+                GameObject rowCard = CampusBusDriver.Editor.Scaffolding.CampusUiScaffoldKit.CreatePaperSurface(
+                    sectionCard.transform,
+                    $"Card_Achievement_{def.Id}",
+                    new Vector2(0f, 1f),
+                    new Vector2(1f, 1f),
+                    new Vector2(0.5f, 1f),
+                    new Vector2(0f, rowY),
+                    new Vector2(-40f, rowH),
+                    theme);
+
+                CreateAchIconImage(
+                    rowCard.transform,
+                    "Icon_AchievementTrophy",
+                    trophySprite,
+                    theme.InkMuted,
+                    new Vector2(0f, 0.5f),
+                    new Vector2(0f, 0.5f),
+                    new Vector2(0f, 0.5f),
+                    new Vector2(18f, 0f),
+                    new Vector2(36f, 36f));
+
+                CreateAchLabel(
+                    rowCard.transform,
+                    "Text_AchievementTitle",
+                    def.Title,
+                    20f,
+                    CampusBusDriver.Runtime.UI.TextRole.Label,
+                    TMPro.TextAlignmentOptions.MidlineLeft,
+                    theme.InkDark,
+                    new Vector2(0f, 1f),
+                    new Vector2(0f, 1f),
+                    new Vector2(0f, 1f),
+                    new Vector2(68f, -10f),
+                    new Vector2(500f, 28f),
+                    theme,
+                    TMPro.FontStyles.Bold,
+                    TMPro.TextWrappingModes.NoWrap,
+                    TMPro.TextOverflowModes.Ellipsis);
+
+                CreateAchLabel(
+                    rowCard.transform,
+                    "Text_AchievementDesc",
+                    def.Description,
+                    18f,
+                    CampusBusDriver.Runtime.UI.TextRole.Body,
+                    TMPro.TextAlignmentOptions.MidlineLeft,
+                    theme.InkMuted,
+                    new Vector2(0f, 1f),
+                    new Vector2(0f, 1f),
+                    new Vector2(0f, 1f),
+                    new Vector2(68f, -40f),
+                    new Vector2(500f, 26f),
+                    theme,
+                    TMPro.FontStyles.Normal,
+                    TMPro.TextWrappingModes.NoWrap,
+                    TMPro.TextOverflowModes.Ellipsis);
+
+                CreateAchLabel(
+                    rowCard.transform,
+                    "Text_AchievementProgress",
+                    def.RequiredPassengers > 0
+                        ? $"0 / {def.RequiredPassengers} pasajeros"
+                        : (def.RequiredGoodStops > 0 ? $"0 / {def.RequiredGoodStops} paradas" : string.Empty),
+                    18f,
+                    CampusBusDriver.Runtime.UI.TextRole.Data,
+                    TMPro.TextAlignmentOptions.MidlineRight,
+                    theme.InkMuted,
+                    new Vector2(1f, 0.5f),
+                    new Vector2(1f, 0.5f),
+                    new Vector2(1f, 0.5f),
+                    new Vector2(-212f, 0f),
+                    new Vector2(190f, 28f),
+                    theme,
+                    TMPro.FontStyles.Bold,
+                    TMPro.TextWrappingModes.NoWrap,
+                    TMPro.TextOverflowModes.Overflow);
+
+                GameObject badgeGo = CreateAchBorderedPanel(
+                    rowCard.transform,
+                    "Badge_AchievementStatus",
+                    theme.PillSkin != null ? theme.PillSkin : theme.PanelSkin,
+                    theme.SurfaceElevated,
+                    theme.BorderGranite,
+                    new Vector2(1f, 0.5f),
+                    new Vector2(1f, 0.5f),
+                    new Vector2(1f, 0.5f),
+                    new Vector2(-18f, 0f),
+                    new Vector2(180f, 38f),
+                    1.2f);
+
+                CreateAchLabel(
+                    badgeGo.transform,
+                    "Text_Status",
+                    "EN PROGRESO",
+                    18f,
+                    CampusBusDriver.Runtime.UI.TextRole.Label,
+                    TMPro.TextAlignmentOptions.Center,
+                    theme.TextMutedOnDark,
+                    Vector2.zero,
+                    Vector2.one,
+                    new Vector2(0.5f, 0.5f),
+                    Vector2.zero,
+                    Vector2.zero,
+                    theme,
+                    TMPro.FontStyles.Bold,
+                    TMPro.TextWrappingModes.NoWrap,
+                    TMPro.TextOverflowModes.Overflow);
+            }
+        }
+
+        private static GameObject CreateAchBorderedPanel(
+            Transform parent, string name, Sprite skin, Color fill, Color border,
+            Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 anchoredPos, Vector2 size, float borderThickness)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(UnityEngine.UI.Image));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.pivot = pivot;
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+            var img = go.GetComponent<UnityEngine.UI.Image>();
+            CampusBusDriver.Runtime.UI.CampusUiTheme.ApplyImageSkin(
+                img, skin, fill, skin != null ? UnityEngine.UI.Image.Type.Sliced : UnityEngine.UI.Image.Type.Simple);
+            img.raycastTarget = false;
+            CampusBusDriver.Runtime.UI.CampusUiTheme.ApplyBorder(go, border, borderThickness);
+            return go;
+        }
+
+        private static void CreateAchIconImage(
+            Transform parent, string name, Sprite sprite, Color color,
+            Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 anchoredPos, Vector2 size)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(UnityEngine.UI.Image));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.pivot = pivot;
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+            var img = go.GetComponent<UnityEngine.UI.Image>();
+            img.sprite = sprite;
+            img.color = color;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+        }
+
+        private static TMPro.TextMeshProUGUI CreateAchLabel(
+            Transform parent, string name, string text, float size,
+            CampusBusDriver.Runtime.UI.TextRole role, TMPro.TextAlignmentOptions alignment, Color color,
+            Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 anchoredPos, Vector2 sizeDelta,
+            CampusBusDriver.Runtime.UI.CampusUiThemeAsset theme, TMPro.FontStyles style,
+            TMPro.TextWrappingModes wrap, TMPro.TextOverflowModes overflow)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(TMPro.TextMeshProUGUI));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.pivot = pivot;
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = sizeDelta;
+            var tmp = go.GetComponent<TMPro.TextMeshProUGUI>();
+            var font = theme.GetFont(role);
+            if (font != null) tmp.font = font;
+            tmp.text = text;
+            tmp.fontSize = size;
+            tmp.fontStyle = style;
+            tmp.alignment = alignment;
+            tmp.color = color;
+            tmp.textWrappingMode = wrap;
+            tmp.overflowMode = overflow;
+            tmp.raycastTarget = false;
+            return tmp;
+        }
+
+        private static Sprite EnsureTrophyIconSprite()
+        {
+            const string iconPath = "Assets/UI/Icons/trophy.png";
+            Sprite existing = AssetDatabase.LoadAssetAtPath<Sprite>(iconPath);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            const int size = 64;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var pixels = new Color32[size * size];
+
+            for (int y = 0; y < size; y++)
+            {
+                float ny = y / (float)(size - 1);
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = x / (float)(size - 1);
+                    float dx = Mathf.Abs(nx - 0.5f);
+                    bool solid = false;
+
+                    // Copa superior del trofeo
+                    if (ny >= 0.42f && ny <= 0.86f)
+                    {
+                        float t = (ny - 0.42f) / 0.44f;
+                        float halfW = Mathf.Lerp(0.14f, 0.27f, Mathf.Sqrt(t));
+                        if (dx <= halfW) solid = true;
+                    }
+
+                    // Asas laterales
+                    if (ny >= 0.56f && ny <= 0.82f && dx >= 0.25f && dx <= 0.41f)
+                    {
+                        float cy = 0.69f;
+                        float r = Mathf.Sqrt((dx - 0.26f) * (dx - 0.26f) + (ny - cy) * (ny - cy));
+                        if (r >= 0.08f && r <= 0.14f) solid = true;
+                    }
+
+                    // Tallo
+                    if (ny >= 0.24f && ny < 0.42f && dx <= 0.07f)
+                    {
+                        solid = true;
+                    }
+
+                    // Pedestal
+                    if (ny >= 0.14f && ny < 0.24f && dx <= 0.22f)
+                    {
+                        solid = true;
+                    }
+                    if (ny >= 0.08f && ny < 0.14f && dx <= 0.29f)
+                    {
+                        solid = true;
+                    }
+
+                    pixels[y * size + x] = solid ? new Color32(255, 255, 255, 255) : new Color32(255, 255, 255, 0);
+                }
+            }
+
+            return SaveWhiteIconSprite(iconPath, pixels, size);
+        }
+
+        private static Sprite SaveWhiteIconSprite(string iconPath, Color32[] pixels, int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            byte[] png = tex.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(tex);
+
+            System.IO.File.WriteAllBytes(iconPath, png);
+            AssetDatabase.ImportAsset(iconPath, ImportAssetOptions.ForceUpdate);
+
+            var importer = AssetImporter.GetAtPath(iconPath) as TextureImporter;
+            if (importer != null)
+            {
+                importer.textureType = TextureImporterType.Sprite;
+                importer.spritePixelsPerUnit = 100f;
+                importer.alphaIsTransparency = true;
+                importer.mipmapEnabled = false;
+                importer.SaveAndReimport();
+            }
+
+            return AssetDatabase.LoadAssetAtPath<Sprite>(iconPath);
+        }
+
+        private static Sprite EnsureStarOutlineIconSprite()
+        {
+            const string iconPath = "Assets/UI/Icons/star-outline.png";
+            Sprite existing = AssetDatabase.LoadAssetAtPath<Sprite>(iconPath);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            const int size = 64;
+            var pixels = new Color32[size * size];
+            const float outerR = 0.43f;
+            const float innerR = 0.19f;
+            const float strokeHalf = 0.042f;
+
+            var pts = new Vector2[10];
+            for (int i = 0; i < 10; i++)
+            {
+                float angle = Mathf.PI * 0.5f + i * (Mathf.PI / 5f);
+                float r = (i % 2 == 0) ? outerR : innerR;
+                pts[i] = new Vector2(0.5f + Mathf.Cos(angle) * r, 0.48f + Mathf.Sin(angle) * r);
+            }
+
+            for (int y = 0; y < size; y++)
+            {
+                float ny = y / (float)(size - 1);
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = x / (float)(size - 1);
+                    var p = new Vector2(nx, ny);
+                    float minDist = float.MaxValue;
+                    for (int e = 0; e < 10; e++)
+                    {
+                        Vector2 a = pts[e];
+                        Vector2 b = pts[(e + 1) % 10];
+                        Vector2 ab = b - a;
+                        float lenSq = Vector2.Dot(ab, ab);
+                        float t = lenSq > 1e-6f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / lenSq) : 0f;
+                        float d = Vector2.Distance(p, a + ab * t);
+                        if (d < minDist) minDist = d;
+                    }
+
+                    float alpha = Mathf.Clamp01(1f - (minDist - strokeHalf) / 0.025f);
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(alpha * 255f));
+                }
+            }
+
+            return SaveWhiteIconSprite(iconPath, pixels, size);
+        }
+
+        private static Sprite EnsurePodiumIconSprite()
+        {
+            const string iconPath = "Assets/UI/Icons/podium.png";
+            Sprite existing = AssetDatabase.LoadAssetAtPath<Sprite>(iconPath);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            const int size = 64;
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float ny = y / (float)(size - 1);
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = x / (float)(size - 1);
+                    bool inCenter = nx >= 0.36f && nx <= 0.64f && ny >= 0.14f && ny <= 0.84f;
+                    bool inLeft = nx >= 0.10f && nx <= 0.33f && ny >= 0.14f && ny <= 0.62f;
+                    bool inRight = nx >= 0.67f && nx <= 0.90f && ny >= 0.14f && ny <= 0.48f;
+                    bool inBase = nx >= 0.08f && nx <= 0.92f && ny >= 0.10f && ny < 0.16f;
+                    bool solid = inCenter || inLeft || inRight || inBase;
+                    pixels[y * size + x] = solid ? new Color32(255, 255, 255, 255) : new Color32(255, 255, 255, 0);
+                }
+            }
+
+            return SaveWhiteIconSprite(iconPath, pixels, size);
+        }
+
+        public static string SetupStarRatingUiInScenes()
+        {
+            Sprite filledStar = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/UI/Icons/star.png");
+            Sprite hollowStar = EnsureStarOutlineIconSprite();
+            Sprite podium = EnsurePodiumIconSprite();
+
+            // 1. Update CaceresCampusIntegrated.unity (clock + schedule tag + shift summary)
+            var gameScene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Single);
+            var clockWidget = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.UI.Components.AnalogShiftClockWidget>(FindObjectsInactive.Include);
+            CampusBusDriver.Runtime.UI.CampusUiThemeAsset theme = null;
+            if (clockWidget != null)
+            {
+                var clockSo = new SerializedObject(clockWidget);
+                theme = clockSo.FindProperty("_theme")?.objectReferenceValue as CampusBusDriver.Runtime.UI.CampusUiThemeAsset;
+                var markerProp = clockSo.FindProperty("_starMarkerSprite");
+                if (markerProp != null) markerProp.objectReferenceValue = filledStar;
+                var radiusProp = clockSo.FindProperty("_starMarkerRadius");
+                if (radiusProp != null) radiusProp.floatValue = 72f;
+                var sizeProp = clockSo.FindProperty("_starMarkerSize");
+                if (sizeProp != null) sizeProp.floatValue = 16f;
+                clockSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(clockWidget);
+
+                if (clockWidget.transform.parent != null)
+                {
+                    Transform scheduleTag = clockWidget.transform.parent.Find("Panel_ClockScheduleTag");
+                    if (scheduleTag != null)
+                    {
+                        var tagRt = scheduleTag.GetComponent<RectTransform>();
+                        if (tagRt != null)
+                        {
+                            tagRt.anchoredPosition = new Vector2(tagRt.anchoredPosition.x, -260f);
+                            EditorUtility.SetDirty(tagRt);
+                        }
+                    }
+                }
+            }
+
+            var summaryUi = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.UI.ShiftSummaryUI>(FindObjectsInactive.Include);
+            if (summaryUi != null)
+            {
+                var summarySo = new SerializedObject(summaryUi);
+                if (theme == null)
+                {
+                    theme = summarySo.FindProperty("_theme")?.objectReferenceValue as CampusBusDriver.Runtime.UI.CampusUiThemeAsset;
+                }
+
+                Color amberCol = theme != null ? theme.SignalAmber : new Color(0.95f, 0.72f, 0.16f, 1f);
+                Color greyCol = theme != null ? theme.OffDutyGrey : new Color(0.45f, 0.49f, 0.54f, 1f);
+
+                var panelProp = summarySo.FindProperty("_summaryPanel");
+                var earningsProp = summarySo.FindProperty("_earningsValueText");
+
+                if (panelProp != null && panelProp.objectReferenceValue is GameObject panelGo && panelGo != null)
+                {
+                    Transform oldAnywhere = FindDescendantTransform(panelGo.transform, "Row_SummaryStars");
+                    if (oldAnywhere != null) UnityEngine.Object.DestroyImmediate(oldAnywhere.gameObject);
+                }
+
+                TMPro.TMP_Text earningsTmp = earningsProp != null ? earningsProp.objectReferenceValue as TMPro.TMP_Text : null;
+                Transform earningsRow = earningsTmp != null ? earningsTmp.transform.parent : null;
+                Transform ticketCard = earningsRow != null ? earningsRow.parent : null;
+
+                if (earningsRow != null && ticketCard != null)
+                {
+                    var earnRowRt = earningsRow.GetComponent<RectTransform>();
+                    TMPro.TMP_Text templateLabel = earningsRow.Find("Text_Label")?.GetComponent<TMPro.TMP_Text>() ?? earningsTmp;
+
+                    var rowGo = new GameObject("Row_SummaryStars", typeof(RectTransform));
+                    rowGo.transform.SetParent(ticketCard, false);
+                    var rowRt = rowGo.GetComponent<RectTransform>();
+                    rowRt.anchorMin = earnRowRt.anchorMin;
+                    rowRt.anchorMax = earnRowRt.anchorMax;
+                    rowRt.pivot = earnRowRt.pivot;
+                    rowRt.sizeDelta = earnRowRt.sizeDelta;
+                    rowRt.anchoredPosition = new Vector2(earnRowRt.anchoredPosition.x, earnRowRt.anchoredPosition.y - 40f);
+
+                    var labelGo = new GameObject("Text_SummaryStarsLabel", typeof(RectTransform), typeof(TMPro.TextMeshProUGUI));
+                    labelGo.transform.SetParent(rowGo.transform, false);
+                    var labelRt = labelGo.GetComponent<RectTransform>();
+                    labelRt.anchorMin = new Vector2(0f, 0.5f);
+                    labelRt.anchorMax = new Vector2(0f, 0.5f);
+                    labelRt.pivot = new Vector2(0f, 0.5f);
+                    labelRt.anchoredPosition = Vector2.zero;
+                    labelRt.sizeDelta = new Vector2(200f, 34f);
+
+                    var labelTmp = labelGo.GetComponent<TMPro.TextMeshProUGUI>();
+                    if (templateLabel != null)
+                    {
+                        labelTmp.font = templateLabel.font;
+                        labelTmp.fontSize = templateLabel.fontSize;
+                        labelTmp.fontStyle = templateLabel.fontStyle;
+                        labelTmp.color = templateLabel.color;
+                    }
+                    else
+                    {
+                        labelTmp.fontSize = 20f;
+                        labelTmp.color = Color.black;
+                    }
+                    labelTmp.text = "Estrellas:";
+                    labelTmp.alignment = TMPro.TextAlignmentOptions.MidlineLeft;
+                    labelTmp.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+                    labelTmp.raycastTarget = false;
+
+                    var starImages = new UnityEngine.UI.Image[3];
+                    for (int s = 0; s < 3; s++)
+                    {
+                        string starName = $"Icon_SummaryStar_{s}";
+                        CreateAchIconImage(
+                            rowGo.transform, starName, hollowStar != null ? hollowStar : filledStar, greyCol,
+                            new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+                            new Vector2(-((2 - s) * 32f), 0f), new Vector2(26f, 26f));
+                        starImages[s] = rowGo.transform.Find(starName).GetComponent<UnityEngine.UI.Image>();
+                    }
+
+                    var iconsProp = summarySo.FindProperty("_starIcons");
+                    if (iconsProp != null)
+                    {
+                        iconsProp.arraySize = 3;
+                        for (int s = 0; s < 3; s++)
+                        {
+                            iconsProp.GetArrayElementAtIndex(s).objectReferenceValue = starImages[s];
+                        }
+                    }
+
+                    var filledProp = summarySo.FindProperty("_filledStarSprite");
+                    if (filledProp != null) filledProp.objectReferenceValue = filledStar;
+                    var hollowProp = summarySo.FindProperty("_hollowStarSprite");
+                    if (hollowProp != null) hollowProp.objectReferenceValue = hollowStar;
+                    summarySo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(summaryUi);
+                }
+            }
+
+            EditorSceneManager.SaveScene(gameScene);
+
+            // 2. Update MainMenuScene.unity
+            var menuScene = EditorSceneManager.OpenScene("Assets/Scenes/MainMenuScene.unity", OpenSceneMode.Single);
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.UI.MainMenuUIController>(FindObjectsInactive.Include);
+            if (menuCtrl == null)
+            {
+                return "ERROR: MainMenuUIController not found in MainMenuScene.unity";
+            }
+
+            var menuSo = new SerializedObject(menuCtrl);
+            if (theme == null)
+            {
+                theme = menuSo.FindProperty("_theme")?.objectReferenceValue as CampusBusDriver.Runtime.UI.CampusUiThemeAsset;
+            }
+            Color amber = theme != null ? theme.SignalAmber : new Color(0.95f, 0.72f, 0.16f, 1f);
+            Color grey = theme != null ? theme.OffDutyGrey : new Color(0.45f, 0.49f, 0.54f, 1f);
+            Color textOnDark = theme != null ? theme.TextOnDark : Color.white;
+            var menuFilledProp = menuSo.FindProperty("_filledStarSprite");
+            if (menuFilledProp != null) menuFilledProp.objectReferenceValue = filledStar;
+            var menuHollowProp = menuSo.FindProperty("_hollowStarSprite");
+            if (menuHollowProp != null) menuHollowProp.objectReferenceValue = hollowStar;
+
+            // Replace Header Reputation star icon with podium
+            foreach (var img in menuCtrl.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+            {
+                if (string.Equals(img.name, "Icon_RepStar", StringComparison.Ordinal))
+                {
+                    img.sprite = podium;
+                    EditorUtility.SetDirty(img);
+                }
+            }
+
+            // Profile cards: swap reputation star -> podium, add Badge_ProfileStars
+            var profileContainersProp = menuSo.FindProperty("_profileCardContainers");
+            if (profileContainersProp != null && profileContainersProp.isArray)
+            {
+                for (int i = 0; i < profileContainersProp.arraySize; i++)
+                {
+                    var cardGo = profileContainersProp.GetArrayElementAtIndex(i).objectReferenceValue as GameObject;
+                    if (cardGo == null) continue;
+
+                    foreach (var img in cardGo.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+                    {
+                        if (img.sprite == filledStar &&
+                            (!img.name.Contains("Star", StringComparison.OrdinalIgnoreCase) ||
+                             img.name.IndexOf("Rep", StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            img.sprite = podium;
+                            EditorUtility.SetDirty(img);
+                        }
+                    }
+
+                    Transform oldBadge = cardGo.transform.Find("Badge_ProfileStars");
+                    if (oldBadge != null) UnityEngine.Object.DestroyImmediate(oldBadge.gameObject);
+
+                    TMPro.TMP_Text balanceTmp = FindDescendantTransform(cardGo.transform, $"Text_ProfileBalance_{i}")?.GetComponent<TMPro.TMP_Text>();
+
+                    var badgeGo = new GameObject("Badge_ProfileStars", typeof(RectTransform));
+                    badgeGo.transform.SetParent(cardGo.transform, false);
+                    var badgeRt = badgeGo.GetComponent<RectTransform>();
+                    badgeRt.anchorMin = Vector2.zero;
+                    badgeRt.anchorMax = Vector2.zero;
+                    badgeRt.pivot = Vector2.zero;
+                    badgeRt.anchoredPosition = new Vector2(400f, 13f);
+                    badgeRt.sizeDelta = new Vector2(110f, 26f);
+
+                    CreateAchIconImage(
+                        badgeGo.transform, "Icon_ProfileStars", filledStar, amber,
+                        Vector2.zero, Vector2.zero, Vector2.zero,
+                        new Vector2(0f, 3f), new Vector2(18f, 18f));
+
+                    var starsLabelGo = new GameObject("Text_ProfileStars", typeof(RectTransform), typeof(TMPro.TextMeshProUGUI));
+                    starsLabelGo.transform.SetParent(badgeGo.transform, false);
+                    var starsLabelRt = starsLabelGo.GetComponent<RectTransform>();
+                    starsLabelRt.anchorMin = Vector2.zero;
+                    starsLabelRt.anchorMax = Vector2.zero;
+                    starsLabelRt.pivot = Vector2.zero;
+                    starsLabelRt.anchoredPosition = new Vector2(22f, 0f);
+                    starsLabelRt.sizeDelta = new Vector2(88f, 26f);
+
+                    var starsTmp = starsLabelGo.GetComponent<TMPro.TextMeshProUGUI>();
+                    if (balanceTmp != null)
+                    {
+                        starsTmp.font = balanceTmp.font;
+                        starsTmp.fontSize = balanceTmp.fontSize;
+                        starsTmp.fontStyle = balanceTmp.fontStyle;
+                        starsTmp.color = balanceTmp.color;
+                    }
+                    else
+                    {
+                        if (theme != null && theme.GetFont(CampusBusDriver.Runtime.UI.TextRole.Body) != null)
+                            starsTmp.font = theme.GetFont(CampusBusDriver.Runtime.UI.TextRole.Body);
+                        starsTmp.fontSize = 18f;
+                        starsTmp.fontStyle = TMPro.FontStyles.Bold;
+                        starsTmp.color = textOnDark;
+                    }
+                    starsTmp.text = "0";
+                    starsTmp.alignment = TMPro.TextAlignmentOptions.MidlineLeft;
+                    starsTmp.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+                    starsTmp.overflowMode = TMPro.TextOverflowModes.Overflow;
+                    starsTmp.raycastTarget = false;
+                }
+            }
+
+            // Weekly calendar tiles: place Row_WeekStars below day code (LUN..VIE) and above day number
+            var weekButtonsProp = menuSo.FindProperty("_calendarDayButtons");
+            if (weekButtonsProp != null && weekButtonsProp.isArray)
+            {
+                for (int i = 0; i < weekButtonsProp.arraySize; i++)
+                {
+                    var btn = weekButtonsProp.GetArrayElementAtIndex(i).objectReferenceValue as UnityEngine.UI.Button;
+                    if (btn == null) continue;
+
+                    Transform dayNumberTr = btn.transform.Find("Text_DayNumber");
+                    if (dayNumberTr != null)
+                    {
+                        RectTransform numRt = dayNumberTr.GetComponent<RectTransform>();
+                        if (numRt != null)
+                        {
+                            numRt.anchoredPosition = new Vector2(numRt.anchoredPosition.x, -10f);
+                            EditorUtility.SetDirty(numRt);
+                        }
+                    }
+
+                    Transform oldRow = btn.transform.Find("Row_WeekStars");
+                    if (oldRow != null) UnityEngine.Object.DestroyImmediate(oldRow.gameObject);
+
+                    var rowGo = new GameObject("Row_WeekStars", typeof(RectTransform));
+                    rowGo.transform.SetParent(btn.transform, false);
+                    var rowRt = rowGo.GetComponent<RectTransform>();
+                    rowRt.anchorMin = new Vector2(0.5f, 1f);
+                    rowRt.anchorMax = new Vector2(0.5f, 1f);
+                    rowRt.pivot = new Vector2(0.5f, 1f);
+                    rowRt.anchoredPosition = new Vector2(0f, -33f);
+                    rowRt.sizeDelta = new Vector2(46f, 13f);
+
+                    for (int s = 0; s < 3; s++)
+                    {
+                        CreateAchIconImage(
+                            rowGo.transform, $"Icon_WeekStar_{s}", hollowStar != null ? hollowStar : filledStar, grey,
+                            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                            new Vector2((s - 1) * 14f, 0f), new Vector2(12f, 12f));
+                    }
+                }
+            }
+
+            // Annual calendar cells: add Row_AnnualStars (3 tiny stars at bottom)
+            var annualContainersProp = menuSo.FindProperty("_annualDayCellContainers");
+            if (annualContainersProp != null && annualContainersProp.isArray)
+            {
+                for (int i = 0; i < annualContainersProp.arraySize; i++)
+                {
+                    var cellGo = annualContainersProp.GetArrayElementAtIndex(i).objectReferenceValue as GameObject;
+                    if (cellGo == null) continue;
+
+                    Transform oldRow = cellGo.transform.Find("Row_AnnualStars");
+                    if (oldRow != null) UnityEngine.Object.DestroyImmediate(oldRow.gameObject);
+
+                    var rowGo = new GameObject("Row_AnnualStars", typeof(RectTransform));
+                    rowGo.transform.SetParent(cellGo.transform, false);
+                    var rowRt = rowGo.GetComponent<RectTransform>();
+                    rowRt.anchorMin = new Vector2(0.5f, 0f);
+                    rowRt.anchorMax = new Vector2(0.5f, 0f);
+                    rowRt.pivot = new Vector2(0.5f, 0f);
+                    rowRt.anchoredPosition = new Vector2(0f, 3f);
+                    rowRt.sizeDelta = new Vector2(36f, 10f);
+
+                    for (int s = 0; s < 3; s++)
+                    {
+                        CreateAchIconImage(
+                            rowGo.transform, $"Icon_AnnualStar_{s}", hollowStar != null ? hollowStar : filledStar, grey,
+                            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                            new Vector2((s - 1) * 11f, 0f), new Vector2(9f, 9f));
+                    }
+                }
+            }
+
+            // Stats modal: replace reputation star icon with podium & add Card_Stat_TotalStars
+            var statsModalTr = FindDescendantTransform(menuCtrl.transform, "Panel_StatsModal");
+            if (statsModalTr != null)
+            {
+                foreach (var img in statsModalTr.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+                {
+                    if (img.sprite == filledStar && img.name.IndexOf("Star", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        if (!img.transform.parent.name.Equals("Card_Stat_TotalStars", StringComparison.Ordinal))
+                        {
+                            img.sprite = podium;
+                            EditorUtility.SetDirty(img);
+                        }
+                    }
+                }
+
+                var abandonedValueProp = menuSo.FindProperty("_statAbandonedValueText");
+                var abandonedTmp = abandonedValueProp != null ? abandonedValueProp.objectReferenceValue as TMPro.TMP_Text : null;
+                Transform abandonedCard = abandonedTmp != null ? abandonedTmp.transform.parent : null;
+                if (abandonedCard != null && abandonedCard.parent != null)
+                {
+                    Transform existingTotalStarsCard = abandonedCard.parent.Find("Card_Stat_TotalStars");
+                    if (existingTotalStarsCard != null) UnityEngine.Object.DestroyImmediate(existingTotalStarsCard.gameObject);
+
+                    var totalStarsCard = UnityEngine.Object.Instantiate(abandonedCard.gameObject, abandonedCard.parent);
+                    totalStarsCard.name = "Card_Stat_TotalStars";
+
+                    TMPro.TMP_Text newValueTmp = null;
+                    foreach (var tmp in totalStarsCard.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                    {
+                        if (string.Equals(tmp.name, abandonedTmp.name, StringComparison.Ordinal))
+                        {
+                            tmp.name = "Text_StatTotalStarsValue";
+                            tmp.text = "0";
+                            tmp.color = amber;
+                            newValueTmp = tmp;
+                        }
+                        else if (tmp.text.IndexOf("ABANDON", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            tmp.text = "ESTRELLAS TOTALES";
+                        }
+                    }
+
+                    foreach (var img in totalStarsCard.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+                    {
+                        if (img.gameObject != totalStarsCard && img.sprite != null)
+                        {
+                            img.sprite = filledStar;
+                            img.color = amber;
+                        }
+                    }
+
+                    var totalStarsValueProp = menuSo.FindProperty("_statTotalStarsValueText");
+                    if (totalStarsValueProp != null && newValueTmp != null)
+                    {
+                        totalStarsValueProp.objectReferenceValue = newValueTmp;
+                    }
+                }
+            }
+
+            menuSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(menuCtrl);
+            EditorSceneManager.SaveScene(menuScene);
+
+            return "OK: Star rating UI configured in CaceresCampusIntegrated.unity and MainMenuScene.unity.";
+        }
+
+        private static Transform FindDescendantTransform(Transform root, string targetName)
+        {
+            if (root == null) return null;
+            if (string.Equals(root.name, targetName, StringComparison.Ordinal)) return root;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform found = FindDescendantTransform(root.GetChild(i), targetName);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        public static string EnsureShiftFeaturesHelpCardInScene(string argsJson = null)
+        {
+            var scene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Single);
+            var helpController = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.UI.HelpPanelController>(FindObjectsInactive.Include);
+            if (helpController == null) return "ERROR: HelpPanelController not found in scene.";
+
+            Transform mechanicsTf = null;
+            foreach (var t in helpController.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name == "Card_HelpMechanics")
+                {
+                    mechanicsTf = t;
+                    break;
+                }
+            }
+
+            if (mechanicsTf == null || mechanicsTf.parent == null)
+                return "ERROR: Card_HelpMechanics not found under HelpPanelController.";
+
+            var pm = UnityEngine.Object.FindFirstObjectByType<CampusBusDriver.Runtime.UI.PauseMenuController>(FindObjectsInactive.Include);
+            var theme = pm != null ? pm.Theme : CampusBusDriver.Runtime.UI.CampusUiThemeAsset.Resolve(null);
+
+            CampusBusDriver.Editor.Scaffolding.DrivingHudScaffoldBuilder.EnsureShiftFeaturesHelpCard(mechanicsTf.parent, theme);
+
+            EditorUtility.SetDirty(mechanicsTf.parent.gameObject);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+
+            return "OK: EnsureShiftFeaturesHelpCardInScene applied and saved CaceresCampusIntegrated.unity.";
+        }
+
         private static void SetRectTopCenter(RectTransform rt, Vector2 anchoredPos, Vector2 size)
         {
             if (rt == null) return;
@@ -961,8 +2027,8 @@ namespace CampusBusDriver.Editor.Tooling
             int deletedFolders = 0;
             string[] targetFolders =
             {
-                "Assets/Vehicle_Essentials",
-                "Assets/Free UI Click Sound Effects Pack"
+                "Assets/Imported/Audio/Vehicle_Essentials",
+                "Assets/Imported/Audio/Free UI Click Sound Effects Pack"
             };
 
             foreach (string rootFolder in targetFolders)
@@ -1014,13 +2080,13 @@ namespace CampusBusDriver.Editor.Tooling
 
         public static string AssignUiClickAudio(string argsJson = null)
         {
-            AudioClip clickClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Free UI Click Sound Effects Pack/AUDIO/Button/SFX_UI_Button_Organic_Plastic_Thin_Generic_4.wav");
-            AudioClip pauseOpenClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Free UI Click Sound Effects Pack/AUDIO/Pop/SFX_UI_Click_Organic_Pop_Thin_Generic_2.wav");
+            AudioClip clickClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Imported/Audio/Free UI Click Sound Effects Pack/AUDIO/Button/SFX_UI_Button_Organic_Plastic_Thin_Generic_4.wav");
+            AudioClip pauseOpenClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Imported/Audio/Free UI Click Sound Effects Pack/AUDIO/Pop/SFX_UI_Click_Organic_Pop_Thin_Generic_2.wav");
             AudioClip clockAlarmClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/UI/reloj-alarma.mp3");
             AudioClip clockTickTockClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/UI/tictac.mp3");
-            AudioClip menuMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Cyberleaf Music - Casual Soldiers/CasualSoldiers_INGAME.wav");
-            AudioClip shiftMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Racing Music Pack/Fast is fast.wav");
-            AudioClip eveningShiftMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Synthwave Retrowave Music Pack/Audio/02 - Synthwave.wav");
+            AudioClip menuMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Imported/Audio/Cyberleaf Music - Casual Soldiers/CasualSoldiers_INGAME.wav");
+            AudioClip shiftMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Imported/Audio/Racing Music Pack/Fast is fast.wav");
+            AudioClip eveningShiftMusicClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Imported/Audio/Synthwave Retrowave Music Pack/Audio/02 - Synthwave.wav");
             if (clickClip == null || pauseOpenClip == null || clockAlarmClip == null || clockTickTockClip == null || menuMusicClip == null || shiftMusicClip == null)
             {
                 return "{\"status\":\"error\",\"message\":\"No se encontro alguno de los clips de UI.\"}";
@@ -1139,7 +2205,7 @@ namespace CampusBusDriver.Editor.Tooling
         {
             const string oldTickPath = "Assets/Audio/UI/reloj-tic-tac.mp3";
             const string newTickPath = "Assets/Audio/UI/tictac.mp3";
-            const string eveningMusicPath = "Assets/Synthwave Retrowave Music Pack/Audio/02 - Synthwave.wav";
+            const string eveningMusicPath = "Assets/Imported/Audio/Synthwave Retrowave Music Pack/Audio/02 - Synthwave.wav";
 
             AudioClip newTickClip = AssetDatabase.LoadAssetAtPath<AudioClip>(newTickPath);
             if (newTickClip == null) return $"ERROR: AudioClip not found at {newTickPath}";
@@ -1182,13 +2248,13 @@ namespace CampusBusDriver.Editor.Tooling
 
         public static string AssignBusAudioClips(string argsJson = null)
         {
-            AudioClip horn = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Vehicle_Essentials/Vehicle_Car/Vehicle_Car_Horns/Vehicle_Car_Horn_Interior.wav");
-            AudioClip idle = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Vehicle_Essentials/Vehicle_Van/Vehicle_Van_Engine/Vehicle_Van_Idle_Exterior_Front_Loop_01.wav");
-            AudioClip drive = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Vehicle_Essentials/Vehicle_Van/Vehicle_Van_Drive/Vehicle_Van_Drive_Exterior_Loop_01.wav");
+            AudioClip horn = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Imported/Audio/Vehicle_Essentials/Vehicle_Car/Vehicle_Car_Horns/Vehicle_Car_Horn_Interior.wav");
+            AudioClip idle = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Imported/Audio/Vehicle_Essentials/Vehicle_Van/Vehicle_Van_Engine/Vehicle_Van_Idle_Exterior_Front_Loop_01.wav");
+            AudioClip drive = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Imported/Audio/Vehicle_Essentials/Vehicle_Van/Vehicle_Van_Drive/Vehicle_Van_Drive_Exterior_Loop_01.wav");
             AudioClip crashSlow = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/bus-crash-slow.mp3");
             AudioClip crashFast = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/bus-crash-fast.mp3");
             AudioClip doorClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/open-close-doors.mp3");
-            AudioClip doorCloseLatch = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Vehicle_Essentials/Vehicle_Car/Vehicle_Car_Doors/Vehicle_Car_Door_Closing_Exterior_01.wav");
+            AudioClip doorCloseLatch = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Imported/Audio/Vehicle_Essentials/Vehicle_Car/Vehicle_Car_Doors/Vehicle_Car_Door_Closing_Exterior_01.wav");
             AudioClip boardClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/bus-audio-check.mp3");
             AudioClip runOverClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/atropello.mp3");
             AudioClip maleScream = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/male-scream.mp3");
@@ -1304,20 +2370,20 @@ namespace CampusBusDriver.Editor.Tooling
 
             string[] fastMeshCandidates =
             {
-                "Assets/FastMesh/Prefabs/Park/Park-Fence1.prefab",
-                "Assets/FastMesh/Prefabs/Park/Park-Fence2.prefab",
-                "Assets/FastMesh/Prefabs/Park/Park-Fence3.prefab",
-                "Assets/FastMesh/Prefabs/Park/Park-Fence4.prefab",
-                "Assets/FastMesh/Prefabs/Park/Park-Fence6.prefab",
-                "Assets/FastMesh/Prefabs/Park/Park-Fence8.prefab",
-                "Assets/FastMesh/Prefabs/Park/Park-Fence9.prefab",
-                "Assets/FastMesh/Meshs/Park/Park-Fence1.fbx",
-                "Assets/FastMesh/Meshs/Park/Park-Fence3.fbx",
-                "Assets/FastMesh/Meshs/Park/Park-Fence4.fbx",
-                "Assets/FastMesh/Meshs/Park/Park-Fence6.fbx",
-                "Assets/FastMesh/Meshs/Park/Park-Fence8.fbx",
-                "Assets/FastMesh/Meshs/Park/Park-Fence9.fbx",
-                "Assets/FastMesh/Materials/Wood.mat"
+                "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence1.prefab",
+                "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence2.prefab",
+                "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence3.prefab",
+                "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence4.prefab",
+                "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence6.prefab",
+                "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence8.prefab",
+                "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence9.prefab",
+                "Assets/Imported/Environment/FastMesh/Meshs/Park/Park-Fence1.fbx",
+                "Assets/Imported/Environment/FastMesh/Meshs/Park/Park-Fence3.fbx",
+                "Assets/Imported/Environment/FastMesh/Meshs/Park/Park-Fence4.fbx",
+                "Assets/Imported/Environment/FastMesh/Meshs/Park/Park-Fence6.fbx",
+                "Assets/Imported/Environment/FastMesh/Meshs/Park/Park-Fence8.fbx",
+                "Assets/Imported/Environment/FastMesh/Meshs/Park/Park-Fence9.fbx",
+                "Assets/Imported/Environment/FastMesh/Materials/Wood.mat"
             };
 
             int deletedFastMesh = 0;
@@ -1331,9 +2397,9 @@ namespace CampusBusDriver.Editor.Tooling
 
             // 2. Eliminar assets no utilizados de PolyRonin (solo conservar los usados por escenas)
             int deletedPolyRonin = 0;
-            if (AssetDatabase.IsValidFolder("Assets/PolyRonin"))
+            if (AssetDatabase.IsValidFolder("Assets/Imported/Environment/PolyRonin"))
             {
-                string[] prGuids = AssetDatabase.FindAssets("", new[] { "Assets/PolyRonin" });
+                string[] prGuids = AssetDatabase.FindAssets("", new[] { "Assets/Imported/Environment/PolyRonin" });
                 foreach (string g in prGuids)
                 {
                     string p = AssetDatabase.GUIDToAssetPath(g);
@@ -1533,28 +2599,28 @@ namespace CampusBusDriver.Editor.Tooling
             // 2. Cargar prefabs de pinos, arboles, arbustos y hierba
             var pinePrefabs = LoadPrefabs(new[]
             {
-                "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 1 (4) Variant.prefab",
-                "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 2 (3) Variant.prefab",
-                "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 3 (1) Variant.prefab"
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 1 (4) Variant.prefab",
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 2 (3) Variant.prefab",
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 3 (1) Variant.prefab"
             });
             var treePrefabs = LoadPrefabs(new[]
             {
-                "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 1 (1) Variant.prefab",
-                "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 2 (1) Variant.prefab",
-                "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 3 (2) Variant.prefab",
-                "Assets/SimpleNaturePack/Prefabs/Tree_01.prefab",
-                "Assets/SimpleNaturePack/Prefabs/Tree_02.prefab",
-                "Assets/SimpleNaturePack/Prefabs/Tree_03.prefab"
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 1 (1) Variant.prefab",
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 2 (1) Variant.prefab",
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 3 (2) Variant.prefab",
+                "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Tree_01.prefab",
+                "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Tree_02.prefab",
+                "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Tree_03.prefab"
             });
             var bushPrefabs = LoadPrefabs(new[]
             {
-                "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 1 Variant.prefab",
-                "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 2 Variant.prefab",
-                "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 1 Variant.prefab",
-                "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 2 Variant.prefab",
-                "Assets/SimpleNaturePack/Prefabs/Bush_01.prefab",
-                "Assets/SimpleNaturePack/Prefabs/Bush_02.prefab",
-                "Assets/SimpleNaturePack/Prefabs/Bush_03.prefab"
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 1 Variant.prefab",
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 2 Variant.prefab",
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 1 Variant.prefab",
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 2 Variant.prefab",
+                "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Bush_01.prefab",
+                "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Bush_02.prefab",
+                "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Bush_03.prefab"
             });
             var grassPrefabs = LoadPrefabs(GrassPrefabs);
 
@@ -2441,9 +3507,9 @@ namespace CampusBusDriver.Editor.Tooling
         private static int UpgradePolyRoninMaterialsToUrp()
         {
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
-            if (urpLit == null || !AssetDatabase.IsValidFolder("Assets/PolyRonin")) return 0;
+            if (urpLit == null || !AssetDatabase.IsValidFolder("Assets/Imported/Environment/PolyRonin")) return 0;
 
-            string[] guids = AssetDatabase.FindAssets("t:Material", new[] { "Assets/PolyRonin" });
+            string[] guids = AssetDatabase.FindAssets("t:Material", new[] { "Assets/Imported/Environment/PolyRonin" });
             int upgraded = 0;
 
             foreach (string guid in guids)

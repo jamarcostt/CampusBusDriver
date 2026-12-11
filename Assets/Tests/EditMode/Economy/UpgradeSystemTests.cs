@@ -164,7 +164,8 @@ namespace CampusBusDriver.Tests.EditMode.Economy
             Assert.That(level3.MaxLoadHandlingPenalty, Is.EqualTo(0.10).Within(Tolerance));
             Assert.That(level3.GetSteeringResponsivenessMultiplier(1.0), Is.EqualTo(0.90).Within(Tolerance));
             Assert.That(level3.MaxLoadSpeedPenalty, Is.EqualTo(0.08).Within(Tolerance));
-            Assert.That(level3.GetTopSpeedMultiplier(1.0), Is.EqualTo(0.92).Within(Tolerance));
+            Assert.That(level3.GetTopSpeedMultiplier(0.0), Is.EqualTo(116.0 / 110.0).Within(Tolerance));
+            Assert.That(level3.GetTopSpeedMultiplier(1.0), Is.EqualTo((116.0 / 110.0) * 0.92).Within(Tolerance));
             Assert.That(level3.AccelerationMultiplier, Is.EqualTo(1.24).Within(Tolerance));
             Assert.That(level3.DoorFlowDurationMultiplier, Is.EqualTo(0.70).Within(Tolerance));
             Assert.That(level3.StressIncreaseMultiplier, Is.EqualTo(0.70).Within(Tolerance));
@@ -182,7 +183,8 @@ namespace CampusBusDriver.Tests.EditMode.Economy
             Assert.That(level5.MaxLoadHandlingPenalty, Is.EqualTo(0.0).Within(Tolerance));
             Assert.That(level5.GetSteeringResponsivenessMultiplier(1.0), Is.EqualTo(1.0).Within(Tolerance));
             Assert.That(level5.MaxLoadSpeedPenalty, Is.EqualTo(0.0).Within(Tolerance));
-            Assert.That(level5.GetTopSpeedMultiplier(1.0), Is.EqualTo(1.0).Within(Tolerance));
+            Assert.That(level5.GetTopSpeedMultiplier(0.0), Is.EqualTo(120.0 / 110.0).Within(Tolerance));
+            Assert.That(level5.GetTopSpeedMultiplier(1.0), Is.EqualTo(120.0 / 110.0).Within(Tolerance));
             Assert.That(level5.AccelerationMultiplier, Is.EqualTo(1.40).Within(Tolerance));
             Assert.That(level5.DoorFlowDurationMultiplier, Is.EqualTo(0.50).Within(Tolerance));
             Assert.That(level5.StressIncreaseMultiplier, Is.EqualTo(0.50).Within(Tolerance));

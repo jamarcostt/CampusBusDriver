@@ -13,56 +13,56 @@ namespace CampusBusDriver.Editor.Tooling
     /// </summary>
     public static class ParkDecorator
     {
-        private const string Fence5PrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Fence5.prefab";
-        private const string Fence10PrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Fence10.prefab";
-        private const string Bench1PrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Bench1.prefab";
+        private const string Fence5PrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence5.prefab";
+        private const string Fence10PrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence10.prefab";
+        private const string Bench1PrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Bench1.prefab";
 
         private static readonly string[] TreePrefabs =
         {
-            "Assets/SimpleNaturePack/Prefabs/Tree_01.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Tree_02.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Tree_03.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Tree_04.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Tree_05.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 1 (1) Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 2 (1) Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 3 (2) Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 1 (4) Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 2 (3) Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 3 (1) Variant.prefab"
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Tree_01.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Tree_02.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Tree_03.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Tree_04.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Tree_05.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 1 (1) Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 2 (1) Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 3 (2) Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 1 (4) Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 2 (3) Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/pine tree 3 (1) Variant.prefab"
         };
 
         private static readonly string[] SmallVegPrefabs =
         {
-            "Assets/SimpleNaturePack/Prefabs/Bush_01.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Bush_02.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Bush_03.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Flowers_01.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Flowers_02.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Grass_01.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Grass_02.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Rock_01.prefab",
-            "Assets/SimpleNaturePack/Prefabs/Rock_02.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 1 Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 2 Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 1 Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 2 Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 1 (2) Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 2 (2) Variant.prefab",
-            "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 3 (5) Variant.prefab"
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Bush_01.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Bush_02.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Bush_03.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Flowers_01.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Flowers_02.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Grass_01.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Grass_02.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Rock_01.prefab",
+            "Assets/Imported/Environment/SimpleNaturePack/Prefabs/Rock_02.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 1 Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 2 Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 1 Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/berry bush 2 Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 1 (2) Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 2 (2) Variant.prefab",
+            "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/grass 3 (5) Variant.prefab"
         };
 
         private static readonly string[] InteriorBenchPrefabs =
         {
-            "Assets/FastMesh/Prefabs/Park/Park-Bench1.prefab",
-            "Assets/FastMesh/Prefabs/Park/Park-Bench2.prefab",
-            "Assets/FastMesh/Prefabs/Park/Park-Bench3.prefab"
+            "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Bench1.prefab",
+            "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Bench2.prefab",
+            "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Bench3.prefab"
         };
 
-        private const string CanovasTree1PrefabPath = "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 1 (1) Variant.prefab";
-        private const string CanovasTree2PrefabPath = "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 2 (1) Variant.prefab";
-        private const string CanovasLampPrefabPath = "Assets/FastMesh/Prefabs/Park/Park-Lamp2.prefab";
-        private const string CanovasBushPrefabPath = "Assets/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 1 Variant.prefab";
+        private const string CanovasTree1PrefabPath = "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 1 (1) Variant.prefab";
+        private const string CanovasTree2PrefabPath = "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/tree 2 (1) Variant.prefab";
+        private const string CanovasLampPrefabPath = "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Lamp2.prefab";
+        private const string CanovasBushPrefabPath = "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/Nature Models/Prefabs/bush 1 Variant.prefab";
 
         private const string BrickRedMatPath = "Assets/Materials/Environment/Mat_Park_Pillar_BrickRed.mat";
         private const string CanovasSouthPrefabPath = "Assets/Prefabs/Park-Fence5_CanovasSouth.prefab";
@@ -473,9 +473,9 @@ namespace CampusBusDriver.Editor.Tooling
             string pp = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go);
             if (!string.IsNullOrEmpty(pp) && PrefabUtility.GetOutermostPrefabInstanceRoot(go) == go)
             {
-                if ((pp.StartsWith("Assets/FastMesh/", StringComparison.Ordinal) ||
-                     pp.StartsWith("Assets/Nature Low-Poly Pack By TexTheMess/", StringComparison.Ordinal) ||
-                     pp.StartsWith("Assets/SimpleNaturePack/", StringComparison.Ordinal)) &&
+                if ((pp.StartsWith("Assets/Imported/Environment/FastMesh/", StringComparison.Ordinal) ||
+                     pp.StartsWith("Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/", StringComparison.Ordinal) ||
+                     pp.StartsWith("Assets/Imported/Environment/SimpleNaturePack/", StringComparison.Ordinal)) &&
                     go.transform.position.z >= 880f)
                 {
                     result.Add(go);

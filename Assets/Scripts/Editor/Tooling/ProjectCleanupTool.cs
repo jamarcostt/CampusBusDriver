@@ -20,9 +20,9 @@ namespace CampusBusDriver.Editor.Tooling
             string[] cleanableFolders =
             {
                 "Assets/EmaceArt",
-                "Assets/FastMesh",
-                "Assets/Nature Low-Poly Pack By TexTheMess",
-                "Assets/SimpleNaturePack",
+                "Assets/Imported/Environment/FastMesh",
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess",
+                "Assets/Imported/Environment/SimpleNaturePack",
                 "Assets/Models"
             };
 
@@ -144,9 +144,9 @@ namespace CampusBusDriver.Editor.Tooling
             string[] candidateFolders =
             {
                 "Assets/EmaceArt",
-                "Assets/FastMesh",
-                "Assets/Nature Low-Poly Pack By TexTheMess",
-                "Assets/SimpleNaturePack",
+                "Assets/Imported/Environment/FastMesh",
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess",
+                "Assets/Imported/Environment/SimpleNaturePack",
                 "Assets/TutorialInfo",
                 "Assets/Models"
             };

@@ -56,7 +56,8 @@ namespace CampusBusDriver.Core.Persistence
                     ReputationAfter = record.ReputationAfter,
                     Earnings = record.Earnings,
                     WasAbandoned = record.WasAbandoned,
-                    IncidentsCount = record.IncidentsCount
+                    IncidentsCount = record.IncidentsCount,
+                    StarsEarned = record.StarsEarned
                 };
             }
 
@@ -72,6 +73,13 @@ namespace CampusBusDriver.Core.Persistence
                 LowestReputation = stats.LowestReputation,
                 ObjectiveMetCount = stats.ObjectiveMetCount
             };
+
+            var unlockedAchievements = new string[career.UnlockedAchievementIds.Count];
+            int achIdx = 0;
+            foreach (string achId in career.UnlockedAchievementIds)
+            {
+                unlockedAchievements[achIdx++] = achId;
+            }
 
             return new SaveGameData
             {
@@ -93,6 +101,8 @@ namespace CampusBusDriver.Core.Persistence
                 ComfortLevel = career.Economy.Upgrades.GetLevel(UpgradeCategory.Comfort),
                 HornLevel = career.Economy.Upgrades.GetLevel(UpgradeCategory.Horn),
                 OwnedCosmeticIds = ownedCosmetics,
+                UnlockedAchievementIds = unlockedAchievements,
+                TotalGoodStops = career.TotalGoodStops,
                 EquippedPaintId = cosmeticsSnapshot.GetEquippedId(CosmeticCategory.BusPaint) ?? string.Empty,
                 EquippedAccessoryId = cosmeticsSnapshot.GetEquippedId(CosmeticCategory.BusAccessory) ?? string.Empty,
                 Stats = savedStats,
@@ -167,7 +177,9 @@ namespace CampusBusDriver.Core.Persistence
                 economy: economy,
                 stats: stats,
                 history: history,
-                createdUtcIso: createdIso);
+                createdUtcIso: createdIso,
+                unlockedAchievementIds: data.UnlockedAchievementIds,
+                totalGoodStops: data.TotalGoodStops < 0 ? 0 : data.TotalGoodStops);
         }
 
         /// <summary>
@@ -197,7 +209,40 @@ namespace CampusBusDriver.Core.Persistence
                 currentReputation: reputation,
                 walletBalance: walletBalance,
                 lastSavedUtcIso: data.LastSavedUtcIso ?? string.Empty,
-                isSeasonCompleted: calendar.IsSeasonCompleted);
+                isSeasonCompleted: calendar.IsSeasonCompleted,
+                totalStars: ComputeTotalStars(data.History));
+        }
+
+        private static int ComputeTotalStars(SaveShiftHistoryEntry[] history)
+        {
+            if (history == null || history.Length == 0)
+            {
+                return 0;
+            }
+
+            var bestByShift = new Dictionary<int, int>(history.Length);
+            for (int i = 0; i < history.Length; i++)
+            {
+                SaveShiftHistoryEntry entry = history[i];
+                if (entry == null || entry.WasAbandoned || entry.ShiftNumber < 1)
+                {
+                    continue;
+                }
+
+                int stars = Math.Max(0, Math.Min(3, entry.StarsEarned));
+                if (!bestByShift.TryGetValue(entry.ShiftNumber, out int existing) || stars > existing)
+                {
+                    bestByShift[entry.ShiftNumber] = stars;
+                }
+            }
+
+            int total = 0;
+            foreach (int stars in bestByShift.Values)
+            {
+                total += stars;
+            }
+
+            return total;
         }
 
         private static List<CompletedShiftRecord> RestoreHistory(
@@ -252,7 +297,8 @@ namespace CampusBusDriver.Core.Persistence
                     reputationAfter: repAfter,
                     earnings: earnings,
                     wasAbandoned: entry.WasAbandoned,
-                    incidentsCount: incidents));
+                    incidentsCount: incidents,
+                    starsEarned: Math.Max(0, Math.Min(3, entry.StarsEarned))));
             }
 
             return result;

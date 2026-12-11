@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using CampusBusDriver.Core.Achievements;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Reputation;
@@ -19,6 +20,8 @@ namespace CampusBusDriver.Core.Progression
 
         private readonly List<CompletedShiftRecord> _history;
         private readonly IReadOnlyList<CompletedShiftRecord> _readOnlyHistory;
+        private readonly HashSet<string> _unlockedAchievementIds;
+        private readonly Dictionary<int, int> _bestStarsByShift;
         private bool _suppressEconomyEvents;
 
         /// <summary>
@@ -56,7 +59,9 @@ namespace CampusBusDriver.Core.Progression
             EconomyProfile economy,
             CampaignStats stats,
             IEnumerable<CompletedShiftRecord> history = null,
-            string createdUtcIso = null)
+            string createdUtcIso = null,
+            IEnumerable<string> unlockedAchievementIds = null,
+            int totalGoodStops = 0)
         {
             if (string.IsNullOrWhiteSpace(profileId))
             {
@@ -83,6 +88,33 @@ namespace CampusBusDriver.Core.Progression
 
             _history = history != null ? new List<CompletedShiftRecord>(history) : new List<CompletedShiftRecord>();
             _readOnlyHistory = _history.AsReadOnly();
+            _unlockedAchievementIds = new HashSet<string>(StringComparer.Ordinal);
+            if (unlockedAchievementIds != null)
+            {
+                foreach (string id in unlockedAchievementIds)
+                {
+                    if (!string.IsNullOrWhiteSpace(id))
+                    {
+                        _unlockedAchievementIds.Add(id.Trim());
+                    }
+                }
+            }
+
+            TotalGoodStops = totalGoodStops < 0 ? 0 : totalGoodStops;
+            _bestStarsByShift = new Dictionary<int, int>(_history.Count);
+            for (int i = 0; i < _history.Count; i++)
+            {
+                CompletedShiftRecord rec = _history[i];
+                if (!rec.WasAbandoned && rec.StarsEarned > 0)
+                {
+                    if (!_bestStarsByShift.TryGetValue(rec.ShiftNumber, out int prev) || rec.StarsEarned > prev)
+                    {
+                        _bestStarsByShift[rec.ShiftNumber] = rec.StarsEarned;
+                    }
+                }
+            }
+            RecomputeTotalStars();
+            AchievementEvaluator.EvaluateCumulativeMilestones(Stats.TotalPassengersTransported, TotalGoodStops, _unlockedAchievementIds);
 
             Economy.ProfileChanged += HandleEconomyChanged;
         }
@@ -98,6 +130,23 @@ namespace CampusBusDriver.Core.Progression
 
         /// <inheritdoc />
         public string CreatedUtcIso { get; }
+
+        /// <summary>Total de estrellas acumuladas en este perfil.</summary>
+        public int TotalStars { get; private set; }
+
+        /// <summary>Estrellas conseguidas en una jornada concreta (0..3).</summary>
+        public int GetStarsForShift(int shiftNumber) =>
+            _bestStarsByShift.TryGetValue(shiftNumber, out int stars) ? stars : 0;
+
+        /// <summary>Total de paradas exitosas acumuladas en este perfil.</summary>
+        public int TotalGoodStops { get; private set; }
+
+        /// <summary>Identificadores de logros desbloqueados por este perfil.</summary>
+        public IReadOnlyCollection<string> UnlockedAchievementIds => _unlockedAchievementIds;
+
+        /// <summary>Indica si el perfil ya desbloqueó el logro especificado.</summary>
+        public bool IsAchievementUnlocked(string achievementId) =>
+            !string.IsNullOrWhiteSpace(achievementId) && _unlockedAchievementIds.Contains(achievementId);
 
         /// <inheritdoc />
         public CalendarPosition Calendar { get; private set; }
@@ -175,7 +224,9 @@ namespace CampusBusDriver.Core.Progression
             int passengersTransported,
             int passengerObjective,
             int incidentsCount,
-            bool applyEarningsToWallet = true)
+            bool applyEarningsToWallet = true,
+            AchievementShiftContext? achievementContext = null,
+            int starsEarned = 0)
         {
             ValidateShiftCounts(passengersTransported, passengerObjective, incidentsCount);
 
@@ -196,7 +247,8 @@ namespace CampusBusDriver.Core.Progression
                 reputationAfter: repAfter,
                 earnings: recordedEarnings,
                 wasAbandoned: false,
-                incidentsCount: incidentsCount);
+                incidentsCount: incidentsCount,
+                starsEarned: starsEarned);
 
             _suppressEconomyEvents = true;
             try
@@ -210,6 +262,33 @@ namespace CampusBusDriver.Core.Progression
                 Calendar = Calendar.Advance();
                 Stats = Stats.RecordShift(record);
                 _history.Add(record);
+
+                if (record.StarsEarned > 0 &&
+                    (!_bestStarsByShift.TryGetValue(record.ShiftNumber, out int prevStars) || record.StarsEarned > prevStars))
+                {
+                    _bestStarsByShift[record.ShiftNumber] = record.StarsEarned;
+                    RecomputeTotalStars();
+                }
+
+                if (achievementContext.HasValue)
+                {
+                    TotalGoodStops += achievementContext.Value.GoodStopsInShift;
+                    AchievementEvaluator.EvaluateCompletedShift(
+                        Stats.TotalPassengersTransported,
+                        TotalGoodStops,
+                        TotalStars,
+                        record.StarsEarned,
+                        achievementContext.Value,
+                        _unlockedAchievementIds);
+                }
+                else
+                {
+                    AchievementEvaluator.EvaluateCumulativeMilestones(
+                        Stats.TotalPassengersTransported,
+                        TotalGoodStops,
+                        TotalStars,
+                        _unlockedAchievementIds);
+                }
             }
             finally
             {
@@ -309,6 +388,17 @@ namespace CampusBusDriver.Core.Progression
             }
 
             CareerUpdated?.Invoke(Snapshot);
+        }
+
+        private void RecomputeTotalStars()
+        {
+            int sum = 0;
+            foreach (int stars in _bestStarsByShift.Values)
+            {
+                sum += stars;
+            }
+
+            TotalStars = sum;
         }
 
         private static void ValidateShiftCounts(int passengersTransported, int passengerObjective, int incidentsCount)

@@ -15,6 +15,7 @@ namespace CampusBusDriver.Core.Stress
         private double _value;
         private double _redZoneSeconds;
         private bool _hadStressIncreaseSinceLastAdvance;
+        private bool _anyStressIncreaseRecorded;
 
         /// <summary>
         /// Crea un medidor de estrés iniciado en el mínimo configurado (0 por defecto).
@@ -54,6 +55,9 @@ namespace CampusBusDriver.Core.Stress
         /// <inheritdoc />
         public double RedZoneSeconds => _redZoneSeconds;
 
+        /// <summary>Indica si el estrés llegó a incrementarse en algún momento de la jornada.</summary>
+        public bool HasAnyStressIncrease => _anyStressIncreaseRecorded;
+
         /// <inheritdoc />
         public int ComfortLevel => _comfortLevel;
 
@@ -74,6 +78,7 @@ namespace CampusBusDriver.Core.Stress
         public void Reset()
         {
             _hadStressIncreaseSinceLastAdvance = false;
+            _anyStressIncreaseRecorded = false;
             ApplyState(_tuning.MinStress, 0.0);
         }
 
@@ -112,6 +117,7 @@ namespace CampusBusDriver.Core.Stress
 
             // Bloquea la reducción por tiempo limpio en el siguiente paso incluso si ya estaba en el máximo.
             _hadStressIncreaseSinceLastAdvance = true;
+            _anyStressIncreaseRecorded = true;
 
             double effectiveIncrease = rawAmount * _comfortFactor;
             ApplyState(_value + effectiveIncrease, _redZoneSeconds);
