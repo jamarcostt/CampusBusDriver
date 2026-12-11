@@ -19,6 +19,7 @@ namespace CampusBusDriver.Core.Persistence
         public double Earnings;
         public bool WasAbandoned;
         public int IncidentsCount;
+        public int StarsEarned;
 
         /// <summary>
         /// Crea una copia independiente de la entrada del historial.
@@ -37,7 +38,8 @@ namespace CampusBusDriver.Core.Persistence
                 ReputationAfter = ReputationAfter,
                 Earnings = Earnings,
                 WasAbandoned = WasAbandoned,
-                IncidentsCount = IncidentsCount
+                IncidentsCount = IncidentsCount,
+                StarsEarned = StarsEarned
             };
         }
     }

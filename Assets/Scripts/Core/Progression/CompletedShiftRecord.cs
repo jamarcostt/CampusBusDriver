@@ -41,6 +41,9 @@ namespace CampusBusDriver.Core.Progression
         /// <summary>Número total de incidentes registrados durante la jornada.</summary>
         public int IncidentsCount { get; }
 
+        /// <summary>Estrellas conseguidas en la jornada (0..3).</summary>
+        public int StarsEarned { get; }
+
         /// <summary>Variación neta de reputación producida en la jornada.</summary>
         public double ReputationDelta => ReputationAfter - ReputationBefore;
 
@@ -61,7 +64,8 @@ namespace CampusBusDriver.Core.Progression
             double reputationAfter,
             double earnings,
             bool wasAbandoned,
-            int incidentsCount)
+            int incidentsCount,
+            int starsEarned = 0)
         {
             if (shiftNumber < 1)
             {
@@ -108,6 +112,7 @@ namespace CampusBusDriver.Core.Progression
             Earnings = wasAbandoned ? 0.0 : earnings;
             WasAbandoned = wasAbandoned;
             IncidentsCount = incidentsCount;
+            StarsEarned = wasAbandoned ? 0 : Math.Max(0, Math.Min(3, starsEarned));
         }
 
         private static void ValidateFinite(double value, string paramName)

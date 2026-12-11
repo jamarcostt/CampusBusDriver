@@ -1486,13 +1486,13 @@ namespace CampusBusDriver.Editor.Scaffolding
                 headerPanel.transform, "Btn_NavStats", "Estadísticas", iconChart,
                 buttonSkin, theme,
                 new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                new Vector2(-386f, 0f), new Vector2(182f, 46f), ButtonRole.Neutral, 18f);
+                new Vector2(-342f, 0f), new Vector2(182f, 46f), ButtonRole.Neutral, 18f);
 
             Button navSettingsBtn = CreateIconButton(
                 headerPanel.transform, "Btn_NavSettings", "Ajustes", iconGear,
                 buttonSkin, theme,
                 new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                new Vector2(-176f, 0f), new Vector2(196f, 46f), ButtonRole.Neutral, 18f);
+                new Vector2(-176f, 0f), new Vector2(152f, 46f), ButtonRole.Neutral, 18f);
 
             Button exitToProfilesBtn = CreateIconButton(
                 headerPanel.transform, "Btn_ExitToProfiles", "Salir", iconExit,

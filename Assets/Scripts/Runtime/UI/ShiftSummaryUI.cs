@@ -117,6 +117,11 @@ namespace CampusBusDriver.Runtime.UI
         [Tooltip("Botón para reiniciar o continuar la partida tras ver el resumen.")]
         [SerializeField] private Button _continueButton;
 
+        [Header("Shift Stars")]
+        [SerializeField] private Image[] _starIcons;
+        [SerializeField] private Sprite _filledStarSprite;
+        [SerializeField] private Sprite _hollowStarSprite;
+
         [Header("Navigation")]
         [Tooltip("Nombre de la escena a cargar al pulsar Continuar. Si está vacío, recarga la escena actual.")]
         [SerializeField] private string _continueSceneName;
@@ -360,6 +365,9 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _summaryPanel.SetActive(true);
             }
+
+            int starsEarned = abandoned || _sessionController == null ? 0 : _sessionController.LastShiftStarsEarned;
+            UpdateStarsVisual(starsEarned);
 
             if (InputDeviceModeTracker.IsGamepadActive)
             {
@@ -782,6 +790,37 @@ namespace CampusBusDriver.Runtime.UI
         /// <summary>
         /// Muestra el resumen de jornada tras un abandono voluntario aplicando el estado actual de la sesión.
         /// </summary>
+        private void UpdateStarsVisual(int starsEarned)
+        {
+            if (_starIcons == null || _starIcons.Length == 0)
+            {
+                return;
+            }
+
+            CampusUiThemeAsset theme = Theme;
+            int clamped = Mathf.Clamp(starsEarned, 0, _starIcons.Length);
+            for (int i = 0; i < _starIcons.Length; i++)
+            {
+                Image img = _starIcons[i];
+                if (img == null)
+                {
+                    continue;
+                }
+
+                bool earned = i < clamped;
+                if (earned && _filledStarSprite != null)
+                {
+                    img.sprite = _filledStarSprite;
+                }
+                else if (!earned && _hollowStarSprite != null)
+                {
+                    img.sprite = _hollowStarSprite;
+                }
+
+                img.color = earned ? theme.SignalAmber : theme.OffDutyGrey;
+            }
+        }
+
         public void ShowSummaryForAbandonment()
         {
             ShiftPassengerSummary passSummary = default;
