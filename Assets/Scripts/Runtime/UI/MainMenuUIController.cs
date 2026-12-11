@@ -9,6 +9,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using CampusBusDriver.Core.Achievements;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Persistence;
@@ -35,7 +36,8 @@ namespace CampusBusDriver.Runtime.UI
         Calendar = 4,
         Settings = 5,
         Customize = 6,
-        Start = 7
+        Start = 7,
+        Achievements = 8
     }
 
     /// <summary>
@@ -96,6 +98,7 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private Button _navShopButton;
         [SerializeField] private Button _navCustomizeButton;
         [SerializeField] private Button _navStatsButton;
+        [SerializeField] private Button _navAchievementsButton;
         [SerializeField] private Button _navCalendarButton;
         [SerializeField] private Button _openAnnualCalendarButton;
         [SerializeField] private Button _navSettingsButton;
@@ -120,6 +123,7 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private GameObject _shopPanel;
         [SerializeField] private GameObject _customizePanel;
         [SerializeField] private GameObject _statsPanel;
+        [SerializeField] private GameObject _achievementsPanel;
         [SerializeField] private GameObject _calendarPanel;
         [SerializeField] private GameObject _settingsPanel;
 
@@ -181,6 +185,8 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private Sprite _iconCalendarSprite;
         [SerializeField] private Sprite _iconLockSprite;
         [SerializeField] private Sprite _iconClockSprite;
+        [SerializeField] private Sprite _filledStarSprite;
+        [SerializeField] private Sprite _hollowStarSprite;
 
         [Header("Annual Calendar Modal (INT-08)")]
         [SerializeField] private TMP_Text _annualCalendarTitleText;
@@ -258,6 +264,7 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private RectTransform _statsRepMaxMarker;
         [SerializeField] private TMP_Text _statIncidentsValueText;
         [SerializeField] private TMP_Text _statAbandonedValueText;
+        [SerializeField] private TMP_Text _statTotalStarsValueText;
         [SerializeField] private TMP_Text[] _statsKpiValues;
 
         [SerializeField, Min(0.5f)] private float _minLoadingScreenSeconds = 1.8f;
@@ -563,6 +570,7 @@ namespace CampusBusDriver.Runtime.UI
                 MainMenuSection.Shop => _shopPanel,
                 MainMenuSection.Customize => _customizePanel,
                 MainMenuSection.Stats => _statsPanel,
+                MainMenuSection.Achievements => _achievementsPanel,
                 MainMenuSection.Calendar => _calendarPanel,
                 MainMenuSection.Settings => _settingsPanel,
                 _ => null
@@ -714,6 +722,7 @@ namespace CampusBusDriver.Runtime.UI
             SetPanelActive(_shopPanel, section == MainMenuSection.Shop);
             SetPanelActive(_customizePanel, section == MainMenuSection.Customize);
             SetPanelActive(_statsPanel, section == MainMenuSection.Stats);
+            SetPanelActive(_achievementsPanel, section == MainMenuSection.Achievements);
             SetPanelActive(_calendarPanel, section == MainMenuSection.Calendar);
             SetPanelActive(_settingsPanel, section == MainMenuSection.Settings);
 
@@ -777,6 +786,7 @@ namespace CampusBusDriver.Runtime.UI
                             _navShopButton,
                             _navCustomizeButton,
                             _navStatsButton,
+                            _navAchievementsButton,
                             _navCalendarButton,
                             _navSettingsButton) &&
                         _hubPanel != null)
@@ -806,6 +816,14 @@ namespace CampusBusDriver.Runtime.UI
                     if ((_statsPanel == null || !GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_statsPanel.transform)))
                     {
                         GamepadUiNavigationHelper.SelectFirstInteractable(_navHubButton, _navStatsButton);
+                    }
+
+                    break;
+
+                case MainMenuSection.Achievements:
+                    if ((_achievementsPanel == null || !GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_achievementsPanel.transform)))
+                    {
+                        GamepadUiNavigationHelper.SelectFirstInteractable(_navHubButton, _navAchievementsButton);
                     }
 
                     break;
@@ -850,6 +868,7 @@ namespace CampusBusDriver.Runtime.UI
             bool hideBehindRightPanel = section == MainMenuSection.Shop ||
                                         section == MainMenuSection.Customize ||
                                         section == MainMenuSection.Stats ||
+                                        section == MainMenuSection.Achievements ||
                                         section == MainMenuSection.Settings;
 
             _headerCanvasGroup.alpha = hideBehindRightPanel ? 0f : 1f;
@@ -909,6 +928,7 @@ namespace CampusBusDriver.Runtime.UI
                 case MainMenuSection.Shop:
                 case MainMenuSection.Customize:
                 case MainMenuSection.Stats:
+                case MainMenuSection.Achievements:
                 case MainMenuSection.Calendar:
                     ShowSection(MainMenuSection.Hub);
                     return true;
@@ -2052,6 +2072,7 @@ namespace CampusBusDriver.Runtime.UI
             RefreshHubAndCalendarUI();
             RefreshAnnualCalendarUI();
             RefreshStatsUI();
+            RefreshAchievementsUI();
             RefreshShopUI();
             RefreshSettingsSummaryText(savedConfirmation: false);
             CampusUiThemeAsset.RegisterSceneClickSounds(_theme);
@@ -2202,6 +2223,7 @@ namespace CampusBusDriver.Runtime.UI
             _navShopButton?.onClick.AddListener(HandleNavShopClicked);
             _navCustomizeButton?.onClick.AddListener(HandleNavCustomizeClicked);
             _navStatsButton?.onClick.AddListener(HandleNavStatsClicked);
+            _navAchievementsButton?.onClick.AddListener(HandleNavAchievementsClicked);
             _navCalendarButton?.onClick.AddListener(HandleNavCalendarClicked);
             _openAnnualCalendarButton?.onClick.AddListener(OpenAnnualCalendar);
             _navSettingsButton?.onClick.AddListener(HandleNavSettingsClicked);
@@ -2350,6 +2372,7 @@ namespace CampusBusDriver.Runtime.UI
             _navShopButton?.onClick.RemoveListener(HandleNavShopClicked);
             _navCustomizeButton?.onClick.RemoveListener(HandleNavCustomizeClicked);
             _navStatsButton?.onClick.RemoveListener(HandleNavStatsClicked);
+            _navAchievementsButton?.onClick.RemoveListener(HandleNavAchievementsClicked);
             _navCalendarButton?.onClick.RemoveListener(HandleNavCalendarClicked);
             _openAnnualCalendarButton?.onClick.RemoveListener(OpenAnnualCalendar);
             _navSettingsButton?.onClick.RemoveListener(HandleNavSettingsClicked);
@@ -2551,6 +2574,16 @@ namespace CampusBusDriver.Runtime.UI
                         _profileCardBalanceTexts,
                         i,
                         string.Format(CultureInfo.InvariantCulture, "{0:F0} €", slot.WalletBalance));
+
+                    if (cardContainer != null)
+                    {
+                        Transform starsTextTr = FindDescendantByName(cardContainer.transform, "Text_ProfileStars");
+                        if (starsTextTr != null)
+                        {
+                            TMP_Text starsText = starsTextTr.GetComponent<TMP_Text>();
+                            WriteText(starsText, slot.TotalStars.ToString(CultureInfo.InvariantCulture));
+                        }
+                    }
 
                     if (_profileSlotLabels != null && i < _profileSlotLabels.Length && _profileSlotLabels[i] != null)
                     {
@@ -2975,6 +3008,16 @@ namespace CampusBusDriver.Runtime.UI
                         iconImg.color = statusTint;
                     }
                 }
+
+                Transform dayTileRoot = _calendarDayButtons != null && i < _calendarDayButtons.Length && _calendarDayButtons[i] != null
+                    ? _calendarDayButtons[i].transform
+                    : (_calendarDayBackgrounds != null && i < _calendarDayBackgrounds.Length && _calendarDayBackgrounds[i] != null
+                        ? _calendarDayBackgrounds[i].transform
+                        : null);
+                int weekStars = hasWorkingDay && _careerManager != null && _careerManager.ActiveCareer != null
+                    ? _careerManager.ActiveCareer.GetStarsForShift(week[i].ShiftNumber)
+                    : 0;
+                UpdateThreeStarRow(dayTileRoot, "Icon_WeekStar_", weekStars, hasWorkingDay, theme);
             }
 
             RefreshSelectedCalendarDetailStrip(week);
@@ -3341,6 +3384,16 @@ namespace CampusBusDriver.Runtime.UI
                         lockImg.color = theme.TextMutedOnDark;
                     }
                 }
+
+                Transform annualCellRoot = _annualDayCellContainers != null && i < _annualDayCellContainers.Length && _annualDayCellContainers[i] != null
+                    ? _annualDayCellContainers[i].transform
+                    : (_annualDayCellButtons != null && i < _annualDayCellButtons.Length && _annualDayCellButtons[i] != null
+                        ? _annualDayCellButtons[i].transform
+                        : null);
+                int annualStars = cell.IsWorkday && cell.ShiftNumber > 0
+                    ? career.GetStarsForShift(cell.ShiftNumber)
+                    : 0;
+                UpdateThreeStarRow(annualCellRoot, "Icon_AnnualStar_", annualStars, cell.IsWorkday && cell.ShiftNumber > 0, theme);
 
                 if (_annualDayEventIcons != null && i < _annualDayEventIcons.Length && _annualDayEventIcons[i] != null)
                 {
@@ -3880,7 +3933,8 @@ namespace CampusBusDriver.Runtime.UI
                         "Incidentes totales: {8}\n" +
                         "Ingresos acumulados: {9:F2} €\n" +
                         "Saldo actual: {10:F2} €\n" +
-                        "Reputación actual: {11:F1} (Máx: {12:F1} | Mín: {13:F1})",
+                        "Reputación actual: {11:F1} (Máx: {12:F1} | Mín: {13:F1})\n" +
+                        "Estrellas totales: {14}",
                         career.DriverName,
                         career.Calendar.TotalShiftsCompleted,
                         totalSeasonShifts,
@@ -3894,7 +3948,8 @@ namespace CampusBusDriver.Runtime.UI
                         balance,
                         career.CurrentReputation,
                         stats.HighestReputation,
-                        stats.LowestReputation));
+                        stats.LowestReputation,
+                        career.TotalStars));
             }
 
             WriteText(
@@ -3944,6 +3999,16 @@ namespace CampusBusDriver.Runtime.UI
             WriteText(_statIncidentsValueText, incidentsLabel);
             WriteText(_statAbandonedValueText, abandonedLabel);
 
+            if (_statTotalStarsValueText == null)
+            {
+                Transform starsValueTr = FindDescendantByName(transform, "Text_StatTotalStarsValue");
+                if (starsValueTr != null)
+                {
+                    _statTotalStarsValueText = starsValueTr.GetComponent<TMP_Text>();
+                }
+            }
+            WriteText(_statTotalStarsValueText, career.TotalStars.ToString(CultureInfo.InvariantCulture));
+
             ReputationTuning repTuning = career.Tuning != null ? career.Tuning.Reputation : ReputationTuning.Default;
             double repSpan = Math.Max(1.0, repTuning.MaxReputation - repTuning.MinReputation);
             float repCurrent01 = Mathf.Clamp01((float)((career.CurrentReputation - repTuning.MinReputation) / repSpan));
@@ -3968,6 +4033,52 @@ namespace CampusBusDriver.Runtime.UI
                 WriteArrayText(_statsKpiValues, 5, reputationLabel);
                 WriteArrayText(_statsKpiValues, 6, incidentsLabel);
                 WriteArrayText(_statsKpiValues, 7, abandonedLabel);
+            }
+        }
+
+        private void UpdateThreeStarRow(Transform containerRoot, string namePrefix, int starsEarned, bool visible, CampusUiThemeAsset theme)
+        {
+            if (containerRoot == null)
+            {
+                return;
+            }
+
+            int clamped = Mathf.Clamp(starsEarned, 0, 3);
+            for (int s = 0; s < 3; s++)
+            {
+                Transform starTr = FindDescendantByName(containerRoot, namePrefix + s.ToString(CultureInfo.InvariantCulture));
+                if (starTr == null)
+                {
+                    continue;
+                }
+
+                Image starImg = starTr.GetComponent<Image>();
+                if (starImg == null)
+                {
+                    continue;
+                }
+
+                starImg.enabled = visible;
+                if (!visible)
+                {
+                    continue;
+                }
+
+                bool earned = s < clamped;
+                if (earned && _filledStarSprite != null)
+                {
+                    starImg.sprite = _filledStarSprite;
+                }
+                else if (!earned && _hollowStarSprite != null)
+                {
+                    starImg.sprite = _hollowStarSprite;
+                }
+                else if (_filledStarSprite != null)
+                {
+                    starImg.sprite = _filledStarSprite;
+                }
+
+                starImg.color = earned ? theme.SignalAmber : theme.OffDutyGrey;
             }
         }
 
@@ -4351,6 +4462,140 @@ namespace CampusBusDriver.Runtime.UI
         private void HandleNavShopClicked() => ShowSection(MainMenuSection.Shop);
         private void HandleNavCustomizeClicked() => ShowSection(MainMenuSection.Customize);
         private void HandleNavStatsClicked() => ShowSection(MainMenuSection.Stats);
+        private void HandleNavAchievementsClicked() => ShowSection(MainMenuSection.Achievements);
+
+        private void RefreshAchievementsUI()
+        {
+            if (_achievementsPanel == null)
+            {
+                return;
+            }
+
+            CampusUiThemeAsset theme = Theme;
+            CareerState career = _careerManager != null ? _careerManager.ActiveCareer : null;
+            int totalPassengers = career != null ? career.Stats.TotalPassengersTransported : 0;
+            int totalGoodStops = career != null ? career.TotalGoodStops : 0;
+
+            IReadOnlyList<AchievementDefinition> all = AchievementCatalog.All;
+            int unlockedCount = 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                AchievementDefinition def = all[i];
+                bool unlocked = career != null && career.IsAchievementUnlocked(def.Id);
+                if (unlocked)
+                {
+                    unlockedCount++;
+                }
+
+                Transform cardTf = FindDescendantByName(_achievementsPanel.transform, $"Card_Achievement_{def.Id}");
+                if (cardTf == null)
+                {
+                    continue;
+                }
+
+                bool isRare = def.Rarity == AchievementRarity.Rare;
+                Color unlockedAccent = isRare ? theme.OchreAccent : theme.BusGreen;
+
+                Outline outline = cardTf.GetComponent<Outline>();
+                if (outline != null)
+                {
+                    outline.effectColor = unlocked ? unlockedAccent : theme.PaperBorder;
+                }
+
+                Transform iconTf = cardTf.Find("Icon_AchievementTrophy");
+                if (iconTf != null)
+                {
+                    Image iconImg = iconTf.GetComponent<Image>();
+                    if (iconImg != null)
+                    {
+                        iconImg.color = unlocked ? unlockedAccent : theme.InkMuted;
+                    }
+                }
+
+                Transform progressTf = cardTf.Find("Text_AchievementProgress");
+                if (progressTf != null)
+                {
+                    TMP_Text progressTmp = progressTf.GetComponent<TMP_Text>();
+                    if (progressTmp != null)
+                    {
+                        if (unlocked)
+                        {
+                            progressTmp.text = "Conseguido";
+                            progressTmp.color = unlockedAccent;
+                        }
+                        else if (def.RequiredPassengers > 0)
+                        {
+                            int shown = Mathf.Min(totalPassengers, def.RequiredPassengers);
+                            progressTmp.text = $"{shown} / {def.RequiredPassengers} pasajeros";
+                            progressTmp.color = theme.InkMuted;
+                        }
+                        else if (def.RequiredGoodStops > 0)
+                        {
+                            int shown = Mathf.Min(totalGoodStops, def.RequiredGoodStops);
+                            progressTmp.text = $"{shown} / {def.RequiredGoodStops} paradas";
+                            progressTmp.color = theme.InkMuted;
+                        }
+                        else
+                        {
+                            progressTmp.text = string.Empty;
+                        }
+                    }
+                }
+
+                Transform statusTf = cardTf.Find("Badge_AchievementStatus");
+                if (statusTf != null)
+                {
+                    Image badgeImg = statusTf.GetComponent<Image>();
+                    if (badgeImg != null)
+                    {
+                        badgeImg.color = unlocked
+                            ? unlockedAccent
+                            : theme.SurfaceElevated;
+                    }
+
+                    Outline badgeOutline = statusTf.GetComponent<Outline>();
+                    if (badgeOutline != null)
+                    {
+                        badgeOutline.effectColor = unlocked ? unlockedAccent : theme.BorderGranite;
+                    }
+
+                    TMP_Text statusTmp = statusTf.GetComponentInChildren<TMP_Text>(true);
+                    if (statusTmp != null)
+                    {
+                        statusTmp.text = unlocked ? "CONSEGUIDO" : "EN PROGRESO";
+                        statusTmp.color = unlocked ? theme.TextOnDark : theme.TextMutedOnDark;
+                    }
+                }
+            }
+
+            Transform headerCountTf = FindDescendantByName(_achievementsPanel.transform, "Text_AchievementsSummary");
+            if (headerCountTf != null)
+            {
+                TMP_Text headerCountTmp = headerCountTf.GetComponent<TMP_Text>();
+                if (headerCountTmp != null)
+                {
+                    headerCountTmp.text = $"{unlockedCount} / {all.Count} CONSEGUIDOS";
+                }
+            }
+        }
+
+        private static Transform FindDescendantByName(Transform root, string targetName)
+        {
+            if (root == null || string.IsNullOrEmpty(targetName))
+            {
+                return null;
+            }
+
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name == targetName)
+                {
+                    return t;
+                }
+            }
+
+            return null;
+        }
         private void HandleNavCalendarClicked() => OpenAnnualCalendar();
         private void HandleNavSettingsClicked() => ShowSection(MainMenuSection.Settings);
 

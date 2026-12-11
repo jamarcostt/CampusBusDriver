@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using CampusBusDriver.Core.Achievements;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Horn;
@@ -9,6 +10,7 @@ using CampusBusDriver.Core.Passengers;
 using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Core.Route;
+using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Stops;
 using CampusBusDriver.Core.Stress;
@@ -328,6 +330,12 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Multiplicador de densidad de tráfico efectivo (evento diario + franja horaria).</summary>
         public double TrafficDensityMultiplier =>
             ActiveDailyEvent.TrafficDensityMultiplier * ActiveScheduleModifiers.TrafficDensityMultiplier;
+
+        /// <summary>Paradas completadas correctamente durante la jornada actual.</summary>
+        public int GoodStopsCount { get; private set; }
+
+        /// <summary>Estrellas conseguidas al finalizar la jornada actual (0..3).</summary>
+        public int LastShiftStarsEarned { get; private set; }
 
         /// <summary>Controlador de autobús enlazado.</summary>
         public BusController BusController => _busController;
@@ -751,6 +759,8 @@ namespace CampusBusDriver.Runtime.Session
             _lastPassedStopIndex = -1;
             _lastPassedStopTransform = null;
             _lastPassedStopTrigger = null;
+            GoodStopsCount = 0;
+            LastShiftStarsEarned = 0;
             _stopEvaluationService = new StopEvaluationService(_gameplayTuning.Stops);
             _incidentLog = new IncidentLog();
             _reputationEngine = new ReputationEngine(_gameplayTuning);
@@ -1431,6 +1441,7 @@ namespace CampusBusDriver.Runtime.Session
                 _incidentLog?.RecordStopVisit(visitResult);
                 if (visitResult.IsGood)
                 {
+                    GoodStopsCount++;
                     _stressMeter?.ApplyGoodStop();
                 }
 
@@ -1512,6 +1523,7 @@ namespace CampusBusDriver.Runtime.Session
                 _incidentLog.RecordStopVisit(visitResult);
                 if (visitResult.IsGood)
                 {
+                    GoodStopsCount++;
                     _stressMeter?.ApplyGoodStop();
                 }
                 OnStopVisitCompleted?.Invoke(visitResult);
@@ -1548,6 +1560,11 @@ namespace CampusBusDriver.Runtime.Session
                 remainingGameMinutes: _shiftClock.RemainingGameMinutes,
                 totalShiftGameMinutes: _shiftClock.Schedule.DurationGameMinutes);
 
+            LastShiftStarsEarned = ShiftStarRatingCalculator.CalculateStars(
+                _completedRouteEarly,
+                _shiftClock.RemainingGameMinutes,
+                _shiftClock.Schedule.DurationGameMinutes);
+
             FinalEvaluation = _reputationEngine.Evaluate(CurrentReputation, inputs);
             CurrentReputation = FinalEvaluation.NewReputation;
 
@@ -1565,6 +1582,14 @@ namespace CampusBusDriver.Runtime.Session
 
             if (_boundCareer != null)
             {
+                var achievementCtx = new AchievementShiftContext(
+                    routeCompleted: _completedRouteEarly,
+                    collisions: _incidentLog.Tally.Collisions,
+                    pedestrianRunOvers: _incidentLog.Tally.PedestrianRunOvers,
+                    anyStressIncrease: _stressMeter != null && _stressMeter.HasAnyStressIncrease,
+                    goodStopsInShift: GoodStopsCount,
+                    shiftCompleted: true);
+
                 _boundCareer.RecordCompletedShift(
                     FinalEvaluation,
                     LastEarningsResult,
@@ -1572,7 +1597,9 @@ namespace CampusBusDriver.Runtime.Session
                     _passengerLedger.TotalTransported,
                     _passengerLedger.Objective,
                     _incidentLog.Tally.TotalIncidents,
-                    applyEarningsToWallet: !ReferenceEquals(_boundCareer.Economy, _economyProfile));
+                    applyEarningsToWallet: !ReferenceEquals(_boundCareer.Economy, _economyProfile),
+                    achievementContext: achievementCtx,
+                    starsEarned: LastShiftStarsEarned);
 
                 if (_careerManager != null && ReferenceEquals(_careerManager.ActiveCareer, _boundCareer))
                 {

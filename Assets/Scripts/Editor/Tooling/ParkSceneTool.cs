@@ -189,7 +189,7 @@ namespace CampusBusDriver.Editor.Tooling
             Scene scene = SceneManager.GetActiveScene();
             StringBuilder sb = new StringBuilder();
 
-            GameObject f7Pf = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/FastMesh/Prefabs/Park/Park-Fence7.prefab");
+            GameObject f7Pf = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence7.prefab");
             if (f7Pf != null)
             {
                 MeshFilter mf = f7Pf.GetComponentInChildren<MeshFilter>();
@@ -530,9 +530,9 @@ namespace CampusBusDriver.Editor.Tooling
                 if (pp.IndexOf("Park-Bench1", StringComparison.OrdinalIgnoreCase) >= 0) benches.Add(go);
                 else if (pp.IndexOf("Park-Bin5", StringComparison.OrdinalIgnoreCase) >= 0) bins.Add(go);
                 else if (pp.IndexOf("Park-Lamp7", StringComparison.OrdinalIgnoreCase) >= 0) lamps7.Add(go);
-                else if (pp.StartsWith("Assets/FastMesh/", StringComparison.Ordinal) ||
-                         pp.StartsWith("Assets/Nature Low-Poly Pack By TexTheMess/", StringComparison.Ordinal) ||
-                         pp.StartsWith("Assets/SimpleNaturePack/", StringComparison.Ordinal))
+                else if (pp.StartsWith("Assets/Imported/Environment/FastMesh/", StringComparison.Ordinal) ||
+                         pp.StartsWith("Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/", StringComparison.Ordinal) ||
+                         pp.StartsWith("Assets/Imported/Environment/SimpleNaturePack/", StringComparison.Ordinal))
                 {
                     otherProps.Add(go);
                 }
@@ -603,9 +603,9 @@ namespace CampusBusDriver.Editor.Tooling
                 if (p != null && p.name.StartsWith("Park_", StringComparison.Ordinal)) continue;
 
                 string pp = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go);
-                if (pp.StartsWith("Assets/FastMesh/", StringComparison.Ordinal) ||
-                    pp.StartsWith("Assets/Nature Low-Poly Pack By TexTheMess/", StringComparison.Ordinal) ||
-                    pp.StartsWith("Assets/SimpleNaturePack/", StringComparison.Ordinal))
+                if (pp.StartsWith("Assets/Imported/Environment/FastMesh/", StringComparison.Ordinal) ||
+                    pp.StartsWith("Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess/", StringComparison.Ordinal) ||
+                    pp.StartsWith("Assets/Imported/Environment/SimpleNaturePack/", StringComparison.Ordinal))
                 {
                     userProps.Add(go);
                 }
@@ -722,9 +722,9 @@ namespace CampusBusDriver.Editor.Tooling
 
             string[] folders = new[]
             {
-                "Assets/FastMesh",
-                "Assets/Nature Low-Poly Pack By TexTheMess",
-                "Assets/SimpleNaturePack"
+                "Assets/Imported/Environment/FastMesh",
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess",
+                "Assets/Imported/Environment/SimpleNaturePack"
             };
             string[] guids = AssetDatabase.FindAssets("t:Material", folders);
             int upgraded = 0;
@@ -1144,9 +1144,9 @@ namespace CampusBusDriver.Editor.Tooling
             // 1. Local bounds de los prefabs clave
             string[] keyPrefabs = new[]
             {
-                "Assets/FastMesh/Prefabs/Park/Park-Fence5.prefab",
-                "Assets/FastMesh/Prefabs/Park/Park-Fence10.prefab",
-                "Assets/FastMesh/Prefabs/Park/Park-Bench1.prefab"
+                "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence5.prefab",
+                "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Fence10.prefab",
+                "Assets/Imported/Environment/FastMesh/Prefabs/Park/Park-Bench1.prefab"
             };
             foreach (string p in keyPrefabs)
             {
@@ -1163,8 +1163,8 @@ namespace CampusBusDriver.Editor.Tooling
             // 2. Listar prefabs de vegetacion disponibles
             string[] vegGuids = AssetDatabase.FindAssets("t:Prefab", new[]
             {
-                "Assets/Nature Low-Poly Pack By TexTheMess",
-                "Assets/SimpleNaturePack"
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess",
+                "Assets/Imported/Environment/SimpleNaturePack"
             });
             sb.AppendLine($"Vegetation prefabs count: {vegGuids.Length}");
             foreach (string g in vegGuids)
@@ -1266,9 +1266,9 @@ namespace CampusBusDriver.Editor.Tooling
             // Inspeccionar materiales no-URP en los 3 paquetes
             string[] folders = new[]
             {
-                "Assets/FastMesh",
-                "Assets/Nature Low-Poly Pack By TexTheMess",
-                "Assets/SimpleNaturePack"
+                "Assets/Imported/Environment/FastMesh",
+                "Assets/Imported/Environment/Nature Low-Poly Pack By TexTheMess",
+                "Assets/Imported/Environment/SimpleNaturePack"
             };
             string[] guids = AssetDatabase.FindAssets("t:Material", folders);
             int nonUrpCount = 0;
