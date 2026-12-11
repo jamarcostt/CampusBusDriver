@@ -259,7 +259,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             panelRt.anchorMax = new Vector2(0f, 1f);
             panelRt.pivot = new Vector2(0f, 1f);
             panelRt.anchoredPosition = new Vector2(30f, -40f);
-            panelRt.sizeDelta = new Vector2(320f, 96f);
+            panelRt.sizeDelta = new Vector2(320f, 104f);
 
             Canvas panelCanvas = panelGo.AddComponent<Canvas>();
             panelCanvas.overrideSorting = false;
@@ -308,7 +308,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             reputationRowRt.anchorMax = new Vector2(0f, 1f);
             reputationRowRt.pivot = new Vector2(0f, 1f);
             reputationRowRt.anchoredPosition = new Vector2(0f, -64f);
-            reputationRowRt.sizeDelta = new Vector2(320f, 28f);
+            reputationRowRt.sizeDelta = new Vector2(320f, 34f);
 
             GameObject trendIconGo = CreateUiObject("Icon_InfoReputationTrend", reputationRowGo.transform);
             RectTransform trendRt = trendIconGo.GetComponent<RectTransform>();
@@ -335,8 +335,8 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(0f, 0.5f),
                 new Vector2(0f, 0.5f),
                 new Vector2(0f, 0.5f),
-                new Vector2(20f, 0f),
-                new Vector2(300f, 28f),
+                new Vector2(22f, 0f),
+                new Vector2(298f, 34f),
                 19f,
                 FontStyles.Normal,
                 shadowColor);
@@ -411,6 +411,9 @@ namespace CampusBusDriver.Editor.Scaffolding
             tmp.color = theme.TextOnDark;
             tmp.enableAutoSizing = false;
             tmp.fontSize = fontSize;
+            tmp.overflowMode = TextOverflowModes.Overflow;
+            tmp.extraPadding = true;
+            tmp.margin = new Vector4(2f, 2f, 0f, 2f);
 
             ApplyUiShadow(tmp.gameObject, shadowColor, new Vector2(2f, -2f));
             return tmp;
