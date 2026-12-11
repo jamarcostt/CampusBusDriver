@@ -30,6 +30,8 @@ namespace CampusBusDriver.Core.Persistence
         public int ComfortLevel;
         public int HornLevel;
         public string[] OwnedCosmeticIds = Array.Empty<string>();
+        public string[] UnlockedAchievementIds = Array.Empty<string>();
+        public int TotalGoodStops;
         public string EquippedPaintId = string.Empty;
         public string EquippedAccessoryId = string.Empty;
         public SaveCampaignStatsData Stats = new SaveCampaignStatsData();
@@ -42,6 +44,10 @@ namespace CampusBusDriver.Core.Persistence
         {
             string[] clonedCosmetics = OwnedCosmeticIds != null
                 ? (string[])OwnedCosmeticIds.Clone()
+                : Array.Empty<string>();
+
+            string[] clonedAchievements = UnlockedAchievementIds != null
+                ? (string[])UnlockedAchievementIds.Clone()
                 : Array.Empty<string>();
 
             SaveShiftHistoryEntry[] clonedHistory;
@@ -78,6 +84,8 @@ namespace CampusBusDriver.Core.Persistence
                 ComfortLevel = ComfortLevel,
                 HornLevel = HornLevel,
                 OwnedCosmeticIds = clonedCosmetics,
+                UnlockedAchievementIds = clonedAchievements,
+                TotalGoodStops = TotalGoodStops < 0 ? 0 : TotalGoodStops,
                 EquippedPaintId = EquippedPaintId ?? string.Empty,
                 EquippedAccessoryId = EquippedAccessoryId ?? string.Empty,
                 Stats = Stats != null ? Stats.Clone() : new SaveCampaignStatsData(),

@@ -32,6 +32,9 @@ namespace CampusBusDriver.Core.Persistence
         /// <summary>Indica si la temporada de 260 jornadas ya ha sido completada.</summary>
         public bool IsSeasonCompleted { get; }
 
+        /// <summary>Total de estrellas acumuladas en el perfil.</summary>
+        public int TotalStars { get; }
+
         /// <summary>
         /// Crea un resumen de ranura de perfil.
         /// </summary>
@@ -44,7 +47,8 @@ namespace CampusBusDriver.Core.Persistence
             double currentReputation,
             double walletBalance,
             string lastSavedUtcIso,
-            bool isSeasonCompleted)
+            bool isSeasonCompleted,
+            int totalStars = 0)
         {
             ProfileId = profileId;
             DriverName = driverName;
@@ -55,6 +59,7 @@ namespace CampusBusDriver.Core.Persistence
             WalletBalance = walletBalance;
             LastSavedUtcIso = lastSavedUtcIso;
             IsSeasonCompleted = isSeasonCompleted;
+            TotalStars = totalStars < 0 ? 0 : totalStars;
         }
     }
 }
