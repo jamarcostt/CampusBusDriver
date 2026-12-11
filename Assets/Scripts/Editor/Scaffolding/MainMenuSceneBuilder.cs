@@ -1778,6 +1778,14 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme,
                 new Vector2(0f, 0.5f), new Vector2(1f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(90f, 0f), new Vector2(-460f, 72f));
+            if (profileInput.GetComponent<GamepadFriendlyInputField>() == null)
+            {
+                profileInput.gameObject.AddComponent<GamepadFriendlyInputField>();
+            }
+
+            UiSelectableFocusRing profileInputFocusRing = profileInput.GetComponent<UiSelectableFocusRing>()
+                ?? profileInput.gameObject.AddComponent<UiSelectableFocusRing>();
+            profileInputFocusRing.Configure(theme);
 
             // Subrayado sin caja: fondo transparente y línea inferior en papel.
             Image inputBackground = profileInput.GetComponent<Image>();
@@ -2578,6 +2586,29 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(1400f, -130f), new Vector2(460f, 340f),
                 2f);
 
+            Button nextShiftCardBtn = nextShiftCard.GetComponent<Button>() ?? nextShiftCard.AddComponent<Button>();
+            Image nextShiftCardBg = nextShiftCard.GetComponent<Image>();
+            if (nextShiftCardBg != null)
+            {
+                nextShiftCardBg.raycastTarget = true;
+            }
+
+            nextShiftCardBtn.targetGraphic = nextShiftCardBg;
+            nextShiftCardBtn.transition = Selectable.Transition.ColorTint;
+            ColorBlock nextShiftColors = nextShiftCardBtn.colors;
+            nextShiftColors.normalColor = Color.white;
+            nextShiftColors.highlightedColor = Color.Lerp(Color.white, theme.BusGreenSoft, 0.14f);
+            nextShiftColors.pressedColor = Color.Lerp(Color.white, theme.PaperBorder, 0.22f);
+            nextShiftColors.selectedColor = Color.white;
+            nextShiftColors.disabledColor = theme.ButtonDisabledBackground;
+            nextShiftColors.colorMultiplier = 1f;
+            nextShiftColors.fadeDuration = theme.HoverTransitionSeconds;
+            nextShiftCardBtn.colors = nextShiftColors;
+
+            UiButtonHoverAnimator nextShiftHoverAnim = nextShiftCard.GetComponent<UiButtonHoverAnimator>()
+                ?? nextShiftCard.AddComponent<UiButtonHoverAnimator>();
+            nextShiftHoverAnim.Configure(theme);
+
             CreateText(
                 nextShiftCard.transform,
                 "Text_NextShiftHeading",
@@ -2673,6 +2704,15 @@ namespace CampusBusDriver.Editor.Scaffolding
                     TextOverflowModes.Ellipsis);
             }
 
+            Graphic[] nextShiftGraphics = nextShiftCard.GetComponentsInChildren<Graphic>(true);
+            for (int g = 0; g < nextShiftGraphics.Length; g++)
+            {
+                if (nextShiftGraphics[g] != null && nextShiftGraphics[g].gameObject != nextShiftCard)
+                {
+                    nextShiftGraphics[g].raycastTarget = false;
+                }
+            }
+
             CampusUiTheme.ApplyHardShadow(nextShiftCard, theme.HardShadowColor, theme.HardShadowOffset);
 
             // Botón protagonista de comenzar jornada.
@@ -2729,7 +2769,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 FontStyles.Normal,
                 TextWrappingModes.NoWrap);
 
-            // Botón de calendario anual con borde ámbar.
+            // Botón de calendario anual con borde gris neutro.
             GameObject annualButtonGo = CreatePanel(
                 hubPanel.transform,
                 "Btn_OpenAnnualCalendar",
@@ -2738,7 +2778,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 new Vector2(1400f, -760f), new Vector2(460f, 90f));
             Image annualButtonBg = annualButtonGo.GetComponent<Image>();
             annualButtonBg.raycastTarget = true;
-            CampusUiTheme.ApplyBorder(annualButtonGo, theme.SignalAmber, 2f);
+            CampusUiTheme.ApplyBorder(annualButtonGo, theme.OffDutyGrey, 2f);
 
             Button openAnnualCalendarBtn = annualButtonGo.AddComponent<Button>();
             openAnnualCalendarBtn.targetGraphic = annualButtonBg;
@@ -3179,6 +3219,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             statsSummaryText.gameObject.SetActive(false);
 
             var statsKpiValues = new TextMeshProUGUI[8];
+            var statsKpiSelectables = new Selectable[8];
 
             // KPI 0: Progreso de temporada (barra verde).
             GameObject kpiSeason = CreateStatsKpiTile(
@@ -3189,6 +3230,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme,
                 out TextMeshProUGUI statProgressValueText);
             statsKpiValues[0] = statProgressValueText;
+            statsKpiSelectables[0] = kpiSeason.GetComponent<Selectable>();
             RaiseStatsKpiValue(statProgressValueText, theme);
 
             GameObject progTrack = CreateSkinnedPanel(
@@ -3218,7 +3260,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             statProgressBarFill.raycastTarget = false;
 
             // KPI 1: Jornadas completadas.
-            CreateStatsKpiTile(
+            GameObject kpiCompleted = CreateStatsKpiTile(
                 statsPanel.transform,
                 "KPI_ShiftsCompleted",
                 StatsKpiPosition(1, 0),
@@ -3226,9 +3268,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme,
                 out TextMeshProUGUI statCompletedValueText);
             statsKpiValues[1] = statCompletedValueText;
+            statsKpiSelectables[1] = kpiCompleted.GetComponent<Selectable>();
 
             // KPI 2: Objetivos cumplidos.
-            CreateStatsKpiTile(
+            GameObject kpiObjectives = CreateStatsKpiTile(
                 statsPanel.transform,
                 "KPI_ObjectivesMet",
                 StatsKpiPosition(0, 1),
@@ -3236,9 +3279,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme,
                 out TextMeshProUGUI statObjectivesValueText);
             statsKpiValues[2] = statObjectivesValueText;
+            statsKpiSelectables[2] = kpiObjectives.GetComponent<Selectable>();
 
             // KPI 3: Pasajeros transportados.
-            CreateStatsKpiTile(
+            GameObject kpiPassengers = CreateStatsKpiTile(
                 statsPanel.transform,
                 "KPI_Passengers",
                 StatsKpiPosition(1, 1),
@@ -3246,9 +3290,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme,
                 out TextMeshProUGUI statPassengersValueText);
             statsKpiValues[3] = statPassengersValueText;
+            statsKpiSelectables[3] = kpiPassengers.GetComponent<Selectable>();
 
             // KPI 4: Ingresos totales.
-            CreateStatsKpiTile(
+            GameObject kpiEarnings = CreateStatsKpiTile(
                 statsPanel.transform,
                 "KPI_Earnings",
                 StatsKpiPosition(0, 2),
@@ -3256,6 +3301,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme,
                 out TextMeshProUGUI statEarningsValueText);
             statsKpiValues[4] = statEarningsValueText;
+            statsKpiSelectables[4] = kpiEarnings.GetComponent<Selectable>();
 
             // KPI 5: Reputación con barra mín / actual / máx.
             GameObject kpiReputation = CreateStatsKpiTile(
@@ -3266,6 +3312,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme,
                 out TextMeshProUGUI statReputationValueText);
             statsKpiValues[5] = statReputationValueText;
+            statsKpiSelectables[5] = kpiReputation.GetComponent<Selectable>();
             RaiseStatsKpiValue(statReputationValueText, theme);
 
             TextMeshProUGUI statReputationRangeText = CreateText(
@@ -3344,7 +3391,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextOverflowModes.Overflow);
 
             // KPI 6: Incidentes.
-            CreateStatsKpiTile(
+            GameObject kpiIncidents = CreateStatsKpiTile(
                 statsPanel.transform,
                 "KPI_Incidents",
                 StatsKpiPosition(0, 3),
@@ -3352,9 +3399,10 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme,
                 out TextMeshProUGUI statIncidentsValueText);
             statsKpiValues[6] = statIncidentsValueText;
+            statsKpiSelectables[6] = kpiIncidents.GetComponent<Selectable>();
 
             // KPI 7: Jornadas abandonadas.
-            CreateStatsKpiTile(
+            GameObject kpiAbandoned = CreateStatsKpiTile(
                 statsPanel.transform,
                 "KPI_Abandoned",
                 StatsKpiPosition(1, 3),
@@ -3362,6 +3410,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme,
                 out TextMeshProUGUI statAbandonedValueText);
             statsKpiValues[7] = statAbandonedValueText;
+            statsKpiSelectables[7] = kpiAbandoned.GetComponent<Selectable>();
 
             // =========================================================
             // SUBVENTANA 4: CALENDARIO ANUAL A PANTALLA COMPLETA (mockup 04)
@@ -4277,6 +4326,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             AssignObjectProperty(menuSo, "_customizeActionButton", customizeActionBtn);
             AssignObjectProperty(menuSo, "_upgradesActionButton", upgradesActionBtn);
             menuSo.FindProperty("_openAnnualCalendarButton").objectReferenceValue = openAnnualCalendarBtn;
+            AssignObjectProperty(menuSo, "_nextShiftCardButton", nextShiftCardBtn);
             menuSo.FindProperty("_profilesSettingsButton").objectReferenceValue = profilesSettingsBtn;
             AssignObjectProperty(menuSo, "_profilesBackButton", profilesBackBtn);
             AssignObjectProperty(menuSo, "_deleteConfirmModal", deleteConfirmModal);
@@ -4430,6 +4480,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_statIncidentsValueText").objectReferenceValue = statIncidentsValueText;
             menuSo.FindProperty("_statAbandonedValueText").objectReferenceValue = statAbandonedValueText;
             AssignObjectArray(menuSo.FindProperty("_statsKpiValues"), statsKpiValues);
+            AssignObjectArray(menuSo.FindProperty("_statsKpiSelectables"), statsKpiSelectables);
 
             // Settings
             menuSo.FindProperty("_masterVolumeSlider").objectReferenceValue = masterSlider;
@@ -4907,6 +4958,18 @@ namespace CampusBusDriver.Editor.Scaffolding
                 out TMP_Text tileValue,
                 includeAccentStripe: false);
             valueText = tileValue as TextMeshProUGUI;
+
+            Selectable kpiSelectable = card.GetComponent<Selectable>() ?? card.AddComponent<Selectable>();
+            kpiSelectable.transition = Selectable.Transition.None;
+            kpiSelectable.interactable = true;
+            Navigation kpiNav = kpiSelectable.navigation;
+            kpiNav.mode = Navigation.Mode.Automatic;
+            kpiSelectable.navigation = kpiNav;
+
+            UiSelectableFocusRing kpiFocusRing = card.GetComponent<UiSelectableFocusRing>()
+                ?? card.AddComponent<UiSelectableFocusRing>();
+            kpiFocusRing.Configure(theme);
+
             return card;
         }
 

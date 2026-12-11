@@ -117,6 +117,7 @@ namespace CampusBusDriver.Editor.Tooling
                     if (outline != null)
                     {
                         outline.enabled = true;
+                        outline.effectColor = theme.OffDutyGrey;
                         EditorUtility.SetDirty(outline);
                     }
 
@@ -1005,6 +1006,229 @@ namespace CampusBusDriver.Editor.Tooling
 
             sb.Append('}');
             return sb.ToString();
+        }
+
+        public static string ApplyTask065FixesToScenes(string argsJson = null)
+        {
+            CampusUiThemeAsset theme = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(CampusUiAssetPipeline.ThemeAssetPath);
+            theme = CampusUiThemeAsset.Resolve(theme);
+
+            bool mainMenuSaved = false;
+            int kpiUpdated = 0;
+            bool nextShiftCardUpdated = false;
+            bool profileInputUpdated = false;
+            bool annualBorderUpdated = false;
+
+            Scene mainMenuScene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
+            if (mainMenuScene.IsValid())
+            {
+                MainMenuUIController menuController = FindComponentInScene<MainMenuUIController>(mainMenuScene);
+                SerializedObject menuSo = menuController != null ? new SerializedObject(menuController) : null;
+
+                Transform annualTf = FindTransformByName(mainMenuScene, "Btn_OpenAnnualCalendar");
+                if (annualTf != null)
+                {
+                    Outline outline = annualTf.GetComponent<Outline>();
+                    if (outline != null)
+                    {
+                        outline.enabled = true;
+                        outline.effectColor = theme.OffDutyGrey;
+                        EditorUtility.SetDirty(outline);
+                        annualBorderUpdated = true;
+                    }
+                }
+
+                Transform nextShiftTf = FindTransformByName(mainMenuScene, "Card_NextShiftBrief");
+                if (nextShiftTf != null)
+                {
+                    GameObject nextShiftGo = nextShiftTf.gameObject;
+                    Image cardBg = nextShiftGo.GetComponent<Image>();
+                    if (cardBg != null)
+                    {
+                        cardBg.raycastTarget = true;
+                        EditorUtility.SetDirty(cardBg);
+                    }
+
+                    Button nextShiftBtn = nextShiftGo.GetComponent<Button>() ?? nextShiftGo.AddComponent<Button>();
+                    nextShiftBtn.targetGraphic = cardBg;
+                    nextShiftBtn.transition = Selectable.Transition.ColorTint;
+                    ColorBlock colors = nextShiftBtn.colors;
+                    colors.normalColor = Color.white;
+                    colors.highlightedColor = Color.Lerp(Color.white, theme.BusGreenSoft, 0.14f);
+                    colors.pressedColor = Color.Lerp(Color.white, theme.PaperBorder, 0.22f);
+                    colors.selectedColor = Color.white;
+                    colors.disabledColor = theme.ButtonDisabledBackground;
+                    colors.colorMultiplier = 1f;
+                    colors.fadeDuration = theme.HoverTransitionSeconds;
+                    nextShiftBtn.colors = colors;
+                    EditorUtility.SetDirty(nextShiftBtn);
+
+                    UiButtonHoverAnimator hoverAnim = nextShiftGo.GetComponent<UiButtonHoverAnimator>()
+                        ?? nextShiftGo.AddComponent<UiButtonHoverAnimator>();
+                    hoverAnim.Configure(theme);
+                    EditorUtility.SetDirty(hoverAnim);
+
+                    Graphic[] graphics = nextShiftGo.GetComponentsInChildren<Graphic>(true);
+                    for (int g = 0; g < graphics.Length; g++)
+                    {
+                        if (graphics[g] != null && graphics[g].gameObject != nextShiftGo)
+                        {
+                            graphics[g].raycastTarget = false;
+                            EditorUtility.SetDirty(graphics[g]);
+                        }
+                    }
+
+                    if (menuSo != null)
+                    {
+                        SerializedProperty prop = menuSo.FindProperty("_nextShiftCardButton");
+                        if (prop != null)
+                        {
+                            prop.objectReferenceValue = nextShiftBtn;
+                        }
+                    }
+
+                    EditorUtility.SetDirty(nextShiftGo);
+                    nextShiftCardUpdated = true;
+                }
+
+                string[] kpiNames =
+                {
+                    "KPI_SeasonProgress",
+                    "KPI_ShiftsCompleted",
+                    "KPI_ObjectivesMet",
+                    "KPI_Passengers",
+                    "KPI_Earnings",
+                    "KPI_Reputation",
+                    "KPI_Incidents",
+                    "KPI_Abandoned"
+                };
+
+                var kpiSelectables = new Selectable[kpiNames.Length];
+                for (int i = 0; i < kpiNames.Length; i++)
+                {
+                    Transform kpiTf = FindTransformByName(mainMenuScene, kpiNames[i]);
+                    if (kpiTf == null)
+                    {
+                        continue;
+                    }
+
+                    Selectable selectable = kpiTf.GetComponent<Selectable>() ?? kpiTf.gameObject.AddComponent<Selectable>();
+                    selectable.transition = Selectable.Transition.None;
+                    selectable.interactable = true;
+                    Navigation nav = selectable.navigation;
+                    nav.mode = Navigation.Mode.Automatic;
+                    selectable.navigation = nav;
+                    EditorUtility.SetDirty(selectable);
+
+                    UiSelectableFocusRing focusRing = kpiTf.GetComponent<UiSelectableFocusRing>()
+                        ?? kpiTf.gameObject.AddComponent<UiSelectableFocusRing>();
+                    focusRing.Configure(theme);
+                    EditorUtility.SetDirty(focusRing);
+                    EditorUtility.SetDirty(kpiTf.gameObject);
+
+                    kpiSelectables[i] = selectable;
+                    kpiUpdated++;
+                }
+
+                if (menuSo != null)
+                {
+                    SerializedProperty kpiArrayProp = menuSo.FindProperty("_statsKpiSelectables");
+                    if (kpiArrayProp != null)
+                    {
+                        kpiArrayProp.arraySize = kpiSelectables.Length;
+                        for (int i = 0; i < kpiSelectables.Length; i++)
+                        {
+                            kpiArrayProp.GetArrayElementAtIndex(i).objectReferenceValue = kpiSelectables[i];
+                        }
+                    }
+                }
+
+                Transform profileInputTf = FindTransformByName(mainMenuScene, "Input_ProfileName");
+                if (profileInputTf != null)
+                {
+                    if (profileInputTf.GetComponent<GamepadFriendlyInputField>() == null)
+                    {
+                        profileInputTf.gameObject.AddComponent<GamepadFriendlyInputField>();
+                    }
+
+                    UiSelectableFocusRing focusRing = profileInputTf.GetComponent<UiSelectableFocusRing>()
+                        ?? profileInputTf.gameObject.AddComponent<UiSelectableFocusRing>();
+                    focusRing.Configure(theme);
+                    EditorUtility.SetDirty(focusRing);
+                    EditorUtility.SetDirty(profileInputTf.gameObject);
+                    profileInputUpdated = true;
+                }
+
+                if (menuSo != null)
+                {
+                    menuSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(menuController);
+                }
+
+                mainMenuSaved = EditorSceneManager.SaveScene(mainMenuScene);
+            }
+
+            bool caceresSaved = false;
+            bool shiftInfoUpdated = false;
+            Scene caceresScene = EditorSceneManager.OpenScene(CaceresScenePath, OpenSceneMode.Single);
+            if (caceresScene.IsValid())
+            {
+                Transform shiftInfoTf = FindTransformByName(caceresScene, "Panel_ShiftInfo");
+                if (shiftInfoTf != null)
+                {
+                    RectTransform panelRt = shiftInfoTf.GetComponent<RectTransform>();
+                    if (panelRt != null)
+                    {
+                        panelRt.sizeDelta = new Vector2(320f, 104f);
+                        EditorUtility.SetDirty(panelRt);
+                    }
+
+                    Transform repRowTf = shiftInfoTf.Find("Row_InfoReputation");
+                    if (repRowTf != null)
+                    {
+                        RectTransform repRowRt = repRowTf.GetComponent<RectTransform>();
+                        if (repRowRt != null)
+                        {
+                            repRowRt.anchoredPosition = new Vector2(0f, -64f);
+                            repRowRt.sizeDelta = new Vector2(320f, 34f);
+                            EditorUtility.SetDirty(repRowRt);
+                        }
+
+                        Transform repIndexTf = repRowTf.Find("Text_InfoReputationIndex");
+                        if (repIndexTf != null)
+                        {
+                            RectTransform repIndexRt = repIndexTf.GetComponent<RectTransform>();
+                            if (repIndexRt != null)
+                            {
+                                repIndexRt.anchoredPosition = new Vector2(22f, 0f);
+                                repIndexRt.sizeDelta = new Vector2(298f, 34f);
+                                EditorUtility.SetDirty(repIndexRt);
+                            }
+                        }
+                    }
+
+                    TextMeshProUGUI[] labels = shiftInfoTf.GetComponentsInChildren<TextMeshProUGUI>(true);
+                    for (int i = 0; i < labels.Length; i++)
+                    {
+                        if (labels[i] != null)
+                        {
+                            labels[i].overflowMode = TextOverflowModes.Overflow;
+                            labels[i].extraPadding = true;
+                            labels[i].margin = new Vector4(2f, 2f, 0f, 2f);
+                            EditorUtility.SetDirty(labels[i]);
+                        }
+                    }
+
+                    EditorUtility.SetDirty(shiftInfoTf.gameObject);
+                    shiftInfoUpdated = true;
+                }
+
+                caceresSaved = EditorSceneManager.SaveScene(caceresScene);
+            }
+
+            AssetDatabase.SaveAssets();
+
+            return $"{{\"ok\":true,\"mainMenuSaved\":{(mainMenuSaved ? "true" : "false")},\"annualBorderUpdated\":{(annualBorderUpdated ? "true" : "false")},\"nextShiftCardUpdated\":{(nextShiftCardUpdated ? "true" : "false")},\"kpiUpdated\":{kpiUpdated},\"profileInputUpdated\":{(profileInputUpdated ? "true" : "false")},\"caceresSaved\":{(caceresSaved ? "true" : "false")},\"shiftInfoUpdated\":{(shiftInfoUpdated ? "true" : "false")}}}";
         }
 
         private static T FindComponentInScene<T>(Scene scene) where T : Component

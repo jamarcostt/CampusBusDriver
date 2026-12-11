@@ -97,6 +97,7 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private Button _navStatsButton;
         [SerializeField] private Button _navCalendarButton;
         [SerializeField] private Button _openAnnualCalendarButton;
+        [SerializeField] private Button _nextShiftCardButton;
         [SerializeField] private Button _navSettingsButton;
         [SerializeField] private Button _hubBackButton;
         [SerializeField] private Button _profilesSettingsButton;
@@ -258,6 +259,7 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private TMP_Text _statIncidentsValueText;
         [SerializeField] private TMP_Text _statAbandonedValueText;
         [SerializeField] private TMP_Text[] _statsKpiValues;
+        [SerializeField] private Selectable[] _statsKpiSelectables;
 
         [Header("Settings UI (INT-04)")]
         [SerializeField] private Slider _masterVolumeSlider;
@@ -296,6 +298,9 @@ namespace CampusBusDriver.Runtime.UI
         private string _pendingDeleteProfileId;
         private GameObject _lastSelectedGameObject;
         private ScrollRect _settingsScrollRect;
+        private bool[] _upgradeActionable;
+        private bool[] _cosmeticActionable;
+        private bool _openAnnualAtCurrentShiftDay;
 
         /// <summary>Tema visual resuelto para el menú principal y garaje.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -419,12 +424,26 @@ namespace CampusBusDriver.Runtime.UI
 
             if (GamepadUiNavigationHelper.WasCancelPressedThisFrame())
             {
+                GamepadFriendlyInputField gamepadInput = _newProfileNameInput != null
+                    ? _newProfileNameInput.GetComponent<GamepadFriendlyInputField>()
+                    : null;
+                if (gamepadInput != null && gamepadInput.ExitEditModeIfActive())
+                {
+                    return;
+                }
+
                 TMP_InputField focusedInput = EventSystem.current != null &&
                                               EventSystem.current.currentSelectedGameObject != null
                     ? EventSystem.current.currentSelectedGameObject.GetComponent<TMP_InputField>()
                     : null;
                 if (focusedInput != null && focusedInput.isFocused)
                 {
+                    GamepadFriendlyInputField selectedGamepadInput = focusedInput.GetComponent<GamepadFriendlyInputField>();
+                    if (selectedGamepadInput != null && selectedGamepadInput.ExitEditModeIfActive())
+                    {
+                        return;
+                    }
+
                     focusedInput.DeactivateInputField();
                     return;
                 }
@@ -489,13 +508,19 @@ namespace CampusBusDriver.Runtime.UI
                 selected = eventSystem.currentSelectedGameObject;
             }
 
-            GamepadUiNavigationHelper.HandleDpadNavigationAssist(
-                GetActiveGamepadNavigationRoot(),
-                () =>
-                {
-                    SelectDefaultControlForActiveContext();
-                    return EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null;
-                });
+            GamepadFriendlyInputField activeGamepadInput = _newProfileNameInput != null
+                ? _newProfileNameInput.GetComponent<GamepadFriendlyInputField>()
+                : null;
+            if (activeGamepadInput == null || !activeGamepadInput.IsEditingWithGamepad)
+            {
+                GamepadUiNavigationHelper.HandleDpadNavigationAssist(
+                    GetActiveGamepadNavigationRoot(),
+                    () =>
+                    {
+                        SelectDefaultControlForActiveContext();
+                        return EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null;
+                    });
+            }
             selected = eventSystem.currentSelectedGameObject;
 
             if (selected != _lastSelectedGameObject)
@@ -612,6 +637,7 @@ namespace CampusBusDriver.Runtime.UI
             _calendarPanel = calendarPanel;
             _settingsPanel = settingsPanel;
             CacheSettingsScrollRect();
+            ResolveFallbackUiReferences();
         }
 
         /// <summary>
@@ -724,12 +750,14 @@ namespace CampusBusDriver.Runtime.UI
                     break;
 
                 case MainMenuSection.Profiles:
-                    if ((_profilesPanel == null || !GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_profilesPanel.transform)))
-                    {
-                        GamepadUiNavigationHelper.SelectFirstInteractable(
+                    if (!GamepadUiNavigationHelper.SelectFirstInteractable(_profileSelectButtons) &&
+                        !GamepadUiNavigationHelper.SelectFirstInteractable(
                             _createProfileButton,
                             _newProfileNameInput,
-                            _profilesSettingsButton);
+                            _profilesSettingsButton) &&
+                        _profilesPanel != null)
+                    {
+                        GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_profilesPanel.transform);
                     }
 
                     break;
@@ -752,7 +780,10 @@ namespace CampusBusDriver.Runtime.UI
                     break;
 
                 case MainMenuSection.Shop:
-                    if ((_shopPanel == null || !GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_shopPanel.transform)))
+                    Button firstUpgrade = _upgradeButtons != null && _upgradeButtons.Length > 0 ? _upgradeButtons[0] : null;
+                    if (!GamepadUiNavigationHelper.SelectFirstInteractable(firstUpgrade) &&
+                        !GamepadUiNavigationHelper.SelectFirstInteractable(_upgradeButtons) &&
+                        (_shopPanel == null || !GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_shopPanel.transform)))
                     {
                         GamepadUiNavigationHelper.SelectFirstInteractable(_navHubButton, _navShopButton);
                     }
@@ -760,7 +791,10 @@ namespace CampusBusDriver.Runtime.UI
                     break;
 
                 case MainMenuSection.Customize:
-                    if ((_customizePanel == null || !GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_customizePanel.transform)))
+                    Button firstCosmetic = _cosmeticButtons != null && _cosmeticButtons.Length > 0 ? _cosmeticButtons[0] : null;
+                    if (!GamepadUiNavigationHelper.SelectFirstInteractable(firstCosmetic) &&
+                        !GamepadUiNavigationHelper.SelectFirstInteractable(_cosmeticButtons) &&
+                        (_customizePanel == null || !GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_customizePanel.transform)))
                     {
                         GamepadUiNavigationHelper.SelectFirstInteractable(_navHubButton, _navCustomizeButton);
                     }
@@ -768,7 +802,12 @@ namespace CampusBusDriver.Runtime.UI
                     break;
 
                 case MainMenuSection.Stats:
-                    if ((_statsPanel == null || !GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_statsPanel.transform)))
+                    Selectable firstKpi = _statsKpiSelectables != null && _statsKpiSelectables.Length > 0
+                        ? _statsKpiSelectables[0]
+                        : null;
+                    if (!GamepadUiNavigationHelper.SelectFirstInteractable(firstKpi) &&
+                        !GamepadUiNavigationHelper.SelectFirstInteractable(_statsKpiSelectables) &&
+                        (_statsPanel == null || !GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_statsPanel.transform)))
                     {
                         GamepadUiNavigationHelper.SelectFirstInteractable(_navHubButton, _navStatsButton);
                     }
@@ -776,7 +815,16 @@ namespace CampusBusDriver.Runtime.UI
                     break;
 
                 case MainMenuSection.Calendar:
-                    if ((_calendarPanel == null || !GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_calendarPanel.transform)))
+                    int targetCellIndex = _openAnnualAtCurrentShiftDay ? SelectedAnnualDayCellIndex : 0;
+                    _openAnnualAtCurrentShiftDay = false;
+                    Button targetDayCell = _annualDayCellButtons != null &&
+                                           targetCellIndex >= 0 &&
+                                           targetCellIndex < _annualDayCellButtons.Length
+                        ? _annualDayCellButtons[targetCellIndex]
+                        : null;
+                    if (!GamepadUiNavigationHelper.SelectFirstInteractable(targetDayCell) &&
+                        !GamepadUiNavigationHelper.SelectFirstInteractable(_annualDayCellButtons) &&
+                        (_calendarPanel == null || !GamepadUiNavigationHelper.SelectFirstInteractableInRoot(_calendarPanel.transform)))
                     {
                         GamepadUiNavigationHelper.SelectFirstInteractable(_navHubButton, _navCalendarButton);
                     }
@@ -926,7 +974,7 @@ namespace CampusBusDriver.Runtime.UI
         }
 
         /// <summary>
-        /// Abre la vista modal del calendario anual (INT-08) enfocada en el mes actual.
+        /// Abre la vista modal del calendario anual (INT-08) enfocada en el mes actual (Día 1).
         /// </summary>
         public void OpenAnnualCalendar()
         {
@@ -935,7 +983,24 @@ namespace CampusBusDriver.Runtime.UI
             SelectedAnnualMonthIndex = career != null
                 ? AnnualCalendarSchedule.GetCurrentMonthIndex(career.Calendar)
                 : 1;
+            SelectedAnnualDayCellIndex = 0;
+            _openAnnualAtCurrentShiftDay = false;
+            RefreshAnnualCalendarUI();
+            ShowSection(MainMenuSection.Calendar);
+        }
+
+        /// <summary>
+        /// Abre el calendario anual enfocando el día actual del próximo turno en el mes correspondiente.
+        /// </summary>
+        public void OpenAnnualCalendarForNextShift()
+        {
+            EnsureInitialized();
+            CareerState career = _careerManager != null ? _careerManager.ActiveCareer : null;
+            SelectedAnnualMonthIndex = career != null
+                ? AnnualCalendarSchedule.GetCurrentMonthIndex(career.Calendar)
+                : 1;
             SelectedAnnualDayCellIndex = ResolveDefaultAnnualCellIndex(career, SelectedAnnualMonthIndex);
+            _openAnnualAtCurrentShiftDay = true;
             RefreshAnnualCalendarUI();
             ShowSection(MainMenuSection.Calendar);
         }
@@ -955,23 +1020,17 @@ namespace CampusBusDriver.Runtime.UI
         private void SelectAnnualMonthWithGamepadFocus(int monthIndex)
         {
             SelectAnnualMonth(Mathf.Clamp(monthIndex, 1, AnnualMonthCount));
+            SelectedAnnualDayCellIndex = 0;
+            RefreshAnnualCalendarUI();
 
-            EventSystem eventSystem = EventSystem.current;
-            if (eventSystem == null)
-            {
-                return;
-            }
-
-            GameObject current = eventSystem.currentSelectedGameObject;
-            if (current != null && current.activeInHierarchy)
+            if (!InputDeviceModeTracker.IsGamepadActive)
             {
                 return;
             }
 
             if (_annualDayCellButtons != null &&
-                SelectedAnnualDayCellIndex >= 0 &&
-                SelectedAnnualDayCellIndex < _annualDayCellButtons.Length &&
-                GamepadUiNavigationHelper.SelectFirstInteractable(_annualDayCellButtons[SelectedAnnualDayCellIndex]))
+                _annualDayCellButtons.Length > 0 &&
+                GamepadUiNavigationHelper.SelectFirstInteractable(_annualDayCellButtons[0]))
             {
                 return;
             }
@@ -1419,6 +1478,47 @@ namespace CampusBusDriver.Runtime.UI
                     }
                 }
             }
+
+            ResolveFallbackUiReferences();
+        }
+
+        private void ResolveFallbackUiReferences()
+        {
+            if (_nextShiftCardButton == null && _hubPanel != null)
+            {
+                _nextShiftCardButton = _hubPanel.transform.Find("Card_NextShiftBrief")?.GetComponent<Button>();
+            }
+
+            if ((_statsKpiSelectables == null || _statsKpiSelectables.Length == 0) && _statsPanel != null)
+            {
+                string[] kpiNames =
+                {
+                    "KPI_SeasonProgress",
+                    "KPI_ShiftsCompleted",
+                    "KPI_ObjectivesMet",
+                    "KPI_Passengers",
+                    "KPI_Earnings",
+                    "KPI_Reputation",
+                    "KPI_Incidents",
+                    "KPI_Abandoned"
+                };
+
+                var resolved = new List<Selectable>(kpiNames.Length);
+                for (int i = 0; i < kpiNames.Length; i++)
+                {
+                    Transform kpiTf = _statsPanel.transform.Find(kpiNames[i]);
+                    Selectable selectable = kpiTf != null ? kpiTf.GetComponent<Selectable>() : null;
+                    if (selectable != null)
+                    {
+                        resolved.Add(selectable);
+                    }
+                }
+
+                if (resolved.Count > 0)
+                {
+                    _statsKpiSelectables = resolved.ToArray();
+                }
+            }
         }
 
         private void BindActiveCareerToSubsystems()
@@ -1492,6 +1592,7 @@ namespace CampusBusDriver.Runtime.UI
             _navStatsButton?.onClick.AddListener(HandleNavStatsClicked);
             _navCalendarButton?.onClick.AddListener(HandleNavCalendarClicked);
             _openAnnualCalendarButton?.onClick.AddListener(OpenAnnualCalendar);
+            _nextShiftCardButton?.onClick.AddListener(OpenAnnualCalendarForNextShift);
             _navSettingsButton?.onClick.AddListener(HandleNavSettingsClicked);
             _hubBackButton?.onClick.AddListener(HandleBackRequested);
             _profilesSettingsButton?.onClick.AddListener(HandleProfilesSettingsClicked);
@@ -1640,6 +1741,7 @@ namespace CampusBusDriver.Runtime.UI
             _navStatsButton?.onClick.RemoveListener(HandleNavStatsClicked);
             _navCalendarButton?.onClick.RemoveListener(HandleNavCalendarClicked);
             _openAnnualCalendarButton?.onClick.RemoveListener(OpenAnnualCalendar);
+            _nextShiftCardButton?.onClick.RemoveListener(OpenAnnualCalendarForNextShift);
             _navSettingsButton?.onClick.RemoveListener(HandleNavSettingsClicked);
             _hubBackButton?.onClick.RemoveListener(HandleBackRequested);
             _profilesSettingsButton?.onClick.RemoveListener(HandleProfilesSettingsClicked);
@@ -1690,9 +1792,18 @@ namespace CampusBusDriver.Runtime.UI
                         continue;
                     }
 
+                    int index = i;
                     UpgradeCategory category = OrderedUpgradeCategories[i];
                     btn.onClick.RemoveAllListeners();
-                    btn.onClick.AddListener(() => PurchaseUpgrade(category));
+                    btn.onClick.AddListener(() =>
+                    {
+                        if (_upgradeActionable != null && index < _upgradeActionable.Length && !_upgradeActionable[index])
+                        {
+                            return;
+                        }
+
+                        PurchaseUpgrade(category);
+                    });
                 }
             }
 
@@ -1707,8 +1818,17 @@ namespace CampusBusDriver.Runtime.UI
                         continue;
                     }
 
+                    int index = i;
                     btn.onClick.RemoveAllListeners();
-                    btn.onClick.AddListener(() => PurchaseOrEquipCosmetic(itemId));
+                    btn.onClick.AddListener(() =>
+                    {
+                        if (_cosmeticActionable != null && index < _cosmeticActionable.Length && !_cosmeticActionable[index])
+                        {
+                            return;
+                        }
+
+                        PurchaseOrEquipCosmetic(itemId);
+                    });
                 }
             }
         }
@@ -3371,6 +3491,9 @@ namespace CampusBusDriver.Runtime.UI
                     }
                 }
 
+                bool actionable = !isMax && canAfford;
+                SetActionableFlag(ref _upgradeActionable, i, actionable, OrderedUpgradeCategories.Length);
+
                 if (upgradeButton != null)
                 {
                     Image priceBackground = upgradeButton.GetComponent<Image>();
@@ -3387,7 +3510,13 @@ namespace CampusBusDriver.Runtime.UI
                         priceBorder.effectColor = isMax ? theme.OffDutyGrey : theme.BorderGranite;
                     }
 
-                    upgradeButton.interactable = !isMax && canAfford;
+                    ColorBlock colors = upgradeButton.colors;
+                    colors.normalColor = actionable ? Color.white : new Color(0.82f, 0.82f, 0.82f, 0.92f);
+                    colors.highlightedColor = actionable ? new Color(0.96f, 0.96f, 0.96f, 1f) : new Color(0.86f, 0.86f, 0.86f, 0.95f);
+                    colors.selectedColor = colors.highlightedColor;
+                    colors.pressedColor = actionable ? new Color(0.88f, 0.88f, 0.88f, 1f) : new Color(0.80f, 0.80f, 0.80f, 0.92f);
+                    upgradeButton.colors = colors;
+                    upgradeButton.interactable = true;
                 }
             }
 
@@ -3457,6 +3586,9 @@ namespace CampusBusDriver.Runtime.UI
                         _paintSwatchSecondaryImages[i].color = ToUnityColor(item.SecondaryColor);
                     }
 
+                    bool actionable = !equipped && (owned || canAfford);
+                    SetActionableFlag(ref _cosmeticActionable, i, actionable, _cosmeticItemIds.Length);
+
                     if (_cosmeticButtons != null && i < _cosmeticButtons.Length && _cosmeticButtons[i] != null)
                     {
                         Button cosmeticButton = _cosmeticButtons[i];
@@ -3465,19 +3597,55 @@ namespace CampusBusDriver.Runtime.UI
                             : (owned ? ButtonRole.Secondary : ButtonRole.Neutral);
                         CampusUiTheme.ApplyButtonRole(cosmeticButton, role, theme);
 
-                        if (equipped)
+                        if (!actionable)
                         {
                             ColorBlock colors = cosmeticButton.colors;
-                            colors.disabledColor = theme.BusGreen;
+                            if (equipped)
+                            {
+                                colors.normalColor = theme.BusGreen;
+                                colors.highlightedColor = theme.BusGreen;
+                                colors.selectedColor = theme.BusGreen;
+                                colors.pressedColor = theme.BusGreen;
+                            }
+                            else
+                            {
+                                colors.normalColor = Color.Lerp(colors.normalColor, theme.SurfaceElevated, 0.45f);
+                                colors.highlightedColor = Color.Lerp(colors.highlightedColor, theme.SurfaceElevated, 0.35f);
+                                colors.selectedColor = colors.highlightedColor;
+                                colors.pressedColor = colors.normalColor;
+                            }
+
                             cosmeticButton.colors = colors;
                         }
 
-                        cosmeticButton.interactable = !equipped && (owned || canAfford);
+                        cosmeticButton.interactable = true;
                     }
                 }
             }
 
             WriteText(_shopText, sb.ToString().TrimEnd());
+        }
+
+        private static void SetActionableFlag(ref bool[] flags, int index, bool value, int requiredLength)
+        {
+            if (index < 0)
+            {
+                return;
+            }
+
+            int targetLength = Mathf.Max(requiredLength, index + 1);
+            if (flags == null || flags.Length < targetLength)
+            {
+                var resized = new bool[targetLength];
+                if (flags != null)
+                {
+                    Array.Copy(flags, resized, flags.Length);
+                }
+
+                flags = resized;
+            }
+
+            flags[index] = value;
         }
 
         private void SyncSettingsControlsFromManager()
