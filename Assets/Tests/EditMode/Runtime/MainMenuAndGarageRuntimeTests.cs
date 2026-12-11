@@ -1896,6 +1896,177 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             }
         }
 
+        [Test]
+        public void MainMenuUIController_ShopAndCosmeticButtons_RemainInteractableAndDoNotAlterStateWhenMaxedEquippedOrUnaffordable()
+        {
+            CareerManager careerManager = CreateCareerManager("ShopInteractableCareerManager");
+
+            var menuGo = new GameObject("MainMenuUIController_ShopInteractable");
+            _createdObjects.Add(menuGo);
+            var mainMenu = menuGo.AddComponent<MainMenuUIController>();
+            var garageShopUI = menuGo.AddComponent<GarageShopUI>();
+
+            GameObject startPanel = CreatePanelObject("Panel_StartScreen");
+            GameObject headerPanel = CreatePanelObject("Panel_Header");
+            GameObject profilesPanel = CreatePanelObject("Panel_ProfilesScreen");
+            GameObject hubPanel = CreatePanelObject("Panel_GameHub");
+            GameObject shopPanel = CreatePanelObject("Panel_UpgradesModal");
+            GameObject customizePanel = CreatePanelObject("Panel_CustomizeModal");
+            GameObject statsPanel = CreatePanelObject("Panel_StatsModal");
+            GameObject calendarPanel = CreatePanelObject("Panel_AnnualCalendarModal");
+            GameObject settingsPanel = CreatePanelObject("Panel_SettingsModal");
+
+            Button CreateShopButton(string btnName, Transform parent)
+            {
+                var go = new GameObject(btnName, typeof(RectTransform), typeof(Image), typeof(Button), typeof(Outline));
+                go.transform.SetParent(parent, false);
+                return go.GetComponent<Button>();
+            }
+
+            Button upgradeBtnMax = CreateShopButton("Btn_Upgrade_0", shopPanel.transform);
+            Button upgradeBtnUnaffordable = CreateShopButton("Btn_Upgrade_1", shopPanel.transform);
+            Button cosmeticBtnEquipped = CreateShopButton("Btn_Cosmetic_0", customizePanel.transform);
+            Button cosmeticBtnUnaffordable = CreateShopButton("Btn_Cosmetic_1", customizePanel.transform);
+
+            var serialized = new SerializedObject(mainMenu);
+            serialized.FindProperty("_headerPanel").objectReferenceValue = headerPanel;
+
+            SerializedProperty upgradeButtonsProp = serialized.FindProperty("_upgradeButtons");
+            upgradeButtonsProp.arraySize = 2;
+            upgradeButtonsProp.GetArrayElementAtIndex(0).objectReferenceValue = upgradeBtnMax;
+            upgradeButtonsProp.GetArrayElementAtIndex(1).objectReferenceValue = upgradeBtnUnaffordable;
+
+            SerializedProperty cosmeticButtonsProp = serialized.FindProperty("_cosmeticButtons");
+            cosmeticButtonsProp.arraySize = 2;
+            cosmeticButtonsProp.GetArrayElementAtIndex(0).objectReferenceValue = cosmeticBtnEquipped;
+            cosmeticButtonsProp.GetArrayElementAtIndex(1).objectReferenceValue = cosmeticBtnUnaffordable;
+
+            SerializedProperty cosmeticIdsProp = serialized.FindProperty("_cosmeticItemIds");
+            cosmeticIdsProp.arraySize = 2;
+            cosmeticIdsProp.GetArrayElementAtIndex(0).stringValue = "PAINT_CANOVAS_BLUE";
+            cosmeticIdsProp.GetArrayElementAtIndex(1).stringValue = "ACC_LED_SIGN";
+
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            mainMenu.SetReferences(careerManager, garageShopUI, null);
+            mainMenu.SetSectionPanels(
+                profilesPanel,
+                hubPanel,
+                shopPanel,
+                statsPanel,
+                calendarPanel,
+                settingsPanel);
+            mainMenu.SetCustomizePanel(customizePanel);
+            mainMenu.SetStartPanel(startPanel);
+
+            CareerState career = mainMenu.CreateAndSelectProfile("Tester Tienda");
+            career.Economy.Wallet.Credit(500000.0);
+
+            // Llevamos la primera mejora (Handling) a MÁX y equipamos PAINT_CANOVAS_BLUE
+            while (!career.Economy.Upgrades.IsMaxLevel(UpgradeCategory.Handling))
+            {
+                Assert.That(mainMenu.PurchaseUpgrade(UpgradeCategory.Handling).Succeeded, Is.True);
+            }
+            Assert.That(mainMenu.PurchaseOrEquipCosmetic("PAINT_CANOVAS_BLUE"), Is.True);
+
+            // Dejamos saldo insuficiente para la segunda mejora y el segundo cosmético
+            double excess = career.Economy.Wallet.Balance - 1.0;
+            if (excess > 0.0)
+            {
+                Assert.That(career.Economy.Wallet.TrySpend(excess), Is.True);
+            }
+
+            mainMenu.ShowSection(MainMenuSection.Shop);
+            mainMenu.ShowSection(MainMenuSection.Customize);
+
+            Assert.That(upgradeBtnMax.interactable, Is.True, "Botón de mejora en MÁX debe seguir siendo interactable para navegación con mando.");
+            Assert.That(upgradeBtnUnaffordable.interactable, Is.True, "Botón de mejora sin saldo debe seguir siendo interactable para navegación con mando.");
+            Assert.That(cosmeticBtnEquipped.interactable, Is.True, "Botón de cosmético ya equipado debe seguir siendo interactable para navegación con mando.");
+            Assert.That(cosmeticBtnUnaffordable.interactable, Is.True, "Botón de cosmético sin saldo debe seguir siendo interactable para navegación con mando.");
+
+            double balanceBefore = career.Economy.Wallet.Balance;
+            int handlingLevelBefore = career.Economy.Upgrades.GetLevel(UpgradeCategory.Handling);
+            int secondUpgradeLevelBefore = career.Economy.Upgrades.GetLevel(UpgradeCategory.Speed);
+            string equippedPaintBefore = career.Economy.Cosmetics.GetEquippedId(CosmeticCategory.BusPaint);
+            string equippedAccessoryBefore = career.Economy.Cosmetics.GetEquippedId(CosmeticCategory.BusAccessory);
+
+            upgradeBtnMax.onClick.Invoke();
+            upgradeBtnUnaffordable.onClick.Invoke();
+            cosmeticBtnEquipped.onClick.Invoke();
+            cosmeticBtnUnaffordable.onClick.Invoke();
+
+            Assert.That(career.Economy.Wallet.Balance, Is.EqualTo(balanceBefore).Within(Tolerance));
+            Assert.That(career.Economy.Upgrades.GetLevel(UpgradeCategory.Handling), Is.EqualTo(handlingLevelBefore));
+            Assert.That(career.Economy.Upgrades.GetLevel(UpgradeCategory.Speed), Is.EqualTo(secondUpgradeLevelBefore));
+            Assert.That(career.Economy.Cosmetics.GetEquippedId(CosmeticCategory.BusPaint), Is.EqualTo(equippedPaintBefore));
+            Assert.That(career.Economy.Cosmetics.GetEquippedId(CosmeticCategory.BusAccessory), Is.EqualTo(equippedAccessoryBefore));
+        }
+
+        [Test, Category("Scene")]
+        public void MainMenuScene_OpenAnnualCalendarButton_HasOffDutyGreyBorder()
+        {
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+            CampusUiThemeAsset theme = AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(ThemeAssetPath);
+            Assert.That(theme, Is.Not.Null, $"Debe existir el tema '{ThemeAssetPath}'.");
+
+            GameObject openCalendarBtnGo = FindGameObjectInScene(mainMenuScene, "Btn_OpenAnnualCalendar");
+            Assert.That(openCalendarBtnGo, Is.Not.Null, "Falta Btn_OpenAnnualCalendar en MainMenuScene.");
+
+            Outline outline = openCalendarBtnGo.GetComponent<Outline>();
+            Assert.That(outline, Is.Not.Null, "Btn_OpenAnnualCalendar debe tener componente Outline.");
+            Assert.That(outline.enabled, Is.True, "Outline de Btn_OpenAnnualCalendar debe estar habilitado.");
+            AssertColorMatchesUnityColor(outline.effectColor, theme.OffDutyGrey);
+            Assert.That(outline.effectColor, Is.Not.EqualTo(theme.SignalAmber), "El borde de Btn_OpenAnnualCalendar no debe ser SignalAmber.");
+        }
+
+        [Test, Category("Scene")]
+        public void MainMenuScene_CardNextShiftBrief_OpensAnnualCalendarAtExactNextShiftDay()
+        {
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+            MainMenuUIController mainMenu = FindInScene<MainMenuUIController>(mainMenuScene);
+            Assert.That(mainMenu, Is.Not.Null, "Falta MainMenuUIController en MainMenuScene.");
+
+            GameObject annualCalendarPanel = FindGameObjectInScene(mainMenuScene, "Panel_AnnualCalendarModal");
+            GameObject nextShiftBrief = FindGameObjectInScene(mainMenuScene, "Card_NextShiftBrief");
+            Assert.That(annualCalendarPanel, Is.Not.Null, "Falta Panel_AnnualCalendarModal en MainMenuScene.");
+            Assert.That(nextShiftBrief, Is.Not.Null, "Falta Card_NextShiftBrief en MainMenuScene.");
+
+            Button nextShiftButton = nextShiftBrief.GetComponent<Button>();
+            Assert.That(nextShiftButton, Is.Not.Null, "Card_NextShiftBrief debe tener un componente Button.");
+
+            CareerManager tempCareerManager = CreateCareerManager("NextShiftBriefCareerManager");
+            mainMenu.SetReferences(tempCareerManager);
+            CareerState career = mainMenu.CreateAndSelectProfile("Conductor Calendario");
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Hub));
+
+            int expectedMonthIndex = AnnualCalendarSchedule.GetCurrentMonthIndex(career.Calendar);
+            ShiftTuning shiftTuning = career.Tuning != null ? career.Tuning.Shift : ShiftTuning.Default;
+            AnnualMonthView expectedMonthView = AnnualCalendarSchedule.BuildMonth(
+                career.Calendar,
+                career.BaseSeed,
+                expectedMonthIndex,
+                shiftTuning);
+
+            int expectedCellIndex = -1;
+            for (int i = 0; i < expectedMonthView.Cells.Count; i++)
+            {
+                if (expectedMonthView.Cells[i].IsCurrent)
+                {
+                    expectedCellIndex = i;
+                    break;
+                }
+            }
+            Assert.That(expectedCellIndex, Is.GreaterThanOrEqualTo(0), "Debe existir una celda IsCurrent en el mes actual.");
+
+            nextShiftButton.onClick.Invoke();
+
+            Assert.That(mainMenu.CurrentSection, Is.EqualTo(MainMenuSection.Calendar));
+            Assert.That(annualCalendarPanel.activeSelf, Is.True);
+            Assert.That(mainMenu.SelectedAnnualMonthIndex, Is.EqualTo(expectedMonthIndex));
+            Assert.That(mainMenu.SelectedAnnualDayCellIndex, Is.EqualTo(expectedCellIndex));
+            Assert.That(expectedMonthView.Cells[mainMenu.SelectedAnnualDayCellIndex].IsCurrent, Is.True);
+        }
+
         private static void AssertRowLabelHasClearanceToSlider(Transform row, float minMarginPx, string contextLabel)
         {
             RectTransform rowRt = row as RectTransform;
