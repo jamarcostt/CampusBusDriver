@@ -209,24 +209,26 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(session.Horn.HornLevel, Is.EqualTo(4));
             Assert.That(session.Horn.CooldownDurationSeconds, Is.EqualTo(18.0).Within(Tolerance));
 
-            // Sin pasajeros (carga 0): solo aplica la mejora de aceleración (1 + 4 * 0.08 = 1.32).
+            // Sin pasajeros (carga 0): aceleración (1 + 4 * 0.08 = 1.32) y velocidad punta N2 (114 / 110).
+            float expectedBaseSpeedMult = 114f / 110f;
             Assert.That(bus.AccelerationMultiplier, Is.EqualTo(1.32f).Within(FloatTolerance));
             Assert.That(bus.SteeringMultiplier, Is.EqualTo(1.0f).Within(FloatTolerance));
-            Assert.That(bus.TopSpeedMultiplier, Is.EqualTo(1.0f).Within(FloatTolerance));
+            Assert.That(bus.TopSpeedMultiplier, Is.EqualTo(expectedBaseSpeedMult).Within(FloatTolerance));
             Assert.That(bus.EffectiveMotorTorque, Is.EqualTo(bus.MotorTorque * 1.32f).Within(1e-2f));
-            Assert.That(bus.EffectiveMaxSpeedKmh, Is.EqualTo(bus.MaxSpeedKmh).Within(FloatTolerance));
+            Assert.That(bus.EffectiveMaxSpeedKmh, Is.EqualTo(bus.MaxSpeedKmh * expectedBaseSpeedMult).Within(1e-2f));
             Assert.That(bus.EffectiveMaxSteerAngle, Is.EqualTo(bus.MaxSteerAngle).Within(FloatTolerance));
 
             // A plena carga (40/40 pasajeros, loadRatio = 1.0):
             // Handling N3 => penalización 0.25 * (1 - 3 * 0.20) = 0.10 => multiplicador 0.90.
-            // Speed N2    => penalización 0.20 * (1 - 2 * 0.20) = 0.12 => multiplicador 0.88.
+            // Speed N2    => base 114/110 y penalización 0.20 * (1 - 2 * 0.20) = 0.12 => multiplicador (114/110) * 0.88.
             occupancy.SetPassengerCount(occupancy.MaxCapacity);
 
+            float expectedLoadedSpeedMult = expectedBaseSpeedMult * 0.88f;
             Assert.That(occupancy.HasUpgradeModifiers, Is.True);
             Assert.That(bus.SteeringMultiplier, Is.EqualTo(0.90f).Within(FloatTolerance));
-            Assert.That(bus.TopSpeedMultiplier, Is.EqualTo(0.88f).Within(FloatTolerance));
+            Assert.That(bus.TopSpeedMultiplier, Is.EqualTo(expectedLoadedSpeedMult).Within(FloatTolerance));
             Assert.That(bus.EffectiveMaxSteerAngle, Is.EqualTo(bus.MaxSteerAngle * 0.90f).Within(FloatTolerance));
-            Assert.That(bus.EffectiveMaxSpeedKmh, Is.EqualTo(bus.MaxSpeedKmh * 0.88f).Within(FloatTolerance));
+            Assert.That(bus.EffectiveMaxSpeedKmh, Is.EqualTo(bus.MaxSpeedKmh * expectedLoadedSpeedMult).Within(1e-2f));
             Assert.That(bus.EffectiveMotorTorque, Is.EqualTo(bus.MotorTorque * 1.32f).Within(1e-2f));
         }
 

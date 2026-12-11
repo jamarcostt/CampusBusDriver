@@ -28,6 +28,17 @@ namespace CampusBusDriver.Runtime.UI.Components
         [SerializeField] private RectTransform _minuteHandTransform;
         [SerializeField] private Image _centerPivotImage;
 
+        [Header("Star Threshold Markers")]
+        [SerializeField] private Sprite _starMarkerSprite;
+        [SerializeField] private float _starMarkerRadius = 72f;
+        [SerializeField] private float _starMarkerSize = 16f;
+
+        private Image _star3MarkerImage;
+        private Image _star2MarkerImage;
+        private Image _star1MarkerImage;
+        private Texture2D _fallbackStarTex;
+        private Sprite _fallbackStarSprite;
+
         private readonly AnalogClockFeedbackTracker _feedbackTracker = new AnalogClockFeedbackTracker();
         private AnalogClockSnapshot _currentSnapshot;
 
@@ -185,6 +196,134 @@ namespace CampusBusDriver.Runtime.UI.Components
                 _feedbackTracker.EvaluateTransition(schedule.Value, snapshot.ElapsedGameMinutes, true);
                 ApplyEffectState(_feedbackTracker.CurrentState);
             }
+
+            UpdateStarThresholdMarkers(snapshot);
+        }
+
+        private void OnDestroy()
+        {
+            if (_fallbackStarSprite != null)
+            {
+                Destroy(_fallbackStarSprite);
+                _fallbackStarSprite = null;
+            }
+
+            if (_fallbackStarTex != null)
+            {
+                Destroy(_fallbackStarTex);
+                _fallbackStarTex = null;
+            }
+        }
+
+        private void UpdateStarThresholdMarkers(AnalogClockSnapshot snapshot)
+        {
+            if (_dialBackgroundImage == null && _animationRoot == null)
+            {
+                return;
+            }
+
+            Transform host = _animationRoot != null ? _animationRoot : transform;
+            Sprite starSprite = ResolveStarSprite();
+            if (starSprite == null)
+            {
+                return;
+            }
+
+            if (_star3MarkerImage == null) _star3MarkerImage = EnsureStarMarker(host, "Icon_ClockStar3", starSprite);
+            if (_star2MarkerImage == null) _star2MarkerImage = EnsureStarMarker(host, "Icon_ClockStar2", starSprite);
+            if (_star1MarkerImage == null) _star1MarkerImage = EnsureStarMarker(host, "Icon_ClockStar1", starSprite);
+
+            float spanDegrees = Mathf.Clamp01(snapshot.ShiftSpanFraction) * 360f;
+            float star3Angle = snapshot.StartAngleDegrees + (spanDegrees * (float)ShiftStarRatingCalculator.ThreeStarDeadlineElapsedFraction);
+            float star2Angle = snapshot.StartAngleDegrees + (spanDegrees * (float)ShiftStarRatingCalculator.TwoStarDeadlineElapsedFraction);
+            float star1Angle = snapshot.EndAngleDegrees;
+
+            PositionStarMarker(_star3MarkerImage, star3Angle);
+            PositionStarMarker(_star2MarkerImage, star2Angle);
+            PositionStarMarker(_star1MarkerImage, star1Angle);
+        }
+
+        private Image EnsureStarMarker(Transform host, string name, Sprite starSprite)
+        {
+            Transform existing = host.Find(name);
+            GameObject go = existing != null
+                ? existing.gameObject
+                : new GameObject(name, typeof(RectTransform), typeof(Image));
+            if (existing == null)
+            {
+                go.transform.SetParent(host, false);
+            }
+
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(_starMarkerSize, _starMarkerSize);
+            rt.localRotation = Quaternion.identity;
+
+            Image img = go.GetComponent<Image>();
+            img.sprite = starSprite;
+            img.color = CampusUiThemeAsset.Resolve(_theme).SignalAmber;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        private void PositionStarMarker(Image marker, float angleDegrees)
+        {
+            if (marker == null)
+            {
+                return;
+            }
+
+            float radius = _starMarkerRadius;
+            RectTransform bezelRt = _bezelImage != null
+                ? _bezelImage.rectTransform
+                : (_dialBackgroundImage != null ? _dialBackgroundImage.rectTransform : null);
+            if (bezelRt != null)
+            {
+                float outerEdge = Mathf.Max(bezelRt.rect.width, bezelRt.rect.height) * 0.5f;
+                if (outerEdge > 0f)
+                {
+                    radius = Mathf.Max(radius, outerEdge + (_starMarkerSize * 0.55f) + 2f);
+                }
+            }
+
+            float rad = angleDegrees * Mathf.Deg2Rad;
+            Vector2 pos = new Vector2(Mathf.Sin(rad), Mathf.Cos(rad)) * radius;
+            marker.rectTransform.anchoredPosition = pos;
+            marker.rectTransform.localRotation = Quaternion.identity;
+        }
+
+        private Sprite ResolveStarSprite()
+        {
+            if (_starMarkerSprite != null)
+            {
+                return _starMarkerSprite;
+            }
+
+            if (_fallbackStarSprite != null)
+            {
+                return _fallbackStarSprite;
+            }
+
+            const int size = 16;
+            _fallbackStarTex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear
+            };
+            float c = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x, y), new Vector2(c, c));
+                    _fallbackStarTex.SetPixel(x, y, d <= 6f ? Color.white : Color.clear);
+                }
+            }
+            _fallbackStarTex.Apply();
+            _fallbackStarSprite = Sprite.Create(_fallbackStarTex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+            return _fallbackStarSprite;
         }
 
         private void ApplyThemeColors()
