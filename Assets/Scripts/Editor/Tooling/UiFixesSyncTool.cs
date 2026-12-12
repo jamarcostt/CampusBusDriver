@@ -1702,6 +1702,29 @@ namespace CampusBusDriver.Editor.Tooling
             return $"{{\"ok\":true,\"saved\":{(saved ? "true" : "false")},\"created\":{(created ? "true" : "false")},\"subtitleDestroyed\":{(subtitleDestroyed ? "true" : "false")},\"iconUpdated\":{(iconUpdated ? "true" : "false")},\"titleUpdated\":{(titleUpdated ? "true" : "false")},\"controllerUpdated\":{(controllerUpdated ? "true" : "false")},\"icon\":{iconResult}}}";
         }
 
+        public static string ApplyTask078LanMenuToMainMenu(string argsJson = null)
+        {
+            string iconResult = HudIconGenerator.EnsureCoopLanIconsGenerated();
+
+            Scene scene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                return "{\"ok\":false,\"error\":\"Failed to open MainMenuScene.unity\"}";
+            }
+
+            string sceneResult = MainMenuSceneBuilder.ApplyTask078LanMenuUi(scene);
+            if (sceneResult.IndexOf("\"ok\":false", StringComparison.Ordinal) >= 0)
+            {
+                return $"{{\"ok\":false,\"icons\":{iconResult},\"scene\":{sceneResult}}}";
+            }
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            bool saved = EditorSceneManager.SaveScene(scene);
+            AssetDatabase.SaveAssets();
+
+            return $"{{\"ok\":true,\"saved\":{(saved ? "true" : "false")},\"icons\":{iconResult},\"scene\":{sceneResult}}}";
+        }
+
         private static void ApplyCoopButtonNeutralTint(Button button)
         {
             if (button == null)

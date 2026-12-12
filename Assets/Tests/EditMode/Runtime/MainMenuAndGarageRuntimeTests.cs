@@ -2269,74 +2269,71 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
 
             mainMenu.SetSectionPanels(null, hubPanel, null, null, null, null);
 
-            // Sin mandos: el selector no es interactivo y el modo se mantiene individual
+            // Sin mandos: el selector sigue disponible (la cooperacion puede jugarse por LAN),
+            // pero la pantalla dividida no esta disponible.
             mainMenu.SetConnectedGamepadCountProviderForTest(() => 0);
             mainMenu.RefreshCoopModeUi();
+            Assert.That(mainMenu.IsCoopAvailable, Is.True, "La cooperacion debe estar disponible aunque no haya mandos.");
+            Assert.That(mainMenu.IsSplitScreenAvailable, Is.False, "Sin mandos no hay pantalla dividida disponible.");
             Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.SinglePlayer));
-            Assert.That(toggleButton.interactable, Is.False, "Sin mandos, Btn_ToggleCoopMode debe estar deshabilitado.");
+            Assert.That(toggleButton.interactable, Is.True, "Sin mandos, Btn_ToggleCoopMode debe seguir disponible para abrir el popover cooperativo.");
             Assert.That(toggleOutline.enabled, Is.False, "Sin cooperacion activa, el Outline debe estar desactivado.");
             Assert.That(playTitleText.text, Is.EqualTo("COMENZAR\nJORNADA"));
 
             mainMenu.ToggleCoopMode();
-            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.SinglePlayer), "ToggleCoopMode sin mandos no debe activar la cooperacion.");
-
-            // Un mando: se habilita el selector y alterna el modo
-            mainMenu.SetConnectedGamepadCountProviderForTest(() => 1);
-            mainMenu.RefreshCoopModeUi();
-            Assert.That(toggleButton.interactable, Is.True, "Con un mando, Btn_ToggleCoopMode debe ser interactivo.");
-
-            mainMenu.ToggleCoopMode();
-            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.Cooperative));
+            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.Cooperative), "ToggleCoopMode debe poder activar la cooperacion sin mandos para elegir LAN.");
             Assert.That(playTitleText.text, Is.EqualTo("JORNADA\nCOOP."));
             Assert.That(toggleOutline.enabled, Is.True, "Con cooperacion activa el Outline debe estar habilitado.");
             Assert.That(toggleOutline.effectColor.r, Is.EqualTo(1f).Within(0.001f));
             Assert.That(toggleOutline.effectColor.g, Is.EqualTo(1f).Within(0.001f));
             Assert.That(toggleOutline.effectColor.b, Is.EqualTo(1f).Within(0.001f));
             Assert.That(toggleOutline.effectDistance.x, Is.EqualTo(2.5f).Within(0.001f));
+            Assert.That(toggleOutline.effectDistance.y, Is.EqualTo(-2.5f).Within(0.001f));
 
             mainMenu.ToggleCoopMode();
             Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.SinglePlayer));
+            Assert.That(playTitleText.text, Is.EqualTo("COMENZAR\nJORNADA"));
             Assert.That(toggleOutline.enabled, Is.False);
 
-            // Desconexion simulada: revierte a individual sin interaccion del usuario
+            // Con un mando: se habilita la pantalla dividida y se alterna el modo
             mainMenu.SetConnectedGamepadCountProviderForTest(() => 1);
             mainMenu.RefreshCoopModeUi();
+            Assert.That(mainMenu.IsSplitScreenAvailable, Is.True);
+            Assert.That(toggleButton.interactable, Is.True, "Con un mando, Btn_ToggleCoopMode debe ser interactivo.");
+
             mainMenu.ToggleCoopMode();
             Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.Cooperative));
+            Assert.That(playTitleText.text, Is.EqualTo("JORNADA\nCOOP."));
+            Assert.That(toggleOutline.enabled, Is.True);
 
+            // Desconexion simulada: el modo cooperativo se mantiene para poder elegir LAN
             mainMenu.SetConnectedGamepadCountProviderForTest(() => 0);
             mainMenu.RefreshCoopModeUi();
-            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.SinglePlayer), "Al desconectar el mando debe revertirse a individual.");
-            Assert.That(playTitleText.text, Is.EqualTo("COMENZAR\nJORNADA"));
-            Assert.That(toggleButton.interactable, Is.False);
-            Assert.That(toggleOutline.enabled, Is.False);
+            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.Cooperative),
+                "Al quedarse sin mando no debe abortarse el flujo cooperativo; debe ofrecerse LAN.");
+            Assert.That(mainMenu.IsSplitScreenAvailable, Is.False);
+            Assert.That(toggleButton.interactable, Is.True);
+            Assert.That(playTitleText.text, Is.EqualTo("JORNADA\nCOOP."));
 
-            // Propagacion a CareerManager.PendingPlayMode (se fija antes de decidir la carga)
+            // Sin popover cableado y sin mandos, StartNextShift debe sanitizar SplitScreen a individual
             CareerManager careerManager = CreateCareerManager("CoopModeCareerManager");
             mainMenu.SetReferences(careerManager, gameplaySceneName: string.Empty);
-            mainMenu.SetConnectedGamepadCountProviderForTest(() => 1);
+            mainMenu.SetConnectedGamepadCountProviderForTest(() => 0);
             mainMenu.RefreshCoopModeUi();
 
             mainMenu.CreateAndSelectProfile("Conductor Cooperativo");
             Assert.That(careerManager.HasActiveCareer, Is.True);
-            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.SinglePlayer));
-
-            mainMenu.ToggleCoopMode();
             Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.Cooperative));
 
             mainMenu.StartNextShift();
             Assert.That(
                 careerManager.PendingPlayMode,
-                Is.EqualTo(SessionPlayMode.Cooperative),
-                "StartNextShift debe propagar el modo cooperativo activo al CareerManager.");
-
-            // Sin refrescar la UI, un proveedor sin mandos debe sanitizar el modo al iniciar
-            mainMenu.SetConnectedGamepadCountProviderForTest(() => 0);
-            mainMenu.StartNextShift();
-            Assert.That(
-                careerManager.PendingPlayMode,
                 Is.EqualTo(SessionPlayMode.SinglePlayer),
-                "StartNextShift debe sanitizar a individual cuando ya no hay mandos conectados.");
+                "StartNextShift debe sanitizar SplitScreen a individual cuando no hay mandos ni popover LAN.");
+            Assert.That(
+                careerManager.PendingCoopVariant,
+                Is.EqualTo(CoopPlayVariant.None),
+                "Sin pantalla dividida disponible no debe fijarse la variante cooperativa.");
         }
 
         private static void AssertRowLabelHasClearanceToSlider(Transform row, float minMarginPx, string contextLabel)

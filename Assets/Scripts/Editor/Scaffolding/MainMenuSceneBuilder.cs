@@ -5757,6 +5757,1032 @@ namespace CampusBusDriver.Editor.Scaffolding
             return go;
         }
 
+        /// <summary>
+        /// Construye de forma idempotente el popover cooperativo y el lobby LAN del menú
+        /// principal, y enlaza sus referencias serializadas en los controladores.
+        /// </summary>
+        public static string ApplyTask078LanMenuUi(Scene scene)
+        {
+            if (!scene.IsValid())
+            {
+                return "{\"ok\":false,\"error\":\"invalid scene\"}";
+            }
+
+            CampusUiThemeAsset theme = LoadOrCreateThemeAsset();
+            MainMenuUIController controller = FindFirstComponentInScene<MainMenuUIController>(scene);
+            Transform hubPanel = FindTransformInScene(scene, "Panel_GameHub");
+            if (controller == null)
+            {
+                return "{\"ok\":false,\"error\":\"MainMenuUIController not found\"}";
+            }
+
+            if (hubPanel == null)
+            {
+                return "{\"ok\":false,\"error\":\"Panel_GameHub not found\"}";
+            }
+
+            Transform canvasRoot = hubPanel.parent;
+            if (canvasRoot == null)
+            {
+                return "{\"ok\":false,\"error\":\"Canvas root not found\"}";
+            }
+
+            Sprite splitSprite = AssetDatabase.LoadAssetAtPath<Sprite>(
+                HudIconGenerator.GetAssetPath(HudIconGenerator.CoopSplitScreenFile));
+            Sprite lanSprite = AssetDatabase.LoadAssetAtPath<Sprite>(
+                HudIconGenerator.GetAssetPath(HudIconGenerator.CoopLanFile));
+            Sprite chevronSprite = LoadIconSprite("arrow-left.png");
+            Sprite circleSprite = LoadIconSprite("hud-circle.png");
+            Sprite userSprite = LoadIconSprite("user.png");
+            Sprite usersSprite = LoadIconSprite("users.png") ?? userSprite;
+            Sprite warningSprite = LoadIconSprite("warning.png");
+
+            Transform previousPopover = hubPanel.Find("Panel_CoopModePopover");
+            if (previousPopover != null)
+            {
+                UnityEngine.Object.DestroyImmediate(previousPopover.gameObject);
+            }
+
+            Transform previousLobby = canvasRoot.Find("Panel_LanLobbyModal");
+            if (previousLobby != null)
+            {
+                UnityEngine.Object.DestroyImmediate(previousLobby.gameObject);
+            }
+
+            Vector2 topLeft = new Vector2(0f, 1f);
+            Vector2 center = new Vector2(0.5f, 0.5f);
+
+            // Popover de seleccion cooperativa.
+            GameObject popover = CreateSkinnedBorderedPanel(
+                hubPanel,
+                "Panel_CoopModePopover",
+                theme.PanelSkin,
+                theme.SurfaceElevated,
+                theme.BorderGranite,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(928f, -486f),
+                new Vector2(456f, 204f),
+                1.5f);
+
+            popover.transform.SetAsLastSibling();
+            popover.SetActive(false);
+
+            Sprite tipSprite = LoadIconSprite("hud-trend-triangle.png");
+            if (tipSprite != null)
+            {
+                Image tip = CreateIconImage(
+                    popover.transform,
+                    "Tip_CoopPopover",
+                    tipSprite,
+                    theme.SurfaceElevated,
+                    new Vector2(1f, 0.5f),
+                    new Vector2(1f, 0.5f),
+                    center,
+                    new Vector2(10f, 0f),
+                    new Vector2(20f, 22f));
+                tip.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -90f);
+            }
+
+            Button primaryButton = CreateCoopPopoverCard(
+                popover.transform,
+                "Btn_CoopOptionPrimary",
+                "Primary",
+                "PANTALLA DIVIDIDA",
+                "2 jugadores en el mismo equipo",
+                splitSprite,
+                chevronSprite,
+                theme,
+                new Vector2(16f, -16f),
+                out Image primaryBg,
+                out Outline primaryOutline,
+                out Image primaryIcon,
+                out TextMeshProUGUI primaryTitle,
+                out TextMeshProUGUI primarySubtitle);
+
+            Button secondaryButton = CreateCoopPopoverCard(
+                popover.transform,
+                "Btn_CoopOptionSecondary",
+                "Secondary",
+                "LAN",
+                "2 jugadores en red local",
+                lanSprite,
+                chevronSprite,
+                theme,
+                new Vector2(16f, -106f),
+                out Image secondaryBg,
+                out Outline secondaryOutline,
+                out Image secondaryIcon,
+                out TextMeshProUGUI secondaryTitle,
+                out TextMeshProUGUI secondarySubtitle);
+
+            // Modal del lobby LAN.
+            GameObject lobbyModal = CreatePanel(
+                canvasRoot,
+                "Panel_LanLobbyModal",
+                theme.ModalOverlay,
+                Vector2.zero,
+                Vector2.one,
+                center,
+                Vector2.zero,
+                Vector2.zero);
+            lobbyModal.transform.SetAsLastSibling();
+            lobbyModal.SetActive(false);
+
+            GameObject lobbyCard = CreateSkinnedBorderedPanel(
+                lobbyModal.transform,
+                "Card_LanLobby",
+                theme.PanelSkin,
+                theme.SurfaceBase,
+                theme.BorderGranite,
+                center,
+                center,
+                center,
+                Vector2.zero,
+                new Vector2(920f, 660f),
+                1.8f);
+
+            CreateText(
+                lobbyCard.transform,
+                "Text_LanLobbyTitle",
+                "PARTIDA COOPERATIVA",
+                34f,
+                TextRole.Title,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextOnDark,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(32f, -18f),
+                new Vector2(620f, 42f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            CreateText(
+                lobbyCard.transform,
+                "Text_LanLobbySubtitle",
+                "DOS CONDUCTORES EN RED LOCAL",
+                18f,
+                TextRole.Body,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(32f, -58f),
+                new Vector2(620f, 26f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            GameObject hostView = CreateLobbyViewRoot(lobbyCard.transform, "View_LanHost");
+            GameObject joinView = CreateLobbyViewRoot(lobbyCard.transform, "View_LanJoin");
+
+            // Vista HOST.
+            GameObject ipCard = CreateLobbyValueCard(
+                hostView.transform,
+                "Card_LanHostIp",
+                "DIRECCIÓN IP",
+                "0.0.0.0",
+                theme,
+                new Vector2(0f, 0f),
+                new Vector2(416f, 112f),
+                out TextMeshProUGUI hostIpValue);
+
+            GameObject pinCard = CreateLobbyValueCard(
+                hostView.transform,
+                "Card_LanHostPin",
+                "PIN DE LA SALA",
+                "0000",
+                theme,
+                new Vector2(440f, 0f),
+                new Vector2(416f, 112f),
+                out TextMeshProUGUI hostPinValue);
+
+            GameObject p1Card = CreateLobbyPlayerCard(
+                hostView.transform,
+                "Card_LanHostP1",
+                "Icon_LanPlayer1",
+                userSprite,
+                "JUGADOR 1",
+                "Anfitrión",
+                "LISTO",
+                theme,
+                new Vector2(0f, -136f),
+                new Vector2(416f, 160f),
+                out Image p1Icon,
+                out TextMeshProUGUI p1Name,
+                out TextMeshProUGUI p1Subtitle,
+                out TextMeshProUGUI p1Status);
+
+            GameObject p2Card = CreateLobbyPlayerCard(
+                hostView.transform,
+                "Card_LanHostP2",
+                "Icon_LanPlayer2",
+                usersSprite,
+                "ESPERANDO JUGADOR 2",
+                "Comparte la IP y el PIN",
+                "ESPERANDO",
+                theme,
+                new Vector2(440f, -136f),
+                new Vector2(416f, 160f),
+                out Image p2Icon,
+                out TextMeshProUGUI p2Title,
+                out TextMeshProUGUI p2Subtitle,
+                out TextMeshProUGUI p2Status);
+            Outline p2Outline = p2Card.GetComponent<Outline>();
+            EditorUtility.SetDirty(ipCard);
+            EditorUtility.SetDirty(pinCard);
+            EditorUtility.SetDirty(p1Card);
+            EditorUtility.SetDirty(p1Icon);
+            EditorUtility.SetDirty(p1Subtitle);
+            EditorUtility.SetDirty(p1Status);
+            EditorUtility.SetDirty(p2Card);
+
+            Button hostBack = CreateLobbyButton(
+                hostView.transform,
+                "Btn_LanHostBack",
+                "ATRÁS",
+                theme.ButtonSkin,
+                theme,
+                new Vector2(0f, -468f),
+                new Vector2(220f, 56f),
+                ButtonRole.Secondary,
+                Navigation.Mode.None);
+
+            Button hostStart = CreateLobbyButton(
+                hostView.transform,
+                "Btn_LanHostStartShift",
+                "COMENZAR JORNADA",
+                theme.ButtonSkin,
+                theme,
+                new Vector2(636f, -468f),
+                new Vector2(220f, 56f),
+                ButtonRole.Primary,
+                Navigation.Mode.Automatic);
+            hostStart.interactable = false;
+
+            // Vista JOIN.
+            CreateText(
+                joinView.transform,
+                "Text_LanJoinIpLabel",
+                "DIRECCIÓN IP DEL HOST",
+                18f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                topLeft,
+                topLeft,
+                topLeft,
+                Vector2.zero,
+                new Vector2(416f, 24f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            TMP_InputField ipInput = CreateInputField(
+                joinView.transform,
+                "Input_LanHostIp",
+                "192.168.1.10",
+                theme.CardSkin,
+                theme,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(0f, -26f),
+                new Vector2(416f, 60f));
+            ConfigureLobbyInput(ipInput, theme, characterLimit: 15, integerOnly: false);
+
+            CreateText(
+                joinView.transform,
+                "Text_LanJoinPinLabel",
+                "PIN DE CUATRO DÍGITOS",
+                18f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(440f, 0f),
+                new Vector2(416f, 24f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            TMP_InputField pinInput = CreateInputField(
+                joinView.transform,
+                "Input_LanPin",
+                "1234",
+                theme.CardSkin,
+                theme,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(440f, -26f),
+                new Vector2(416f, 60f));
+            ConfigureLobbyInput(pinInput, theme, characterLimit: 4, integerOnly: true);
+
+            Button discoveredButton = CreateLobbyButton(
+                joinView.transform,
+                "Btn_LanDiscoveredRoom",
+                "Sala encontrada · Rellenar IP",
+                theme.ButtonSkin,
+                theme,
+                new Vector2(0f, -102f),
+                new Vector2(856f, 56f),
+                ButtonRole.Neutral,
+                Navigation.Mode.Automatic);
+            Transform discoveredLabelTransform = discoveredButton.transform.Find("Label");
+            TextMeshProUGUI discoveredLabel = discoveredLabelTransform != null
+                ? discoveredLabelTransform.GetComponent<TextMeshProUGUI>()
+                : null;
+            if (discoveredLabel != null)
+            {
+                discoveredLabel.name = "Text_LanDiscoveredRoomLabel";
+                discoveredLabel.overflowMode = TextOverflowModes.Overflow;
+                discoveredLabel.fontSize = 18f;
+            }
+
+            discoveredButton.gameObject.SetActive(false);
+
+            Image statusDot = circleSprite != null
+                ? CreateIconImage(
+                    joinView.transform,
+                    "Img_LanJoinStatusDot",
+                    circleSprite,
+                    theme.OffDutyGrey,
+                    topLeft,
+                    topLeft,
+                    center,
+                    new Vector2(8f, -194f),
+                    new Vector2(16f, 16f))
+                : CreateIconImage(
+                    joinView.transform,
+                    "Img_LanJoinStatusDot",
+                    null,
+                    theme.OffDutyGrey,
+                    topLeft,
+                    topLeft,
+                    center,
+                    new Vector2(8f, -194f),
+                    new Vector2(16f, 16f));
+
+            CreateText(
+                joinView.transform,
+                "Text_LanJoinStatus",
+                "SIN CONECTAR",
+                20f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.TextMutedOnDark,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(28f, -180f),
+                new Vector2(400f, 28f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            CreateText(
+                joinView.transform,
+                "Text_LanJoinHelp",
+                "Introduce la dirección IP del host y el PIN de la sala.",
+                18f,
+                TextRole.Body,
+                TextAlignmentOptions.TopLeft,
+                theme.TextMutedOnDark,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(0f, -212f),
+                new Vector2(856f, 40f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.Normal,
+                TextOverflowModes.Overflow);
+
+            GameObject joinInfoCard = CreateSkinnedBorderedPanel(
+                joinView.transform,
+                "Card_LanJoinInfo",
+                theme.PaperSkin,
+                theme.PaperSurface,
+                theme.PaperBorder,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(0f, -264f),
+                new Vector2(856f, 156f),
+                1.4f);
+
+            CreateIconImage(
+                joinInfoCard.transform,
+                "Icon_LanJoinInfo",
+                lanSprite ?? warningSprite,
+                theme.InkMuted,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(20f, -20f),
+                new Vector2(44f, 44f));
+
+            CreateText(
+                joinInfoCard.transform,
+                "Text_LanJoinInfo",
+                "El host debe compartir su dirección IP y el PIN de cuatro dígitos. Si ambos equipos están en la misma red local, la sala aparecerá automáticamente.",
+                18f,
+                TextRole.Body,
+                TextAlignmentOptions.TopLeft,
+                theme.InkMuted,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(80f, -18f),
+                new Vector2(748f, 116f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.Normal,
+                TextOverflowModes.Overflow);
+
+            Button joinBack = CreateLobbyButton(
+                joinView.transform,
+                "Btn_LanJoinBack",
+                "ATRÁS",
+                theme.ButtonSkin,
+                theme,
+                new Vector2(0f, -468f),
+                new Vector2(220f, 56f),
+                ButtonRole.Secondary,
+                Navigation.Mode.None);
+
+            Button joinConnect = CreateLobbyButton(
+                joinView.transform,
+                "Btn_LanJoinConnect",
+                "UNIRSE",
+                theme.ButtonSkin,
+                theme,
+                new Vector2(636f, -468f),
+                new Vector2(220f, 56f),
+                ButtonRole.Primary,
+                Navigation.Mode.Automatic);
+
+            // Controlador del lobby LAN.
+            LanLobbyMenuController lanController = FindFirstComponentInScene<LanLobbyMenuController>(scene);
+            if (lanController == null)
+            {
+                lanController = controller.gameObject.AddComponent<LanLobbyMenuController>();
+            }
+
+            var lanSo = new SerializedObject(lanController);
+            AssignObjectProperty(lanSo, "_popoverPanel", popover);
+            AssignObjectProperty(lanSo, "_optionPrimaryButton", primaryButton);
+            AssignObjectProperty(lanSo, "_optionPrimaryBg", primaryBg);
+            AssignObjectProperty(lanSo, "_optionPrimaryOutline", primaryOutline);
+            AssignObjectProperty(lanSo, "_optionPrimaryIcon", primaryIcon);
+            AssignObjectProperty(lanSo, "_optionPrimaryTitle", primaryTitle);
+            AssignObjectProperty(lanSo, "_optionPrimarySubtitle", primarySubtitle);
+            AssignObjectProperty(lanSo, "_optionSecondaryButton", secondaryButton);
+            AssignObjectProperty(lanSo, "_optionSecondaryBg", secondaryBg);
+            AssignObjectProperty(lanSo, "_optionSecondaryOutline", secondaryOutline);
+            AssignObjectProperty(lanSo, "_optionSecondaryIcon", secondaryIcon);
+            AssignObjectProperty(lanSo, "_optionSecondaryTitle", secondaryTitle);
+            AssignObjectProperty(lanSo, "_optionSecondarySubtitle", secondarySubtitle);
+            AssignObjectProperty(lanSo, "_splitScreenSprite", splitSprite);
+            AssignObjectProperty(lanSo, "_lanSprite", lanSprite);
+            AssignObjectProperty(lanSo, "_lobbyPanel", lobbyModal);
+            AssignObjectProperty(lanSo, "_hostViewRoot", hostView);
+            AssignObjectProperty(lanSo, "_joinViewRoot", joinView);
+            AssignObjectProperty(lanSo, "_hostIpValueText", hostIpValue);
+            AssignObjectProperty(lanSo, "_hostPinValueText", hostPinValue);
+            AssignObjectProperty(lanSo, "_hostP1NameText", p1Name);
+            AssignObjectProperty(lanSo, "_hostP2CardOutline", p2Outline);
+            AssignObjectProperty(lanSo, "_hostP2Icon", p2Icon);
+            AssignObjectProperty(lanSo, "_hostP2TitleText", p2Title);
+            AssignObjectProperty(lanSo, "_hostP2SubtitleText", p2Subtitle);
+            AssignObjectProperty(lanSo, "_hostP2StatusText", p2Status);
+            AssignObjectProperty(lanSo, "_hostBackButton", hostBack);
+            AssignObjectProperty(lanSo, "_hostStartShiftButton", hostStart);
+            AssignObjectProperty(lanSo, "_joinIpInput", ipInput);
+            AssignObjectProperty(lanSo, "_joinPinInput", pinInput);
+            AssignObjectProperty(lanSo, "_joinStatusDot", statusDot);
+            AssignObjectProperty(lanSo, "_joinStatusText", joinView.transform.Find("Text_LanJoinStatus")?.GetComponent<TMP_Text>());
+            AssignObjectProperty(lanSo, "_joinHelpText", joinView.transform.Find("Text_LanJoinHelp")?.GetComponent<TMP_Text>());
+            AssignObjectProperty(lanSo, "_joinDiscoveredRoomButton", discoveredButton);
+            AssignObjectProperty(lanSo, "_joinDiscoveredRoomLabel", discoveredLabel);
+            AssignObjectProperty(lanSo, "_joinBackButton", joinBack);
+            AssignObjectProperty(lanSo, "_joinConnectButton", joinConnect);
+            lanSo.ApplyModifiedPropertiesWithoutUndo();
+
+            var menuSo = new SerializedObject(controller);
+            AssignObjectProperty(menuSo, "_coopModePopoverPanel", popover);
+            AssignObjectProperty(menuSo, "_lanLobbyPanel", lobbyModal);
+            AssignObjectProperty(menuSo, "_lanLobbyController", lanController);
+            menuSo.ApplyModifiedPropertiesWithoutUndo();
+
+            EditorUtility.SetDirty(lanController);
+            EditorUtility.SetDirty(controller);
+            EditorUtility.SetDirty(popover);
+            EditorUtility.SetDirty(lobbyModal);
+
+            return "{\"ok\":true,\"popover\":\"Panel_CoopModePopover\",\"lobby\":\"Panel_LanLobbyModal\",\"primary\":\"Btn_CoopOptionPrimary\",\"secondary\":\"Btn_CoopOptionSecondary\",\"hostStart\":\"Btn_LanHostStartShift\",\"joinConnect\":\"Btn_LanJoinConnect\",\"discovered\":\"Btn_LanDiscoveredRoom\"}";
+        }
+
+        private static GameObject CreateLobbyViewRoot(Transform parent, string name)
+        {
+            GameObject view = new GameObject(name, typeof(RectTransform));
+            view.transform.SetParent(parent, false);
+
+            RectTransform rt = view.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.offsetMin = new Vector2(32f, 32f);
+            rt.offsetMax = new Vector2(-32f, -104f);
+            return view;
+        }
+
+        private static Button CreateCoopPopoverCard(
+            Transform parent,
+            string name,
+            string optionId,
+            string title,
+            string subtitle,
+            Sprite icon,
+            Sprite chevron,
+            CampusUiThemeAsset theme,
+            Vector2 anchoredPosition,
+            out Image background,
+            out Outline outline,
+            out Image iconImage,
+            out TextMeshProUGUI titleText,
+            out TextMeshProUGUI subtitleText)
+        {
+            Vector2 topLeft = new Vector2(0f, 1f);
+
+            GameObject cardGo = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            cardGo.transform.SetParent(parent, false);
+
+            RectTransform rt = cardGo.GetComponent<RectTransform>();
+            rt.anchorMin = topLeft;
+            rt.anchorMax = topLeft;
+            rt.pivot = topLeft;
+            rt.anchoredPosition = anchoredPosition;
+            rt.sizeDelta = new Vector2(424f, 82f);
+
+            background = cardGo.GetComponent<Image>();
+            CampusUiTheme.ApplyImageSkin(background, theme.CardSkin, theme.PaperSurface);
+            background.raycastTarget = true;
+
+            Button button = cardGo.GetComponent<Button>();
+            button.targetGraphic = background;
+            CampusUiTheme.ApplyButtonRole(button, ButtonRole.Neutral, theme);
+            ColorBlock colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = Color.white;
+            colors.pressedColor = new Color(0.94f, 0.94f, 0.94f, 1f);
+            colors.selectedColor = Color.white;
+            colors.disabledColor = Color.white;
+            colors.colorMultiplier = 1f;
+            button.colors = colors;
+
+            outline = CampusUiTheme.ApplyBorder(cardGo, theme.SignalAmber, 1.5f);
+            outline.effectColor = theme.SignalAmber;
+            outline.effectDistance = new Vector2(2f, -2f);
+            outline.enabled = false;
+
+            iconImage = CreateIconImage(
+                cardGo.transform,
+                $"Icon_CoopOption{optionId}",
+                icon,
+                theme.InkMuted,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(20f, -19f),
+                new Vector2(44f, 44f));
+
+            titleText = CreateText(
+                cardGo.transform,
+                $"Text_CoopOption{optionId}Title",
+                title,
+                24f,
+                TextRole.Label,
+                TextAlignmentOptions.Center,
+                theme.InkDark,
+                new Vector2(0f, 0.5f),
+                new Vector2(1f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(14f, 0f),
+                new Vector2(-124f, 44f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            subtitleText = null;
+
+            if (chevron != null)
+            {
+                Image chevronImage = CreateIconImage(
+                    cardGo.transform,
+                    $"Icon_CoopOption{optionId}Chevron",
+                    chevron,
+                    theme.InkMuted,
+                    new Vector2(1f, 0.5f),
+                    new Vector2(1f, 0.5f),
+                    new Vector2(0.5f, 0.5f),
+                    new Vector2(-18f, 0f),
+                    new Vector2(18f, 18f));
+                chevronImage.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 180f);
+            }
+
+            EnsureLobbyHoverAnimator(button, theme);
+            return button;
+        }
+
+        private static GameObject CreateLobbyValueCard(
+            Transform parent,
+            string name,
+            string label,
+            string value,
+            CampusUiThemeAsset theme,
+            Vector2 anchoredPosition,
+            Vector2 size,
+            out TextMeshProUGUI valueText)
+        {
+            Vector2 topLeft = new Vector2(0f, 1f);
+
+            GameObject card = CreateSkinnedBorderedPanel(
+                parent,
+                name,
+                theme.PaperSkin,
+                theme.PaperSurface,
+                theme.PaperBorder,
+                topLeft,
+                topLeft,
+                topLeft,
+                anchoredPosition,
+                size,
+                1.5f);
+
+            CreateText(
+                card.transform,
+                $"{name}_Label",
+                label,
+                18f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkMuted,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(20f, -12f),
+                new Vector2(size.x - 40f, 24f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            valueText = CreateText(
+                card.transform,
+                name == "Card_LanHostIp"
+                    ? "Text_LanHostIpValue"
+                    : (name == "Card_LanHostPin" ? "Text_LanHostPinValue" : $"{name}_Value"),
+                value,
+                30f,
+                TextRole.Data,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkDark,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(20f, -42f),
+                new Vector2(size.x - 40f, 58f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            return card;
+        }
+
+        private static GameObject CreateLobbyPlayerCard(
+            Transform parent,
+            string name,
+            string iconName,
+            Sprite icon,
+            string title,
+            string subtitle,
+            string status,
+            CampusUiThemeAsset theme,
+            Vector2 anchoredPosition,
+            Vector2 size,
+            out Image iconImage,
+            out TextMeshProUGUI titleText)
+        {
+            return CreateLobbyPlayerCard(
+                parent,
+                name,
+                iconName,
+                icon,
+                title,
+                subtitle,
+                status,
+                theme,
+                anchoredPosition,
+                size,
+                out iconImage,
+                out titleText,
+                out _,
+                out _);
+        }
+
+        private static GameObject CreateLobbyPlayerCard(
+            Transform parent,
+            string name,
+            string iconName,
+            Sprite icon,
+            string title,
+            string subtitle,
+            string status,
+            CampusUiThemeAsset theme,
+            Vector2 anchoredPosition,
+            Vector2 size,
+            out Image iconImage,
+            out TextMeshProUGUI titleText,
+            out TextMeshProUGUI subtitleText,
+            out TextMeshProUGUI statusText)
+        {
+            Vector2 topLeft = new Vector2(0f, 1f);
+
+            GameObject card = CreateSkinnedBorderedPanel(
+                parent,
+                name,
+                theme.PaperSkin,
+                theme.PaperSurface,
+                theme.PaperBorder,
+                topLeft,
+                topLeft,
+                topLeft,
+                anchoredPosition,
+                size,
+                1.5f);
+
+            iconImage = CreateIconImage(
+                card.transform,
+                iconName,
+                icon,
+                theme.BusGreen,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(20f, -24f),
+                new Vector2(48f, 48f));
+
+            titleText = CreateText(
+                card.transform,
+                ResolveLobbyPlayerTextName(name, "Title"),
+                title,
+                22f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkDark,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(84f, -20f),
+                new Vector2(size.x - 104f, 32f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            subtitleText = CreateText(
+                card.transform,
+                ResolveLobbyPlayerTextName(name, "Subtitle"),
+                subtitle,
+                18f,
+                TextRole.Body,
+                TextAlignmentOptions.MidlineLeft,
+                theme.InkMuted,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(84f, -54f),
+                new Vector2(size.x - 104f, 26f),
+                theme,
+                FontStyles.Normal,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            statusText = CreateText(
+                card.transform,
+                ResolveLobbyPlayerTextName(name, "Status"),
+                status,
+                18f,
+                TextRole.Label,
+                TextAlignmentOptions.MidlineLeft,
+                theme.SignalAmber,
+                topLeft,
+                topLeft,
+                topLeft,
+                new Vector2(20f, -112f),
+                new Vector2(size.x - 40f, 26f),
+                theme,
+                FontStyles.Bold,
+                TextWrappingModes.NoWrap,
+                TextOverflowModes.Overflow);
+
+            return card;
+        }
+
+        private static string ResolveLobbyPlayerTextName(string cardName, string suffix)
+        {
+            if (cardName == "Card_LanHostP1")
+            {
+                switch (suffix)
+                {
+                    case "Title":
+                        return "Text_LanHostP1Name";
+                    case "Subtitle":
+                        return "Text_LanHostP1Subtitle";
+                    case "Status":
+                        return "Text_LanHostP1Status";
+                }
+            }
+            else if (cardName == "Card_LanHostP2")
+            {
+                switch (suffix)
+                {
+                    case "Title":
+                        return "Text_LanHostP2Title";
+                    case "Subtitle":
+                        return "Text_LanHostP2Subtitle";
+                    case "Status":
+                        return "Text_LanHostP2Status";
+                }
+            }
+
+            return $"{cardName}_{suffix}";
+        }
+
+        private static Button CreateLobbyButton(
+            Transform parent,
+            string name,
+            string label,
+            Sprite skin,
+            CampusUiThemeAsset theme,
+            Vector2 anchoredPosition,
+            Vector2 size,
+            ButtonRole role,
+            Navigation.Mode navigationMode)
+        {
+            Vector2 topLeft = new Vector2(0f, 1f);
+
+            Button button = CreateButton(
+                parent,
+                name,
+                label,
+                skin,
+                theme,
+                topLeft,
+                topLeft,
+                topLeft,
+                anchoredPosition,
+                size,
+                role,
+                20f);
+
+            Transform labelTransform = button.transform.Find("Label");
+            TextMeshProUGUI labelText = labelTransform != null
+                ? labelTransform.GetComponent<TextMeshProUGUI>()
+                : null;
+            if (labelText != null)
+            {
+                labelText.overflowMode = TextOverflowModes.Overflow;
+                labelText.fontSize = Mathf.Max(theme.MinTextSize, 20f);
+            }
+
+            Navigation navigation = button.navigation;
+            navigation.mode = navigationMode;
+            button.navigation = navigation;
+
+            EnsureLobbyHoverAnimator(button, theme);
+            return button;
+        }
+
+        private static void ConfigureLobbyInput(
+            TMP_InputField input,
+            CampusUiThemeAsset theme,
+            int characterLimit,
+            bool integerOnly)
+        {
+            if (input == null)
+            {
+                return;
+            }
+
+            input.characterLimit = characterLimit;
+            if (integerOnly)
+            {
+                input.contentType = TMP_InputField.ContentType.IntegerNumber;
+            }
+
+            Image background = input.GetComponent<Image>();
+            if (background != null)
+            {
+                CampusUiTheme.ApplyImageSkin(background, theme.CardSkin, theme.PaperSurface);
+                background.color = theme.PaperSurface;
+            }
+
+            Outline outline = input.GetComponent<Outline>();
+            if (outline != null)
+            {
+                outline.effectColor = theme.PaperBorder;
+                outline.effectDistance = new Vector2(1.2f, -1.2f);
+            }
+
+            if (input.textComponent != null)
+            {
+                input.textComponent.color = theme.InkDark;
+                input.textComponent.fontSize = Mathf.Max(theme.MinTextSize, 20f);
+            }
+
+            if (input.placeholder is TMP_Text placeholderText)
+            {
+                placeholderText.color = theme.InkMuted;
+                placeholderText.fontSize = Mathf.Max(theme.MinTextSize, 18f);
+            }
+
+            input.caretColor = theme.InkDark;
+            input.selectionColor = new Color(theme.BusGreen.r, theme.BusGreen.g, theme.BusGreen.b, 0.35f);
+
+            if (input.GetComponent<GamepadFriendlyInputField>() == null)
+            {
+                input.gameObject.AddComponent<GamepadFriendlyInputField>();
+            }
+
+            UiSelectableFocusRing focusRing = input.GetComponent<UiSelectableFocusRing>()
+                ?? input.gameObject.AddComponent<UiSelectableFocusRing>();
+            focusRing.Configure(theme);
+        }
+
+        private static void EnsureLobbyHoverAnimator(Button button, CampusUiThemeAsset theme)
+        {
+            if (button == null)
+            {
+                return;
+            }
+
+            UiButtonHoverAnimator hoverAnimator = button.GetComponent<UiButtonHoverAnimator>()
+                ?? button.gameObject.AddComponent<UiButtonHoverAnimator>();
+            hoverAnimator.Configure(theme);
+        }
+
+        private static T FindFirstComponentInScene<T>(Scene scene) where T : Component
+        {
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                T found = root.GetComponentInChildren<T>(true);
+                if (found != null)
+                {
+                    return found;
+                }
+            }
+
+            return null;
+        }
+
+        private static Transform FindTransformInScene(Scene scene, string targetName)
+        {
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                if (string.Equals(root.name, targetName, StringComparison.Ordinal))
+                {
+                    return root.transform;
+                }
+
+                Transform[] children = root.GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < children.Length; i++)
+                {
+                    if (string.Equals(children[i].name, targetName, StringComparison.Ordinal))
+                    {
+                        return children[i];
+                    }
+                }
+            }
+
+            return null;
+        }
+
         private static void AssignObjectProperty(SerializedObject so, string propertyName, UnityEngine.Object value)
         {
             if (so == null || string.IsNullOrWhiteSpace(propertyName))
