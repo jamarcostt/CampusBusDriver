@@ -31,6 +31,9 @@ namespace CampusBusDriver.Core.Reputation
         /// <summary>Duración total de la jornada en minutos de juego.</summary>
         public double TotalShiftGameMinutes { get; }
 
+        /// <summary>Bonificación acumulada por mantener el estrés en zona verde cada 10 minutos de reloj.</summary>
+        public double CalmDrivingBonus { get; }
+
         /// <summary>
         /// Crea las entradas validando que los contadores no sean negativos.
         /// </summary>
@@ -66,7 +69,8 @@ namespace CampusBusDriver.Core.Reputation
             double dailyEventReputationDelta,
             bool routeCompleted,
             double remainingGameMinutes,
-            double totalShiftGameMinutes)
+            double totalShiftGameMinutes,
+            double calmDrivingBonus = 0.0)
         {
             if (passengersTransported < 0)
             {
@@ -106,6 +110,9 @@ namespace CampusBusDriver.Core.Reputation
             RouteCompleted = routeCompleted;
             RemainingGameMinutes = remainingGameMinutes;
             TotalShiftGameMinutes = totalShiftGameMinutes;
+            CalmDrivingBonus = calmDrivingBonus > 0.0 && !double.IsNaN(calmDrivingBonus) && !double.IsInfinity(calmDrivingBonus)
+                ? calmDrivingBonus
+                : 0.0;
         }
     }
 }

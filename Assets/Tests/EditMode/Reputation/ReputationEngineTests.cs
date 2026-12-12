@@ -75,8 +75,8 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
             ReputationEvaluation result = engine.Evaluate(50.0, inputs);
 
             Assert.That(result.RawDelta, Is.EqualTo(-13.0).Within(Tolerance));
-            Assert.That(result.ClampedDelta, Is.EqualTo(-12.0).Within(Tolerance));
-            Assert.That(result.NewReputation, Is.EqualTo(38.0).Within(Tolerance));
+            Assert.That(result.ClampedDelta, Is.EqualTo(-10.0).Within(Tolerance));
+            Assert.That(result.NewReputation, Is.EqualTo(40.0).Within(Tolerance));
         }
 
         [Test]
@@ -343,7 +343,7 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
                 dailyEventReputationDelta: -5.0);
 
             double minClamped = ReputationEngine.EvaluateInProgressDelta(extremeNegative, GameplayTuning.Default);
-            Assert.That(minClamped, Is.EqualTo(-12.0).Within(Tolerance));
+            Assert.That(minClamped, Is.EqualTo(-10.0).Within(Tolerance));
 
             var extremePositive = new ReputationInputs(
                 passengersTransported: 30,
@@ -357,6 +357,29 @@ namespace CampusBusDriver.Tests.EditMode.Reputation
 
             double maxClamped = ReputationEngine.EvaluateInProgressDelta(extremePositive, GameplayTuning.Default);
             Assert.That(maxClamped, Is.EqualTo(12.0).Within(Tolerance));
+        }
+
+        [Test]
+        public void CalmDrivingBonus_AndReducedSpeedingPenalty_YieldPositiveDeltaWhenGreen()
+        {
+            ReputationEngine engine = new ReputationEngine(GameplayTuning.Default);
+            // 5 episodios de exceso de velocidad (5 * 0.15 = -0.75) + 3 intervalos de 10 min en verde (+1.5)
+            IncidentTally speedingOnly = IncidentTally.Empty.WithSpeedingEpisode(5);
+            var inputs = new ReputationInputs(
+                passengersTransported: 0,
+                passengerObjective: 0,
+                incidents: speedingOnly,
+                redZoneSeconds: 0.0,
+                dailyEventReputationDelta: 0.0,
+                routeCompleted: false,
+                remainingGameMinutes: 0.0,
+                totalShiftGameMinutes: 180.0,
+                calmDrivingBonus: 1.5);
+
+            ReputationEvaluation eval = engine.Evaluate(50.0, inputs);
+            Assert.That(eval.IncidentComponent, Is.EqualTo(-0.75).Within(Tolerance));
+            Assert.That(eval.CalmDrivingComponent, Is.EqualTo(1.5).Within(Tolerance));
+            Assert.That(eval.ClampedDelta, Is.GreaterThan(0.0));
         }
 
         private static ReputationTuning CustomReputation(

@@ -32,6 +32,9 @@ namespace CampusBusDriver.Core.Reputation
         /// <summary>Reputación resultante tras la jornada.</summary>
         public double NewReputation { get; }
 
+        /// <summary>Bonificación por conducción tranquila con estrés en verde.</summary>
+        public double CalmDrivingComponent { get; }
+
         /// <summary>
         /// Crea el resultado de la evaluación con componentes de estrés, evento diario y tiempo nulos.
         /// </summary>
@@ -92,13 +95,15 @@ namespace CampusBusDriver.Core.Reputation
             double rawDelta,
             double clampedDelta,
             double previousReputation,
-            double newReputation)
+            double newReputation,
+            double calmDrivingComponent = 0.0)
         {
             PassengerComponent = passengerComponent;
             IncidentComponent = incidentComponent;
             StressComponent = stressComponent;
             DailyEventComponent = dailyEventComponent;
             TimeBonusComponent = timeBonusComponent;
+            CalmDrivingComponent = calmDrivingComponent;
             RawDelta = rawDelta;
             ClampedDelta = clampedDelta;
             PreviousReputation = previousReputation;

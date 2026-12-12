@@ -26,7 +26,7 @@ namespace CampusBusDriver.Runtime.Input
         [SerializeField] private Key _handbrakeKey = Key.Space;
 
         [Tooltip("Tecla asignada para activar el claxon.")]
-        [SerializeField] private Key _hornKey = Key.H;
+        [SerializeField] private Key _hornKey = Key.Q;
 
         [Tooltip("Tecla asignada para recolocar el autobús si queda atascado.")]
         [SerializeField] private Key _repositionKey = Key.R;
@@ -307,8 +307,8 @@ namespace CampusBusDriver.Runtime.Input
                     toggleDoors = true;
                 }
 
-                // Claxon (H por defecto o tecla configurada)
-                if (keyboard.hKey.wasPressedThisFrame || (_hornKey != Key.None && keyboard[_hornKey].wasPressedThisFrame))
+                // Claxon (Q por defecto o tecla configurada)
+                if (keyboard.qKey.wasPressedThisFrame || (_hornKey != Key.None && keyboard[_hornKey].wasPressedThisFrame))
                 {
                     hornPressed = true;
                 }
@@ -332,7 +332,7 @@ namespace CampusBusDriver.Runtime.Input
                     keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ||
                     keyboard.spaceKey.isPressed || (_handbrakeKey != Key.None && keyboard[_handbrakeKey].isPressed) ||
                     keyboard.eKey.wasPressedThisFrame || (_doorKey != Key.None && keyboard[_doorKey].wasPressedThisFrame) ||
-                    keyboard.hKey.wasPressedThisFrame || (_hornKey != Key.None && keyboard[_hornKey].wasPressedThisFrame) ||
+                    keyboard.qKey.wasPressedThisFrame || (_hornKey != Key.None && keyboard[_hornKey].wasPressedThisFrame) ||
                     keyboard.rKey.wasPressedThisFrame || (_repositionKey != Key.None && keyboard[_repositionKey].wasPressedThisFrame) ||
                     (_speedLimiterKey != Key.None && keyboard[_speedLimiterKey].wasPressedThisFrame);
             }

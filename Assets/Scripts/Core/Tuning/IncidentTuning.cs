@@ -81,6 +81,6 @@ namespace CampusBusDriver.Core.Tuning
             skippedStopPenalty: 1.5,
             collisionPenalty: 2.0,
             pedestrianRunOverPenalty: 6.0,
-            speedingEpisodePenalty: 0.5);
+            speedingEpisodePenalty: 0.15);
     }
 }
