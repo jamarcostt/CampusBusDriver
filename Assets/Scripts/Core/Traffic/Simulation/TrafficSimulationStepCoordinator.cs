@@ -32,6 +32,7 @@ namespace CampusBusDriver.Core.Traffic.Simulation
         public TrafficAgentBrain Brain { get; }
         public TrafficSpawnerPlanner Spawner { get; }
         private IReadOnlyList<TrafficVehicleState> _lastActiveVehicles;
+        private readonly List<TrafficSpawnCandidate> _secondarySpawnScratch = new List<TrafficSpawnCandidate>(64);
 
         public TrafficSimulationStepCoordinator(TrafficNetworkGraph graph, TrafficSimulationTuning tuning = null)
         {
@@ -50,9 +51,48 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             Tuning = newTuning ?? TrafficSimulationTuning.Default;
         }
 
+        /// <summary>
+        /// Ejecuta un paso de simulación con un único autobús de referencia.
+        /// </summary>
         public void Step(
             IReadOnlyList<TrafficVehicleState> activeVehicles,
             TrafficBusSnapshot bus,
+            IReadOnlyList<TrafficObstacleSnapshot> externalObstacles,
+            ITrafficRandom rng,
+            float deltaTime,
+            int currentTick,
+            Func<TrafficPoint3, bool> isVisibleToCamera,
+            List<TrafficDespawnEvent> despawnEvents,
+            List<TrafficSpawnCandidate> spawnCandidates,
+            int availablePoolSlots,
+            bool isInitialPrepopulate = false,
+            bool advancePositionsInCore = false)
+        {
+            Step(
+                activeVehicles,
+                bus,
+                TrafficBusSnapshot.Invalid,
+                externalObstacles,
+                rng,
+                deltaTime,
+                currentTick,
+                isVisibleToCamera,
+                despawnEvents,
+                spawnCandidates,
+                availablePoolSlots,
+                isInitialPrepopulate,
+                advancePositionsInCore);
+        }
+
+        /// <summary>
+        /// Ejecuta un paso de simulación admitiendo un segundo autobús de referencia opcional.
+        /// Cada agente usa el autobús más cercano en el plano XZ para despawn y evaluación táctica,
+        /// y los spawns se reparten entre ambos carriles cuando el segundo autobús es válido.
+        /// </summary>
+        public void Step(
+            IReadOnlyList<TrafficVehicleState> activeVehicles,
+            TrafficBusSnapshot bus,
+            TrafficBusSnapshot secondaryBus,
             IReadOnlyList<TrafficObstacleSnapshot> externalObstacles,
             ITrafficRandom rng,
             float deltaTime,
@@ -71,6 +111,7 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             Occupancy.Rebuild(
                 activeVehicles,
                 bus,
+                secondaryBus,
                 externalObstacles,
                 Tuning.VehicleLengthMeters,
                 Tuning.VehicleWidthMeters);
@@ -86,8 +127,9 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                         continue;
                     }
 
+                    TrafficBusSnapshot nearestBus = ResolveNearestBus(state, bus, secondaryBus);
                     bool visible = isVisibleToCamera != null && isVisibleToCamera(state.Position);
-                    TrafficDespawnReason despawnReason = Spawner.EvaluateDespawn(state, bus, visible, Tuning);
+                    TrafficDespawnReason despawnReason = Spawner.EvaluateDespawn(state, nearestBus, visible, Tuning);
                     if (despawnReason != TrafficDespawnReason.None)
                     {
                         if (despawnEvents != null)
@@ -100,7 +142,7 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                     activeCount++;
                     TrafficDriveCommand cmd = Brain.EvaluateTick(
                         state,
-                        bus,
+                        nearestBus,
                         Occupancy,
                         Tuning,
                         rng,
@@ -120,17 +162,106 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                 rng != null &&
                 (isInitialPrepopulate || (currentTick % 6) == 0))
             {
-                Spawner.PlanSpawns(
-                    bus,
-                    activeVehicles,
-                    activeCount,
-                    availablePoolSlots,
-                    isInitialPrepopulate,
-                    isVisibleToCamera,
-                    Tuning,
-                    rng,
-                    spawnCandidates);
+                if (!secondaryBus.IsValid)
+                {
+                    Spawner.PlanSpawns(
+                        bus,
+                        activeVehicles,
+                        activeCount,
+                        availablePoolSlots,
+                        isInitialPrepopulate,
+                        isVisibleToCamera,
+                        Tuning,
+                        rng,
+                        spawnCandidates);
+                }
+                else if (isInitialPrepopulate)
+                {
+                    int slotsP1 = (availablePoolSlots + 1) / 2;
+                    Spawner.PlanSpawns(
+                        bus,
+                        activeVehicles,
+                        activeCount,
+                        slotsP1,
+                        true,
+                        isVisibleToCamera,
+                        Tuning,
+                        rng,
+                        spawnCandidates);
+
+                    int remaining = availablePoolSlots - spawnCandidates.Count;
+                    if (remaining > 0)
+                    {
+                        _secondarySpawnScratch.Clear();
+                        Spawner.PlanSpawns(
+                            secondaryBus,
+                            activeVehicles,
+                            activeCount + spawnCandidates.Count,
+                            remaining,
+                            true,
+                            isVisibleToCamera,
+                            Tuning,
+                            rng,
+                            _secondarySpawnScratch);
+
+                        for (int i = 0; i < _secondarySpawnScratch.Count; i++)
+                        {
+                            spawnCandidates.Add(_secondarySpawnScratch[i]);
+                        }
+                    }
+                }
+                else
+                {
+                    bool choosePrimary = ((currentTick / 6) % 2) == 0;
+                    TrafficBusSnapshot spawnBus = choosePrimary ? bus : secondaryBus;
+                    if (!spawnBus.IsValid)
+                    {
+                        spawnBus = choosePrimary ? secondaryBus : bus;
+                    }
+
+                    int allowedSlots = Math.Min(
+                        availablePoolSlots,
+                        Math.Max(0, Tuning.MaxActiveVehicles - activeCount - spawnCandidates.Count));
+
+                    Spawner.PlanSpawns(
+                        spawnBus,
+                        activeVehicles,
+                        activeCount + spawnCandidates.Count,
+                        allowedSlots,
+                        false,
+                        isVisibleToCamera,
+                        Tuning,
+                        rng,
+                        spawnCandidates);
+                }
             }
+        }
+
+        private static TrafficBusSnapshot ResolveNearestBus(
+            TrafficVehicleState state,
+            TrafficBusSnapshot bus,
+            TrafficBusSnapshot secondaryBus)
+        {
+            bool busValid = bus.IsValid;
+            bool secondaryValid = secondaryBus.IsValid;
+
+            if (busValid && secondaryValid)
+            {
+                float dxPrimary = state.Position.X - bus.Position.X;
+                float dzPrimary = state.Position.Z - bus.Position.Z;
+                float dxSecondary = state.Position.X - secondaryBus.Position.X;
+                float dzSecondary = state.Position.Z - secondaryBus.Position.Z;
+                float distPrimarySqr = dxPrimary * dxPrimary + dzPrimary * dzPrimary;
+                float distSecondarySqr = dxSecondary * dxSecondary + dzSecondary * dzSecondary;
+                return distSecondarySqr < distPrimarySqr ? secondaryBus : bus;
+            }
+
+            if (secondaryValid)
+            {
+                return secondaryBus;
+            }
+
+            return bus;
         }
 
         public int NotifyBusHorn(TrafficBusSnapshot bus, float rangeMeters, float urgeDurationSeconds)

@@ -305,9 +305,33 @@ namespace CampusBusDriver.Core.Traffic.Simulation
             }
         }
 
+        /// <summary>
+        /// Reconstruye el índice de ocupación para un único autobús de referencia.
+        /// </summary>
         public void Rebuild(
             IReadOnlyList<TrafficVehicleState> activeVehicles,
             TrafficBusSnapshot bus,
+            IReadOnlyList<TrafficObstacleSnapshot> externalObstacles = null,
+            float vehicleLengthMeters = 4.35f,
+            float vehicleWidthMeters = 1.80f)
+        {
+            Rebuild(
+                activeVehicles,
+                bus,
+                TrafficBusSnapshot.Invalid,
+                externalObstacles,
+                vehicleLengthMeters,
+                vehicleWidthMeters);
+        }
+
+        /// <summary>
+        /// Reconstruye el índice de ocupación admitiendo un segundo autobús de referencia opcional.
+        /// Cuando <paramref name="secondaryBus"/> no es válido el comportamiento es idéntico al de un único autobús.
+        /// </summary>
+        public void Rebuild(
+            IReadOnlyList<TrafficVehicleState> activeVehicles,
+            TrafficBusSnapshot bus,
+            TrafficBusSnapshot secondaryBus,
             IReadOnlyList<TrafficObstacleSnapshot> externalObstacles = null,
             float vehicleLengthMeters = 4.35f,
             float vehicleWidthMeters = 1.80f)
@@ -431,6 +455,11 @@ namespace CampusBusDriver.Core.Traffic.Simulation
                     -1f,
                     null));
                 RegisterBusObb(bus);
+            }
+
+            if (secondaryBus.IsValid)
+            {
+                RegisterBusObb(secondaryBus);
             }
 
             if (externalObstacles != null)
