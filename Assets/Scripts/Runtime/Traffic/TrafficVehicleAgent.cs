@@ -1,4 +1,5 @@
 using System;
+using CampusBusDriver.Core.Coop.Lan;
 using CampusBusDriver.Core.Traffic;
 using CampusBusDriver.Core.Traffic.Simulation;
 using CampusBusDriver.Runtime.Bus;
@@ -201,6 +202,101 @@ namespace CampusBusDriver.Runtime.Traffic
 
             State.Deactivate();
             gameObject.SetActive(false);
+        }
+
+        /// <summary>
+        /// Aplica una pose replicada por red local, manteniendo el agente cinematico y sincronizando estado visual.
+        /// </summary>
+        public void ApplyReplicatedLanPose(LanTrafficVehiclePose pose, float fixedDeltaTime)
+        {
+            EnsureComponents();
+
+            if (!gameObject.activeSelf)
+            {
+                gameObject.SetActive(true);
+            }
+
+            bool disabled = (pose.ActiveFlags & 0x10) != 0;
+            bool braking = (pose.ActiveFlags & 0x02) != 0;
+            bool signalLeft = (pose.ActiveFlags & 0x04) != 0;
+            bool signalRight = (pose.ActiveFlags & 0x08) != 0;
+
+            State.Mode = disabled
+                ? TrafficAgentMode.DisabledByCollision
+                : TrafficAgentMode.Driving;
+
+            if (_rigidbody != null)
+            {
+                _rigidbody.isKinematic = true;
+                _rigidbody.useGravity = false;
+            }
+
+            Vector3 targetPosition = new Vector3(pose.PosX, pose.PosY, pose.PosZ);
+            Quaternion targetRotation = Quaternion.Euler(pose.PitchDeg, pose.YawDeg, 0f);
+
+            Vector3 currentPosition = _rigidbody != null ? _rigidbody.position : transform.position;
+            Quaternion currentRotation = _rigidbody != null ? _rigidbody.rotation : transform.rotation;
+
+            if ((targetPosition - currentPosition).sqrMagnitude > 100f)
+            {
+                transform.SetPositionAndRotation(targetPosition, targetRotation);
+                if (_rigidbody != null)
+                {
+                    _rigidbody.position = targetPosition;
+                    _rigidbody.rotation = targetRotation;
+                }
+            }
+            else
+            {
+                float dt = fixedDeltaTime > 0f ? fixedDeltaTime : Time.fixedDeltaTime;
+                float alpha = dt > 0f ? 1f - Mathf.Exp(-dt / 0.09f) : 1f;
+                Vector3 nextPosition = Vector3.Lerp(currentPosition, targetPosition, alpha);
+                Quaternion nextRotation = Quaternion.Slerp(currentRotation, targetRotation, alpha);
+
+                if (_rigidbody != null && Application.isPlaying)
+                {
+                    _rigidbody.MovePosition(nextPosition);
+                    _rigidbody.MoveRotation(nextRotation);
+                }
+                else
+                {
+                    transform.SetPositionAndRotation(nextPosition, nextRotation);
+                }
+            }
+
+            Vector3 forward = targetRotation * Vector3.forward;
+            State.Position = new TrafficPoint3(pose.PosX, pose.PosY, pose.PosZ);
+            State.ForwardXZ = new TrafficPoint3(forward.x, 0f, forward.z);
+            State.CurrentSpeedMps = Mathf.Max(0f, pose.SpeedMps);
+            State.PhysicalSpeedMps = Mathf.Max(0f, pose.SpeedMps);
+            State.BrakeLightsActive = braking;
+
+            TrafficTurnSignal signal;
+            if (disabled)
+            {
+                signal = TrafficTurnSignal.Hazard;
+            }
+            else if (signalLeft)
+            {
+                signal = TrafficTurnSignal.Left;
+            }
+            else if (signalRight)
+            {
+                signal = TrafficTurnSignal.Right;
+            }
+            else
+            {
+                signal = TrafficTurnSignal.None;
+            }
+
+            _visual?.UpdateVisuals(
+                State.CurrentSpeedMps,
+                0f,
+                braking || disabled,
+                signal,
+                TrafficLodTier.Near,
+                fixedDeltaTime > 0f ? fixedDeltaTime : Time.fixedDeltaTime,
+                0f);
         }
 
         /// <summary>

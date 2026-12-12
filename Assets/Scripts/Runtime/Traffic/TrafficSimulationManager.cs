@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using CampusBusDriver.Core.Coop;
+using CampusBusDriver.Core.Coop.Lan;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Pedestrians;
@@ -69,6 +70,8 @@ namespace CampusBusDriver.Runtime.Traffic
         private readonly List<TrafficObstacleSnapshot> _combinedObstacles = new List<TrafficObstacleSnapshot>(96);
         private readonly Plane[] _frustumPlanes = new Plane[6];
         private readonly Plane[] _frustumPlanesP2 = new Plane[6];
+        private readonly TrafficVehicleAgent[] _lanReplicatedAgents =
+            new TrafficVehicleAgent[LanNetworkDefaults.MaxTrafficVehiclesPerDatagram];
 
         private TrafficSimulationStepCoordinator _coordinator;
         private TrafficSimulationTuning _baseTuning;
@@ -84,6 +87,7 @@ namespace CampusBusDriver.Runtime.Traffic
         private bool _hasValidFrustumP2;
 
         public bool IsInitialized { get; private set; }
+        public bool IsLanClientReplicationMode { get; private set; }
         public int ActiveVehicleCount => _activeAgents.Count;
         public TrafficVehiclePool Pool => _pool;
         public TrafficSimulationStepCoordinator Coordinator => _coordinator;
@@ -111,6 +115,11 @@ namespace CampusBusDriver.Runtime.Traffic
         private void FixedUpdate()
         {
             if (!IsInitialized || Time.timeScale <= 0f)
+            {
+                return;
+            }
+
+            if (IsLanClientReplicationMode)
             {
                 return;
             }
@@ -200,9 +209,169 @@ namespace CampusBusDriver.Runtime.Traffic
 
             IsInitialized = true;
 
-            if (clampedPrepopulate > 0)
+            if (clampedPrepopulate > 0 && !IsLanClientReplicationMode)
             {
                 StepSimulationInternal(Time.fixedDeltaTime, isInitialPrepopulate: true);
+            }
+        }
+
+        /// <summary>
+        /// Activa el modo de replicacion LAN en el cliente: el pool queda listo pero la IA local no avanza.
+        /// </summary>
+        public void SetLanClientReplicationMode(bool enabled)
+        {
+            IsLanClientReplicationMode = enabled;
+
+            if (!enabled)
+            {
+                return;
+            }
+
+            if (!IsInitialized)
+            {
+                InitializeSimulation();
+            }
+
+            for (int i = _activeAgents.Count - 1; i >= 0; i--)
+            {
+                TrafficVehicleAgent agent = _activeAgents[i];
+                if (agent != null)
+                {
+                    _pool.Release(agent);
+                }
+            }
+
+            _activeAgents.Clear();
+            _activeStates.Clear();
+
+            for (int i = 0; i < _lanReplicatedAgents.Length; i++)
+            {
+                _lanReplicatedAgents[i] = null;
+            }
+        }
+
+        /// <summary>
+        /// Captura hasta 32 poses de los agentes activos para replicarlas al cliente.
+        /// </summary>
+        public LanTrafficSnapshotDatagram CaptureLanTrafficSnapshot(uint sequence)
+        {
+            int max = Mathf.Min(
+                LanNetworkDefaults.MaxTrafficVehiclesPerDatagram,
+                _activeAgents.Count);
+            var poses = new LanTrafficVehiclePose[max];
+            int count = 0;
+
+            for (int i = 0; i < _activeAgents.Count && count < max; i++)
+            {
+                TrafficVehicleAgent agent = _activeAgents[i];
+                if (agent == null || agent.State.Mode == TrafficAgentMode.Inactive)
+                {
+                    continue;
+                }
+
+                Vector3 euler = agent.transform.eulerAngles;
+                Vector3 position = agent.transform.position;
+                TrafficTurnSignal signal = agent.State.CachedCommand.TurnSignal;
+
+                byte flags = 0x01;
+                if (agent.State.BrakeLightsActive || agent.State.CachedCommand.BrakeLightsOn)
+                {
+                    flags |= 0x02;
+                }
+
+                if (signal == TrafficTurnSignal.Left)
+                {
+                    flags |= 0x04;
+                }
+                else if (signal == TrafficTurnSignal.Right)
+                {
+                    flags |= 0x08;
+                }
+
+                if (agent.State.Mode == TrafficAgentMode.DisabledByCollision)
+                {
+                    flags |= 0x10;
+                }
+
+                poses[count] = new LanTrafficVehiclePose(
+                    (byte)count,
+                    flags,
+                    position.x,
+                    position.y,
+                    position.z,
+                    euler.y,
+                    euler.x,
+                    agent.State.CurrentSpeedMps);
+                count++;
+            }
+
+            if (count != poses.Length)
+            {
+                var trimmed = new LanTrafficVehiclePose[count];
+                Array.Copy(poses, trimmed, count);
+                poses = trimmed;
+            }
+
+            return new LanTrafficSnapshotDatagram(sequence, poses);
+        }
+
+        /// <summary>
+        /// Aplica una instantanea de trafico replicada, activando y actualizando proxies hasta 32 vehiculos.
+        /// </summary>
+        public void ApplyLanTrafficSnapshot(LanTrafficSnapshotDatagram snapshot, float fixedDeltaTime)
+        {
+            if (snapshot.Vehicles == null)
+            {
+                return;
+            }
+
+            if (!IsInitialized)
+            {
+                SetLanClientReplicationMode(true);
+            }
+
+            if (!IsInitialized)
+            {
+                return;
+            }
+
+            var present = new bool[_lanReplicatedAgents.Length];
+
+            for (int i = 0; i < snapshot.Vehicles.Length; i++)
+            {
+                LanTrafficVehiclePose pose = snapshot.Vehicles[i];
+                int index = pose.PoolIndex;
+                if (index < 0 || index >= _lanReplicatedAgents.Length)
+                {
+                    continue;
+                }
+
+                present[index] = true;
+
+                TrafficVehicleAgent agent = _lanReplicatedAgents[index];
+                if (agent == null)
+                {
+                    if (!_pool.TryAcquire(out agent))
+                    {
+                        continue;
+                    }
+
+                    _lanReplicatedAgents[index] = agent;
+                }
+
+                agent.ApplyReplicatedLanPose(pose, fixedDeltaTime);
+            }
+
+            for (int i = 0; i < _lanReplicatedAgents.Length; i++)
+            {
+                TrafficVehicleAgent agent = _lanReplicatedAgents[i];
+                if (agent == null || present[i])
+                {
+                    continue;
+                }
+
+                _pool.Release(agent);
+                _lanReplicatedAgents[i] = null;
             }
         }
 

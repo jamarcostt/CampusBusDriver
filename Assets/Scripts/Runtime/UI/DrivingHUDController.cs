@@ -217,6 +217,16 @@ namespace CampusBusDriver.Runtime.UI
         private int _lastAnnouncedCoopP1 = int.MinValue;
         private int _lastAnnouncedCoopP2 = int.MinValue;
 
+        // Cooperative LAN layout (single-player HUD reading the local slot state).
+        private bool _isLanHudLayoutActive;
+        private CoopPlayerSlot _lanLocalSlot;
+        private GameObject _lanRemotePauseOverlay;
+        private TMP_Text _lanRemotePauseText;
+        private GameObject _lanDisconnectOverlay;
+        private TMP_Text _lanDisconnectMessageText;
+        private Button _lanDisconnectReturnButton;
+        private Action _lanDisconnectReturnAction;
+
         private int _lastCompletedStopIndex = -1;
         private int _boardedThisStop;
         private int _alightedThisStop;
@@ -393,6 +403,27 @@ namespace CampusBusDriver.Runtime.UI
         /// <summary>Indica si el layout cooperativo de pantalla dividida esta activo.</summary>
         public bool IsCoopLayoutActive => _isCoopLayoutActive;
 
+        /// <summary>Indica si el HUD opera en layout cooperativo por red local.</summary>
+        public bool IsLanHudLayoutActive => _isLanHudLayoutActive;
+
+        /// <summary>Franja del jugador local en el layout LAN.</summary>
+        public CoopPlayerSlot LanLocalSlot => _lanLocalSlot;
+
+        /// <summary>Overlay de pausa remota LAN.</summary>
+        public GameObject LanRemotePauseOverlay => _lanRemotePauseOverlay;
+
+        /// <summary>Texto del overlay de pausa remota LAN.</summary>
+        public TMP_Text LanRemotePauseText => _lanRemotePauseText;
+
+        /// <summary>Overlay de desconexion LAN.</summary>
+        public GameObject LanDisconnectOverlay => _lanDisconnectOverlay;
+
+        /// <summary>Texto del overlay de desconexion LAN.</summary>
+        public TMP_Text LanDisconnectMessageText => _lanDisconnectMessageText;
+
+        /// <summary>Boton de retorno al menu del overlay de desconexion LAN.</summary>
+        public Button LanDisconnectReturnButton => _lanDisconnectReturnButton;
+
         /// <summary>Divisor vertical entre ambas mitades de pantalla.</summary>
         public GameObject CoopDividerObject => _coopDividerObject;
 
@@ -432,8 +463,18 @@ namespace CampusBusDriver.Runtime.UI
         private void Start()
         {
             SubscribeEvents();
-            TrySetupCoopHudLayout();
+            TrySetupCoopOrLanHudLayout();
             RefreshAll();
+        }
+
+        private bool TrySetupCoopOrLanHudLayout()
+        {
+            if (_sessionController != null && _sessionController.IsLanMode)
+            {
+                return TrySetupLanCoopHudLayout(_sessionController.LocalPlayerSlot);
+            }
+
+            return TrySetupCoopHudLayout();
         }
 
         private void OnEnable()
@@ -475,16 +516,21 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_sessionController != null &&
                 _sessionController.IsCooperativeMode &&
-                !_isCoopLayoutActive)
+                !_isCoopLayoutActive &&
+                !_isLanHudLayoutActive)
             {
-                TrySetupCoopHudLayout();
+                TrySetupCoopOrLanHudLayout();
             }
 
             UpdateClock();
             UpdateClockScheduleTag();
             UpdateShiftInfoPanel();
 
-            if (_isCoopLayoutActive)
+            if (_isLanHudLayoutActive)
+            {
+                UpdateLanHud();
+            }
+            else if (_isCoopLayoutActive)
             {
                 UpdateCoopHud();
             }
@@ -719,6 +765,15 @@ namespace CampusBusDriver.Runtime.UI
         public void RefreshAll()
         {
             InvalidateUiCache();
+
+            if (_isLanHudLayoutActive)
+            {
+                UpdateClock();
+                UpdateClockScheduleTag();
+                UpdateShiftInfoPanel();
+                UpdateLanHud();
+                return;
+            }
 
             if (_isCoopLayoutActive)
             {
@@ -966,6 +1021,16 @@ namespace CampusBusDriver.Runtime.UI
             PlayClockAlarm();
             FormatClock(snapshot);
             UpdateClockScheduleTag();
+
+            if (_sessionController != null &&
+                _sessionController.IsLanMode &&
+                TrySetupLanCoopHudLayout(_sessionController.LocalPlayerSlot))
+            {
+                InvalidateUiCache();
+                UpdateShiftInfoPanel();
+                UpdateLanHud();
+                return;
+            }
 
             if (TrySetupCoopHudLayout())
             {
@@ -2148,7 +2213,9 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
-            bool isCoop = _isCoopLayoutActive && _sessionController != null && _sessionController.IsCooperativeMode;
+            bool isCoop = (_isCoopLayoutActive || _isLanHudLayoutActive) &&
+                          _sessionController != null &&
+                          _sessionController.IsCooperativeMode;
             int passengers = _sessionController != null ? _sessionController.TotalPassengersTransported : 0;
             int objective = _sessionController != null ? _sessionController.PassengerObjective : 0;
             int remaining = _sessionController != null ? _sessionController.RemainingStopsCount : 0;
@@ -2256,6 +2323,542 @@ namespace CampusBusDriver.Runtime.UI
             ApplyCoopShiftInfoSizing();
             InvalidateCoopCache();
             return true;
+        }
+
+        /// <summary>
+        /// Configura el HUD de conducción para una partida cooperativa por red local, manteniendo
+        /// el layout individual completo pero leyendo el estado del jugador local.
+        /// </summary>
+        public bool TrySetupLanCoopHudLayout(CoopPlayerSlot slot)
+        {
+            if (_sessionController == null || !_sessionController.IsLanMode)
+            {
+                return false;
+            }
+
+            BusController localBus = _sessionController.GetPlayerBus(slot);
+            if (localBus == null)
+            {
+                return false;
+            }
+
+            _isLanHudLayoutActive = true;
+            _isCoopLayoutActive = false;
+            _lanLocalSlot = slot;
+            _busController = localBus;
+            _doorController = _sessionController.GetPlayerDoorController(slot) ?? _doorController;
+
+            ApplyCoopShiftInfoSizing();
+            EnsureLanOverlays();
+
+            MinimapController minimap = FindLanMinimap();
+            if (minimap != null)
+            {
+                CoopPlayerSlot remoteSlot = slot == CoopPlayerSlot.Player1
+                    ? CoopPlayerSlot.Player2
+                    : CoopPlayerSlot.Player1;
+                BusController remoteBus = _sessionController.GetPlayerBus(remoteSlot);
+                minimap.ConfigureForLanPlayer(
+                    slot,
+                    localBus.transform,
+                    remoteBus != null ? remoteBus.transform : null);
+            }
+
+            InvalidateUiCache();
+            return true;
+        }
+
+        private MinimapController FindLanMinimap()
+        {
+            Transform panel = FindDeepChild(transform, "Panel_Minimap");
+            return panel != null ? panel.GetComponent<MinimapController>() : null;
+        }
+
+        private void UpdateLanHud()
+        {
+            if (_sessionController == null)
+            {
+                return;
+            }
+
+            CoopPlayerSlot slot = _sessionController.LocalPlayerSlot;
+            BusController localBus = _sessionController.GetPlayerBus(slot) ?? _busController;
+            BusDoorController localDoor = _sessionController.GetPlayerDoorController(slot) ?? _doorController;
+
+            BusController previousBus = _busController;
+            BusDoorController previousDoor = _doorController;
+            _busController = localBus;
+            _doorController = localDoor;
+
+            UpdateSpeedometer();
+            UpdateDoorsState();
+
+            _busController = previousBus;
+            _doorController = previousDoor;
+
+            UpdateLanOccupancy(slot);
+            UpdateLanNextStop(slot);
+            UpdateLanStopRequested(slot);
+            UpdateLanSpeedLimiter(slot);
+            ApplyStressSnapshot(_sessionController.GetPlayerStressSnapshot(slot));
+            ApplyHornSnapshot(GetPlayerHornSnapshot(slot));
+            UpdateLanRepositionPrompt(slot, localBus);
+        }
+
+        private void UpdateLanOccupancy(CoopPlayerSlot slot)
+        {
+            if (_occupancyText == null && _passengersCircleText == null && _passengersCircleBackground == null)
+            {
+                return;
+            }
+
+            int count = _sessionController != null ? _sessionController.GetPlayerOnBoardCount(slot) : 0;
+            int capacity = ResolvePlayerCapacity();
+            CampusUiThemeAsset resolvedTheme = Theme;
+            float ratio = capacity > 0 ? Mathf.Clamp01((float)count / capacity) : 0f;
+            int occupancyZone = ratio >= 0.8f ? 2 : (ratio >= 0.5f ? 1 : 0);
+            bool passengersFull = capacity > 0 && count >= capacity;
+
+            ApplyAlertBlink(_passengersAlertRing, passengersFull, resolvedTheme);
+
+            bool needsUpdate = !_hasLastOccupancy ||
+                               count != _lastPassengerCount ||
+                               capacity != _lastPassengerCapacity ||
+                               occupancyZone != _lastOccupancyZone;
+            if (!needsUpdate)
+            {
+                return;
+            }
+
+            if (_passengersCircleBackground != null)
+            {
+                _passengersCircleBackground.color = occupancyZone == 2
+                    ? resolvedTheme.AlertRed
+                    : (occupancyZone == 1 ? resolvedTheme.SignalAmber : resolvedTheme.BusGreenSoft);
+            }
+
+            if (_passengersCircleText != null)
+            {
+                _passengersCircleText.text = $"{count}/{capacity}";
+            }
+
+            if (_occupancyText != null)
+            {
+                _occupancyText.text = $"Pasajeros: {count} / {capacity}";
+            }
+
+            _hasLastOccupancy = true;
+            _lastPassengerCount = count;
+            _lastPassengerCapacity = capacity;
+            _lastOccupancyZone = occupancyZone;
+            _lastInStopOpen = false;
+            _lastBoarded = 0;
+            _lastAlighted = 0;
+        }
+
+        private void UpdateLanNextStop(CoopPlayerSlot slot)
+        {
+            if (_nextStopText == null && _nextStopHeaderText == null && _nextStopLedDisplay == null)
+            {
+                return;
+            }
+
+            if (_sessionController == null || _sessionController.Route == null)
+            {
+                if (_hasLastNextStop && !_lastNextStopHasRoute)
+                {
+                    return;
+                }
+
+                if (_nextStopText != null) _nextStopText.text = "Línea: Sin datos";
+                if (_nextStopHeaderText != null) _nextStopHeaderText.text = "PRÓXIMA PARADA";
+                if (_nextStopLedDisplay != null) _nextStopLedDisplay.SetDisplayText("SIN DATOS");
+
+                _hasLastNextStop = true;
+                _lastNextStopHasRoute = false;
+                _lastCurrentStopIndex = int.MinValue;
+                _lastNextStopCompletedIndex = int.MinValue;
+                return;
+            }
+
+            RouteDefinition route = _sessionController.Route;
+            bool inZone = _sessionController.IsPlayerInAnyStopZone(slot);
+            int currentStop = inZone ? _sessionController.GetPlayerCurrentStopIndex(slot) : -1;
+            int nextIndex = _sessionController.GetPlayerNextExpectedStopIndex(slot);
+
+            if (_hasLastNextStop &&
+                _lastNextStopHasRoute &&
+                _lastCurrentStopIndex == currentStop &&
+                _lastNextStopCompletedIndex == nextIndex)
+            {
+                return;
+            }
+
+            if (currentStop >= 0 && currentStop < route.StopCount)
+            {
+                StopDefinition stop = route.GetStop(currentStop);
+                if (_nextStopText != null) _nextStopText.text = $"En parada: {stop.Id} {stop.DisplayName}";
+                if (_nextStopHeaderText != null) _nextStopHeaderText.text = "EN PARADA";
+                if (_nextStopLedDisplay != null) _nextStopLedDisplay.SetDisplayText($"{stop.Id} {stop.DisplayName}");
+            }
+            else if (nextIndex >= 0 && nextIndex < route.StopCount)
+            {
+                StopDefinition nextStop = route.GetStop(nextIndex);
+                if (_nextStopText != null) _nextStopText.text = $"Próxima parada: {nextStop.Id} {nextStop.DisplayName}";
+                if (_nextStopHeaderText != null) _nextStopHeaderText.text = "PRÓXIMA PARADA";
+                if (_nextStopLedDisplay != null) _nextStopLedDisplay.SetDisplayText($"{nextStop.Id} {nextStop.DisplayName}");
+            }
+            else
+            {
+                if (_nextStopText != null) _nextStopText.text = "Fin de trayecto";
+                if (_nextStopHeaderText != null) _nextStopHeaderText.text = "FIN DE TRAYECTO";
+                if (_nextStopLedDisplay != null) _nextStopLedDisplay.SetDisplayText("FIN DE TRAYECTO");
+            }
+
+            _hasLastNextStop = true;
+            _lastNextStopHasRoute = true;
+            _lastCurrentStopIndex = currentStop;
+            _lastNextStopCompletedIndex = nextIndex;
+        }
+
+        private void UpdateLanStopRequested(CoopPlayerSlot slot)
+        {
+            if (_nextStopBorderImage == null && _stopRequestedPilotText == null)
+            {
+                return;
+            }
+
+            bool stopRequested = _sessionController != null && _sessionController.IsPlayerStopRequestedActive(slot);
+            if (_hasLastStopRequested && stopRequested == _lastStopRequested)
+            {
+                return;
+            }
+
+            CampusUiThemeAsset resolvedTheme = Theme;
+            if (_nextStopBorderImage != null)
+            {
+                _nextStopBorderImage.color = stopRequested ? resolvedTheme.AlertRed : resolvedTheme.BorderGranite;
+            }
+
+            if (_stopRequestedPilotText != null)
+            {
+                _stopRequestedPilotText.text = "PARADA SOLICITADA";
+                _stopRequestedPilotText.color = stopRequested ? StopRequestedPilotOnColor : StopRequestedPilotOffColor;
+            }
+
+            _hasLastStopRequested = true;
+            _lastStopRequested = stopRequested;
+        }
+
+        private void UpdateLanSpeedLimiter(CoopPlayerSlot slot)
+        {
+            if (_speedLimiterBgImage == null && _speedLimiterAlertRingImage == null && _speedLimiterValueText == null)
+            {
+                return;
+            }
+
+            bool limiterEnabled = _sessionController != null && _sessionController.IsPlayerSpeedLimiterEnabled(slot);
+            int limitKmh = _sessionController != null
+                ? Mathf.RoundToInt(_sessionController.GetPlayerRoadSpeedLimitKmh(slot))
+                : 0;
+            bool isSpeeding = _sessionController != null && _sessionController.IsPlayerCurrentlySpeeding(slot);
+
+            CampusUiThemeAsset resolvedTheme = Theme;
+            if (isSpeeding || _lastIsSpeeding || !_hasLastSpeedLimiter)
+            {
+                ApplyAlertBlink(_speedLimiterAlertRingImage, isSpeeding, resolvedTheme);
+            }
+
+            bool enabledChanged = !_hasLastSpeedLimiter || limiterEnabled != _lastSpeedLimiterEnabled;
+            bool limitChanged = !_hasLastSpeedLimiter || limitKmh != _lastSpeedLimitKmh;
+            bool speedingChanged = !_hasLastSpeedLimiter || isSpeeding != _lastIsSpeeding;
+            if (!enabledChanged && !limitChanged && !speedingChanged)
+            {
+                return;
+            }
+
+            if (enabledChanged && _speedLimiterBgImage != null)
+            {
+                _speedLimiterBgImage.color = limiterEnabled ? resolvedTheme.BusGreenSoft : resolvedTheme.AlertRed;
+            }
+
+            if (limitChanged && _speedLimiterValueText != null)
+            {
+                _speedLimiterValueText.text = GetSpeedString(limitKmh);
+            }
+
+            _hasLastSpeedLimiter = true;
+            _lastSpeedLimiterEnabled = limiterEnabled;
+            _lastSpeedLimitKmh = limitKmh;
+            _lastIsSpeeding = isSpeeding;
+        }
+
+        private void UpdateLanRepositionPrompt(CoopPlayerSlot slot, BusController localBus)
+        {
+            if (_repositionPromptGroup == null)
+            {
+                return;
+            }
+
+            if (_repositionPromptText != null && !_hasDefaultRepositionPromptStyle)
+            {
+                _defaultRepositionPromptText = _repositionPromptText.text;
+                _defaultRepositionPromptColor = _repositionPromptText.color;
+                _hasDefaultRepositionPromptStyle = true;
+            }
+
+            float noticeRemaining = slot == CoopPlayerSlot.Player1
+                ? _outOfBoundsNoticeRemainingP1
+                : _outOfBoundsNoticeRemainingP2;
+            if (noticeRemaining > 0f)
+            {
+                noticeRemaining = Mathf.Max(0f, noticeRemaining - Time.deltaTime);
+                if (slot == CoopPlayerSlot.Player1)
+                {
+                    _outOfBoundsNoticeRemainingP1 = noticeRemaining;
+                }
+                else
+                {
+                    _outOfBoundsNoticeRemainingP2 = noticeRemaining;
+                }
+
+                float elapsed = OutOfBoundsNoticeDurationSeconds - noticeRemaining;
+                float alpha;
+                if (elapsed < OutOfBoundsFadeInSeconds)
+                {
+                    alpha = Mathf.Clamp01(elapsed / OutOfBoundsFadeInSeconds);
+                }
+                else if (noticeRemaining < OutOfBoundsFadeOutSeconds)
+                {
+                    alpha = Mathf.Clamp01(noticeRemaining / OutOfBoundsFadeOutSeconds);
+                }
+                else
+                {
+                    alpha = 1f;
+                }
+
+                ShowCustomRepositionBanner(OutOfBoundsNoticeText, _defaultRepositionPromptColor, alpha);
+                return;
+            }
+
+            bool isApproachingBoundary = _sessionController != null &&
+                                         _sessionController.IsShiftActive &&
+                                         _sessionController.IsPlayerApproachingPlayAreaBoundary(slot);
+            if (isApproachingBoundary)
+            {
+                float t = (Mathf.Sin(Time.time * _promptPulseSpeed) + 1f) * 0.5f;
+                ShowCustomRepositionBanner(ApproachingBoundaryText, Theme.SignalAmber, Mathf.Lerp(0.35f, 0.95f, t));
+                return;
+            }
+
+            if (_repositionPromptText != null && _hasDefaultRepositionPromptStyle)
+            {
+                if (!string.Equals(_repositionPromptText.text, _defaultRepositionPromptText, StringComparison.Ordinal))
+                {
+                    _repositionPromptText.text = _defaultRepositionPromptText;
+                }
+
+                if (_repositionPromptText.color != _defaultRepositionPromptColor)
+                {
+                    _repositionPromptText.color = _defaultRepositionPromptColor;
+                }
+            }
+
+            bool isStuck = localBus != null && localBus.IsStuck;
+            if (isStuck)
+            {
+                if (!_repositionPromptGroup.gameObject.activeSelf)
+                {
+                    _repositionPromptGroup.gameObject.SetActive(true);
+                }
+
+                float t = (Mathf.Sin(Time.time * _promptPulseSpeed) + 1f) * 0.5f;
+                _repositionPromptGroup.alpha = Mathf.Lerp(0.20f, 0.95f, t);
+            }
+            else if (_repositionPromptGroup.gameObject.activeSelf)
+            {
+                _repositionPromptGroup.alpha = 0f;
+                _repositionPromptGroup.gameObject.SetActive(false);
+            }
+        }
+
+        private HornSnapshot GetPlayerHornSnapshot(CoopPlayerSlot slot)
+        {
+            IHornCooldown horn = _sessionController != null ? _sessionController.GetPlayerHorn(slot) : null;
+            return horn != null ? horn.Snapshot : new HornSnapshot(true, 0.0, 3.0, 1.0);
+        }
+
+        private void EnsureLanOverlays()
+        {
+            if (_lanRemotePauseOverlay == null)
+            {
+                BuildLanRemotePauseOverlay();
+            }
+
+            if (_lanDisconnectOverlay == null)
+            {
+                BuildLanDisconnectOverlay();
+            }
+        }
+
+        private void BuildLanRemotePauseOverlay()
+        {
+            _lanRemotePauseOverlay = CreateLanOverlayRoot(transform, "Overlay_LanRemotePause");
+            _lanRemotePauseText = CreateRuntimeLabel(
+                _lanRemotePauseOverlay.transform,
+                "Text_LanRemotePause",
+                30f,
+                Theme.TextOnDark);
+
+            RectTransform textRect = _lanRemotePauseText.rectTransform;
+            textRect.anchorMin = new Vector2(0.2f, 0.4f);
+            textRect.anchorMax = new Vector2(0.8f, 0.6f);
+            textRect.offsetMin = Vector2.zero;
+            textRect.offsetMax = Vector2.zero;
+
+            _lanRemotePauseOverlay.SetActive(false);
+        }
+
+        private void BuildLanDisconnectOverlay()
+        {
+            _lanDisconnectOverlay = CreateLanOverlayRoot(transform, "Overlay_LanDisconnect");
+
+            GameObject card = new GameObject("Card_LanDisconnect", typeof(RectTransform));
+            card.transform.SetParent(_lanDisconnectOverlay.transform, false);
+
+            RectTransform cardRect = card.GetComponent<RectTransform>();
+            cardRect.anchorMin = new Vector2(0.5f, 0.5f);
+            cardRect.anchorMax = new Vector2(0.5f, 0.5f);
+            cardRect.pivot = new Vector2(0.5f, 0.5f);
+            cardRect.anchoredPosition = Vector2.zero;
+            cardRect.sizeDelta = new Vector2(560f, 220f);
+
+            Image cardBackground = card.AddComponent<Image>();
+            cardBackground.color = Theme.SurfaceElevated;
+            cardBackground.raycastTarget = true;
+
+            _lanDisconnectMessageText = CreateRuntimeLabel(
+                card.transform,
+                "Text_LanDisconnect",
+                26f,
+                Theme.TextOnDark);
+            RectTransform messageRect = _lanDisconnectMessageText.rectTransform;
+            messageRect.anchorMin = new Vector2(0f, 0.45f);
+            messageRect.anchorMax = new Vector2(1f, 0.95f);
+            messageRect.offsetMin = new Vector2(16f, 0f);
+            messageRect.offsetMax = new Vector2(-16f, 0f);
+
+            GameObject buttonObject = new GameObject("Button_LanDisconnectReturn", typeof(RectTransform));
+            buttonObject.transform.SetParent(card.transform, false);
+
+            RectTransform buttonRect = buttonObject.GetComponent<RectTransform>();
+            buttonRect.anchorMin = new Vector2(0.5f, 0f);
+            buttonRect.anchorMax = new Vector2(0.5f, 0f);
+            buttonRect.pivot = new Vector2(0.5f, 0f);
+            buttonRect.anchoredPosition = new Vector2(0f, 20f);
+            buttonRect.sizeDelta = new Vector2(320f, 56f);
+
+            Image buttonBackground = buttonObject.AddComponent<Image>();
+            buttonBackground.color = Theme.BusGreen;
+
+            _lanDisconnectReturnButton = buttonObject.AddComponent<Button>();
+            _lanDisconnectReturnButton.targetGraphic = buttonBackground;
+            _lanDisconnectReturnButton.onClick.AddListener(HandleLanDisconnectReturnClicked);
+
+            TMP_Text buttonLabel = CreateRuntimeLabel(
+                buttonObject.transform,
+                "Text_LanDisconnectReturn",
+                22f,
+                Theme.TextOnDark);
+            RectTransform buttonLabelRect = buttonLabel.rectTransform;
+            buttonLabelRect.anchorMin = Vector2.zero;
+            buttonLabelRect.anchorMax = Vector2.one;
+            buttonLabelRect.offsetMin = Vector2.zero;
+            buttonLabelRect.offsetMax = Vector2.zero;
+            buttonLabel.text = "VOLVER AL MENÚ";
+
+            _lanDisconnectOverlay.SetActive(false);
+        }
+
+        private static GameObject CreateLanOverlayRoot(Transform parent, string name)
+        {
+            Transform existing = parent.Find(name);
+            if (existing != null)
+            {
+                return existing.gameObject;
+            }
+
+            GameObject root = new GameObject(name, typeof(RectTransform));
+            root.transform.SetParent(parent, false);
+
+            RectTransform rect = root.GetComponent<RectTransform>();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            Image background = root.AddComponent<Image>();
+            background.color = new Color(0.03f, 0.03f, 0.03f, 0.78f);
+            background.raycastTarget = true;
+
+            root.SetActive(false);
+            return root;
+        }
+
+        /// <summary>Muestra el overlay de pausa remota indicando el jugador que pauso.</summary>
+        public void ShowLanRemotePauseOverlay(CoopPlayerSlot remoteOwner)
+        {
+            EnsureLanOverlays();
+            if (_lanRemotePauseOverlay == null)
+            {
+                return;
+            }
+
+            if (_lanRemotePauseText != null)
+            {
+                _lanRemotePauseText.text = remoteOwner == CoopPlayerSlot.Player1
+                    ? "Pausado por Jugador 1"
+                    : "Pausado por Jugador 2";
+            }
+
+            _lanRemotePauseOverlay.SetActive(true);
+            _lanRemotePauseOverlay.transform.SetAsLastSibling();
+        }
+
+        /// <summary>Oculta el overlay de pausa remota.</summary>
+        public void HideLanRemotePauseOverlay()
+        {
+            if (_lanRemotePauseOverlay != null)
+            {
+                _lanRemotePauseOverlay.SetActive(false);
+            }
+        }
+
+        /// <summary>Muestra el overlay de desconexion LAN con el mensaje segun el rol.</summary>
+        public void ShowLanDisconnectOverlay(bool isHost, Action onReturnToMenu)
+        {
+            EnsureLanOverlays();
+            _lanDisconnectReturnAction = onReturnToMenu;
+
+            if (_lanDisconnectMessageText != null)
+            {
+                _lanDisconnectMessageText.text = isHost
+                    ? "Jugador 2 se ha desconectado"
+                    : "Conexión perdida con el anfitrión";
+            }
+
+            if (_lanDisconnectOverlay != null)
+            {
+                _lanDisconnectOverlay.SetActive(true);
+                _lanDisconnectOverlay.transform.SetAsLastSibling();
+            }
+        }
+
+        private void HandleLanDisconnectReturnClicked()
+        {
+            Action action = _lanDisconnectReturnAction;
+            _lanDisconnectReturnAction = null;
+            action?.Invoke();
         }
 
         private void EnsureCoopDivider()

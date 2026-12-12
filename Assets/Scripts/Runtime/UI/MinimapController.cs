@@ -74,6 +74,9 @@ namespace CampusBusDriver.Runtime.UI
         private float _lastBlipsYaw;
         private Vector2 _lastBlipsRectSize;
 
+        private Transform _lanPartnerTransform;
+        private RectTransform _lanPartnerBlip;
+
         private Texture2D _arrowTexture;
         private Sprite _arrowSprite;
         private Texture2D _blipTexture;
@@ -98,6 +101,9 @@ namespace CampusBusDriver.Runtime.UI
 
         /// <summary>Transform seguido por la camara del minimapa.</summary>
         public Transform TargetTransform => _target;
+
+        /// <summary>Blip del autobus remoto proyectado sobre el minimapa en modo LAN.</summary>
+        public RectTransform LanPartnerBlip => _lanPartnerBlip;
 
         /// <summary>Camara ortografica del minimapa.</summary>
         public UnityEngine.Camera MinimapCamera => _minimapCamera;
@@ -168,6 +174,126 @@ namespace CampusBusDriver.Runtime.UI
             {
                 UpdateCameraAndPlayerTransform(_target.position, _target.eulerAngles.y);
                 RenderMinimapNow();
+            }
+        }
+
+        /// <summary>
+        /// Configura el minimapa para seguir al autobus local y proyectar el autobus remoto en modo LAN.
+        /// </summary>
+        public void ConfigureForLanPlayer(
+            CoopPlayerSlot localSlot,
+            Transform localBus,
+            Transform partnerBus)
+        {
+            _isCoopMode = true;
+            _coopSlot = localSlot;
+            _target = localBus;
+            _renderFrequencyHz = 18f;
+            _renderFrameParity = -1;
+            _useOnDemandRendering = true;
+
+            SetLanPartnerTransform(partnerBus);
+
+            _hasRenderedOnce = false;
+            _lastGpsStopIndex = int.MinValue;
+            _hasGpsRoute = false;
+            _hasGpsUiPoints = false;
+            _hasUpdatedBlipsOnce = false;
+            _renderTimer = 0f;
+            _lastRenderTargetPos = Vector3.positiveInfinity;
+            _lastRenderTargetYaw = float.PositiveInfinity;
+            _lastGpsComputePos = Vector3.positiveInfinity;
+            _lastGpsUiPos = Vector3.positiveInfinity;
+            _lastGpsUiYaw = float.PositiveInfinity;
+            _lastBlipsPos = Vector3.positiveInfinity;
+            _lastBlipsYaw = float.PositiveInfinity;
+
+            ConfigureMinimapCamera();
+            EnsureGpsLineGraphic();
+
+            if (_target != null)
+            {
+                UpdateCameraAndPlayerTransform(_target.position, _target.eulerAngles.y);
+                RenderMinimapNow();
+            }
+        }
+
+        /// <summary>
+        /// Crea o reutiliza el blip del autobus remoto y lo enlaza al transform indicado.
+        /// </summary>
+        public void SetLanPartnerTransform(Transform partnerBus)
+        {
+            _lanPartnerTransform = partnerBus;
+
+            if (_lanPartnerBlip == null && _markersContainer != null)
+            {
+                Transform existing = _markersContainer.Find("LanPartnerBlip");
+                if (existing != null)
+                {
+                    _lanPartnerBlip = existing as RectTransform;
+                }
+            }
+
+            if (_lanPartnerBlip == null && _markersContainer != null)
+            {
+                GameObject blipGo = new GameObject("LanPartnerBlip", typeof(RectTransform));
+                blipGo.transform.SetParent(_markersContainer, false);
+
+                RectTransform rect = blipGo.GetComponent<RectTransform>();
+                rect.sizeDelta = new Vector2(12f, 12f);
+                rect.anchorMin = new Vector2(0.5f, 0.5f);
+                rect.anchorMax = new Vector2(0.5f, 0.5f);
+                rect.pivot = new Vector2(0.5f, 0.5f);
+
+                Image image = blipGo.AddComponent<Image>();
+                image.color = new Color(0.22f, 0.74f, 0.97f, 1f);
+                image.raycastTarget = false;
+
+                _lanPartnerBlip = rect;
+            }
+
+            if (_lanPartnerBlip != null && partnerBus == null)
+            {
+                _lanPartnerBlip.gameObject.SetActive(false);
+            }
+        }
+
+        private void UpdateLanPartnerBlipProjection(Vector3 targetPos, float cameraYawDeg)
+        {
+            if (_lanPartnerBlip == null || _markersContainer == null)
+            {
+                return;
+            }
+
+            bool visible = _lanPartnerTransform != null;
+            if (visible)
+            {
+                Rect rect = _markersContainer.rect;
+                Vector2 rectSize = rect.size;
+                float halfW = rectSize.x * 0.5f;
+                float halfH = rectSize.y * 0.5f;
+                float worldHalfSpan = Mathf.Max(1f, _orthographicSize);
+
+                float rad = cameraYawDeg * Mathf.Deg2Rad;
+                float cos = Mathf.Cos(rad);
+                float sin = Mathf.Sin(rad);
+
+                Vector3 delta = _lanPartnerTransform.position - targetPos;
+                float rx = delta.x * cos - delta.z * sin;
+                float rz = delta.x * sin + delta.z * cos;
+                float nx = rx / worldHalfSpan;
+                float ny = rz / worldHalfSpan;
+
+                visible = Mathf.Abs(nx) <= 0.96f && Mathf.Abs(ny) <= 0.96f;
+                if (visible)
+                {
+                    _lanPartnerBlip.anchoredPosition = new Vector2(nx * halfW, ny * halfH);
+                }
+            }
+
+            if (_lanPartnerBlip.gameObject.activeSelf != visible)
+            {
+                _lanPartnerBlip.gameObject.SetActive(visible);
             }
         }
 
@@ -673,7 +799,14 @@ namespace CampusBusDriver.Runtime.UI
 
         private void UpdateStopBlips(Vector3 targetPos, float cameraYawDeg)
         {
-            if (_markersContainer == null || _stopBlips.Count == 0)
+            if (_markersContainer == null)
+            {
+                return;
+            }
+
+            UpdateLanPartnerBlipProjection(targetPos, cameraYawDeg);
+
+            if (_stopBlips.Count == 0)
             {
                 return;
             }

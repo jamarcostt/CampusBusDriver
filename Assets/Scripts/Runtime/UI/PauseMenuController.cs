@@ -101,11 +101,27 @@ namespace CampusBusDriver.Runtime.UI
         private bool _hasSavedUiDevices;
         private bool _coopOwnerInputReleased;
 
+        private bool _isLanPauseMode;
+        private bool _isRemoteLanPaused;
+        private CoopPlayerSlot _lanLocalSlot;
+        private Action _onLocalPauseRequested;
+        private Action _onLocalResumeRequested;
+        private Action _onLocalAbandonRequested;
+
         /// <summary>Dueno exclusivo de la pausa cooperativa activa.</summary>
         public CoopPlayerSlot? ActivePauseOwner { get; private set; }
 
         /// <summary>Indica si la pausa cooperativa con dueno exclusivo esta habilitada.</summary>
         public bool IsCoopPauseActive => _isCoopActive;
+
+        /// <summary>Indica si la pausa opera en modo red local.</summary>
+        public bool IsLanPauseMode => _isLanPauseMode;
+
+        /// <summary>Indica si el otro jugador ha pausado la partida en red local.</summary>
+        public bool IsRemoteLanPaused => _isRemoteLanPaused;
+
+        /// <summary>Franja del jugador local en la pausa LAN.</summary>
+        public CoopPlayerSlot LanLocalSlot => _lanLocalSlot;
 
         /// <summary>Tema visual resuelto para el menú de pausa.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -235,6 +251,11 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             if (_startPromptUI != null && !_startPromptUI.HasStarted)
+            {
+                return;
+            }
+
+            if (_isRemoteLanPaused)
             {
                 return;
             }
@@ -466,6 +487,111 @@ namespace CampusBusDriver.Runtime.UI
             RestoreUiInputDevices();
         }
 
+        /// <summary>
+        /// Configura la pausa para una partida cooperativa por red local con callbacks de peticion.
+        /// </summary>
+        public void ConfigureLanPause(
+            CoopPlayerSlot localSlot,
+            Action onLocalPauseRequested,
+            Action onLocalResumeRequested,
+            Action onLocalAbandonRequested)
+        {
+            _isLanPauseMode = true;
+            _isRemoteLanPaused = false;
+            _isCoopActive = false;
+            _lanLocalSlot = localSlot;
+            _onLocalPauseRequested = onLocalPauseRequested;
+            _onLocalResumeRequested = onLocalResumeRequested;
+            _onLocalAbandonRequested = onLocalAbandonRequested;
+
+            if (_restartButton != null)
+            {
+                _restartButton.gameObject.SetActive(false);
+            }
+        }
+
+        /// <summary>
+        /// Aplica una pausa remota solicitada por el otro jugador sin mostrar el panel local.
+        /// </summary>
+        public void ApplyRemoteLanPause(CoopPlayerSlot remoteOwner)
+        {
+            _isRemoteLanPaused = true;
+            IsPaused = true;
+            ActivePauseOwner = remoteOwner;
+
+            Time.timeScale = 0f;
+            RestoreUiInputDevices();
+
+            if (_pausePanel != null)
+            {
+                _pausePanel.SetActive(false);
+            }
+
+            if (_cameraFollow != null)
+            {
+                _cameraFollow.IsMenuOpen = true;
+                _cameraFollow.RecenterSmooth();
+            }
+
+            if (_secondaryCameraFollow != null)
+            {
+                _secondaryCameraFollow.IsMenuOpen = true;
+                _secondaryCameraFollow.RecenterSmooth();
+            }
+        }
+
+        /// <summary>
+        /// Revierte la pausa remota y restaura el tiempo normal.
+        /// </summary>
+        public void ApplyRemoteLanResume()
+        {
+            _isRemoteLanPaused = false;
+            IsPaused = false;
+            ActivePauseOwner = null;
+
+            if (_pausePanel != null)
+            {
+                _pausePanel.SetActive(false);
+            }
+
+            Time.timeScale = 1f;
+            RestoreUiInputDevices();
+
+            if (_cameraFollow != null)
+            {
+                _cameraFollow.IsMenuOpen = false;
+            }
+
+            if (_secondaryCameraFollow != null)
+            {
+                _secondaryCameraFollow.IsMenuOpen = false;
+            }
+        }
+
+        private void NotifyLanPauseRequested()
+        {
+            if (_isLanPauseMode && !_isRemoteLanPaused)
+            {
+                _onLocalPauseRequested?.Invoke();
+            }
+        }
+
+        private void NotifyLanResumeRequested()
+        {
+            if (_isLanPauseMode && !_isRemoteLanPaused)
+            {
+                _onLocalResumeRequested?.Invoke();
+            }
+        }
+
+        private void NotifyLanAbandonRequested()
+        {
+            if (_isLanPauseMode && !_isRemoteLanPaused)
+            {
+                _onLocalAbandonRequested?.Invoke();
+            }
+        }
+
         /// <summary>Permite inyectar un proveedor de mandos en pruebas sin depender del hardware real.</summary>
         public void SetGamepadsProviderForTest(Func<IReadOnlyList<Gamepad>> provider)
         {
@@ -668,6 +794,8 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void Pause()
         {
+            NotifyLanPauseRequested();
+
             IsPaused = true;
             _isSettingsOpen = false;
 
@@ -791,6 +919,8 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void Resume()
         {
+            NotifyLanResumeRequested();
+
             if (_helpPanelController != null)
             {
                 _helpPanelController.ForceCloseSilently();
@@ -877,6 +1007,8 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void Abandon()
         {
+            NotifyLanAbandonRequested();
+
             if (_helpPanelController != null)
             {
                 _helpPanelController.ForceCloseSilently();

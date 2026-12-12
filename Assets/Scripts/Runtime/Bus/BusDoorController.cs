@@ -63,6 +63,10 @@ namespace CampusBusDriver.Runtime.Bus
         private bool _useNonSpatialCoopAudio;
 
         private bool _isOpening;
+        private bool _isRemoteProxy;
+
+        /// <summary>Indica si el controlador de puertas actua como proxy remoto.</summary>
+        public bool IsRemoteProxy => _isRemoteProxy;
 
         /// <summary>Indica si las puertas se encuentran completamente abiertas.</summary>
         public bool AreDoorsOpen { get; private set; }
@@ -117,6 +121,29 @@ namespace CampusBusDriver.Runtime.Bus
         public void SetBusController(BusController controller)
         {
             _busController = controller;
+        }
+
+        /// <summary>
+        /// Activa o desactiva el modo proxy remoto. En modo proxy se ignora la entrada local.
+        /// </summary>
+        public void SetRemoteProxyMode(bool isRemoteProxy)
+        {
+            _isRemoteProxy = isRemoteProxy;
+        }
+
+        /// <summary>
+        /// Sincroniza el estado de apertura de puertas desde la red sin exigir que el autobus este detenido.
+        /// </summary>
+        public void SetRemoteDoorsOpen(bool open)
+        {
+            if (open)
+            {
+                OpenDoors();
+            }
+            else
+            {
+                CloseDoors();
+            }
         }
 
         /// <summary>Evento emitido cuando el estado final de las puertas cambia (true = abierta, false = cerrada).</summary>
@@ -213,6 +240,11 @@ namespace CampusBusDriver.Runtime.Bus
         /// </summary>
         public void ToggleDoors()
         {
+            if (_isRemoteProxy)
+            {
+                return;
+            }
+
             if (IsTransitioning)
             {
                 _isOpening = !_isOpening;
