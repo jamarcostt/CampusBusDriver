@@ -27,6 +27,7 @@ namespace CampusBusDriver.Editor.Scaffolding
         public const string PassengerFile = "hud-passenger.png";
         public const string HornFile = "hud-horn.png";
         public const string SpeedLimiterFile = "hud-speed-limiter.png";
+        public const string CoopSwitchFile = "hud-coop-switch.png";
 
         public const string ClockDialFile = "hud-clock-dial.png";
         public const string ClockTicksFile = "hud-clock-ticks.png";
@@ -55,6 +56,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             PassengerFile,
             HornFile,
             SpeedLimiterFile,
+            CoopSwitchFile,
             ClockDialFile,
             ClockTicksFile,
             ClockBezelFile,
@@ -101,6 +103,20 @@ namespace CampusBusDriver.Editor.Scaffolding
             return "{\"ok\":true,\"regenerated\":[\"hud-gamepad-square.png\",\"hud-gamepad-triangle.png\",\"hud-gamepad-cross.png\"]}";
         }
 
+        public static string EnsureCoopSwitchIconGenerated(string argsJson = null)
+        {
+            if (!Directory.Exists(IconsFolder))
+            {
+                Directory.CreateDirectory(IconsFolder);
+            }
+
+            WriteIfNeeded(CoopSwitchFile, Size, forceRegenerate: true, RenderCoopSwitchArrows);
+            AssetDatabase.Refresh();
+            EnsureSpriteImporter(GetAssetPath(CoopSwitchFile));
+
+            return $"{{\"ok\":true,\"file\":\"{CoopSwitchFile}\",\"path\":\"{GetAssetPath(CoopSwitchFile)}\"}}";
+        }
+
         public static void EnsureIconsGenerated(bool forceRegenerate = false)
         {
             if (!Directory.Exists(IconsFolder))
@@ -119,6 +135,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             anyWritten |= WriteIfNeeded(PassengerFile, forceRegenerate, RenderPassenger);
             anyWritten |= WriteIfNeeded(HornFile, forceRegenerate, RenderHorn);
             anyWritten |= WriteIfNeeded(SpeedLimiterFile, forceRegenerate, RenderSpeedLimiter);
+            anyWritten |= WriteIfNeeded(CoopSwitchFile, Size, forceRegenerate, RenderCoopSwitchArrows);
             anyWritten |= WriteIfNeeded(ClockDialFile, ClockSpriteSize, forceRegenerate, RenderClockDial);
             anyWritten |= WriteIfNeeded(ClockTicksFile, ClockTicksSpriteSize, forceRegenerate, RenderClockTicks);
             anyWritten |= WriteIfNeeded(ClockBezelFile, ClockSpriteSize, forceRegenerate, RenderClockBezel);
@@ -217,6 +234,25 @@ namespace CampusBusDriver.Editor.Scaffolding
             }
 
             tex.SetPixels32(pixels);
+            tex.Apply(false, false);
+
+            byte[] pngBytes = tex.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(tex);
+
+            File.WriteAllBytes(assetPath, pngBytes);
+            return true;
+        }
+
+        private static bool WriteIfNeeded(string fileName, int size, bool forceRegenerate, Func<Color32[]> pixelGenerator)
+        {
+            string assetPath = GetAssetPath(fileName);
+            if (!forceRegenerate && File.Exists(assetPath))
+            {
+                return false;
+            }
+
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.SetPixels32(pixelGenerator());
             tex.Apply(false, false);
 
             byte[] pngBytes = tex.EncodeToPNG();
@@ -481,6 +517,36 @@ namespace CampusBusDriver.Editor.Scaffolding
                 tipX, tipY);
 
             return Mathf.Min(dialArc, Mathf.Min(ticks, needle));
+        }
+
+        private static Color32[] RenderCoopSwitchArrows()
+        {
+            Color32[] pixels = new Color32[Size * Size];
+
+            for (int y = 0; y < Size; y++)
+            {
+                for (int x = 0; x < Size; x++)
+                {
+                    float px = x + 0.5f;
+                    float py = y + 0.5f;
+
+                    // Flecha superior apuntando a la derecha.
+                    float topShaft = SdfRoundedBox(px - 58f, py - 84f, 26f, 6f, 2f);
+                    float topHead = SdfTriangle(px, py, 78f, 66f, 78f, 102f, 104f, 84f);
+                    float topArrow = Mathf.Min(topShaft, topHead);
+
+                    // Flecha inferior apuntando a la izquierda.
+                    float bottomShaft = SdfRoundedBox(px - 70f, py - 44f, 26f, 6f, 2f);
+                    float bottomHead = SdfTriangle(px, py, 50f, 26f, 50f, 62f, 24f, 44f);
+                    float bottomArrow = Mathf.Min(bottomShaft, bottomHead);
+
+                    float distance = Mathf.Min(topArrow, bottomArrow);
+                    byte alpha = (byte)Mathf.RoundToInt(Mathf.Clamp01(0.5f - distance) * 255f);
+                    pixels[y * Size + x] = new Color32(255, 255, 255, alpha);
+                }
+            }
+
+            return pixels;
         }
 
         // =====================================================================

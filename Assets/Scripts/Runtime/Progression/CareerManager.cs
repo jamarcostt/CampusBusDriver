@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Persistence;
@@ -59,6 +60,18 @@ namespace CampusBusDriver.Runtime.Progression
 
         /// <summary>Perfil de tuning asignado al gestor.</summary>
         public TuningProfile TuningProfile => _tuningProfile;
+
+        /// <summary>Modo de juego solicitado para la próxima jornada (individual o cooperativa).</summary>
+        public SessionPlayMode PendingPlayMode { get; private set; } = SessionPlayMode.SinglePlayer;
+
+        /// <summary>
+        /// Fija el modo de juego con el que se lanzará la próxima jornada, sin alterar
+        /// la persistencia ni los eventos de carrera existentes.
+        /// </summary>
+        public void SetPendingPlayMode(SessionPlayMode mode)
+        {
+            PendingPlayMode = mode;
+        }
 
         /// <summary>Evento emitido al cambiar la carrera activa.</summary>
         public event Action<CareerState> OnCareerChanged;

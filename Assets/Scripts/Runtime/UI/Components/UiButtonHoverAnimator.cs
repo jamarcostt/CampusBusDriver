@@ -26,6 +26,7 @@ namespace CampusBusDriver.Runtime.UI.Components
         [SerializeField] private AudioSource _audioSource;
         [SerializeField] private AudioClip _hoverClip;
         [SerializeField] private AudioClip _clickClip;
+        [SerializeField] private UiButtonHoverAnimator _linkedHoverPartner;
 
         private readonly UiButtonFeedbackMotor _motor = new UiButtonFeedbackMotor();
         private Button _button;
@@ -80,7 +81,9 @@ namespace CampusBusDriver.Runtime.UI.Components
                 _modeSubscribed = false;
             }
 
+            _motor.SetSimulatedHover(false);
             _motor.ResetVisualsImmediate();
+            _linkedHoverPartner?.SetExternalMouseHover(false);
         }
 
         private void Update()
@@ -121,6 +124,25 @@ namespace CampusBusDriver.Runtime.UI.Components
             _motor.ApplyImmediate();
         }
 
+        /// <summary>
+        /// Enlaza otro botón para reflejar el hover de ratón de forma recíproca.
+        /// </summary>
+        public void SetLinkedHoverPartner(UiButtonHoverAnimator partner)
+        {
+            _linkedHoverPartner = partner;
+        }
+
+        /// <summary>
+        /// Aplica un hover simulado por ratón sin re-propagar al botón enlazado (evita recursión).
+        /// </summary>
+        internal void SetExternalMouseHover(bool hovered)
+        {
+            if (_button != null && _button.interactable && !InputDeviceModeTracker.IsGamepadActive)
+            {
+                _motor.SetSimulatedHover(hovered);
+            }
+        }
+
         public void OnPointerEnter(PointerEventData eventData)
         {
             EnsureCached();
@@ -132,6 +154,11 @@ namespace CampusBusDriver.Runtime.UI.Components
 
             _motor.OnPointerEnter();
 
+            if (!InputDeviceModeTracker.IsGamepadActive)
+            {
+                _linkedHoverPartner?.SetExternalMouseHover(true);
+            }
+
             if (_audioSource != null && _hoverClip != null)
             {
                 _audioSource.PlayOneShot(_hoverClip, CareerManager.ActiveSfxVolume);
@@ -141,6 +168,7 @@ namespace CampusBusDriver.Runtime.UI.Components
         public void OnPointerExit(PointerEventData eventData)
         {
             _motor.OnPointerExit();
+            _linkedHoverPartner?.SetExternalMouseHover(false);
         }
 
         public void OnPointerDown(PointerEventData eventData)
