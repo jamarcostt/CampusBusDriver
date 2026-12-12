@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Passengers;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Coop;
 using CampusBusDriver.Runtime.NPCs;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
@@ -42,6 +44,8 @@ namespace CampusBusDriver.Runtime.Passengers
             public float Speed;
             public bool IsBoarding;
             public int StopIndex;
+            public BusController TargetBus;
+            public CoopPlayerSlot Slot;
         }
 
         [Header("Scene References")]
@@ -177,7 +181,7 @@ namespace CampusBusDriver.Runtime.Passengers
         {
             ResolveMissingReferences();
 
-            if (_sessionController == null || _sessionController.Passengers == null)
+            if (_sessionController == null)
             {
                 return;
             }
@@ -187,7 +191,6 @@ namespace CampusBusDriver.Runtime.Passengers
             StopZoneTrigger[] triggers = FindObjectsByType<StopZoneTrigger>();
             Array.Sort(triggers, (a, b) => a.StopIndex.CompareTo(b.StopIndex));
 
-            PassengerLedger ledger = _sessionController.Passengers;
             int routeStopCount = _sessionController.Route != null ? _sessionController.Route.StopCount : int.MaxValue;
 
             for (int t = 0; t < triggers.Length; t++)
@@ -206,7 +209,7 @@ namespace CampusBusDriver.Runtime.Passengers
                     continue;
                 }
 
-                int waitingCount = ledger.WaitingCountAt(stopIndex);
+                int waitingCount = _sessionController.GetWaitingCountAt(stopIndex);
                 var waitingList = new List<LowPolyNpcVisual>(waitingCount);
                 _waitingByStop[stopIndex] = waitingList;
 
@@ -235,14 +238,31 @@ namespace CampusBusDriver.Runtime.Passengers
             UpdateStopCulling();
         }
 
+        /// <summary>
+        /// Refresca la suscripcion y las colas visuales cuando la sesion pasa a cooperativo
+        /// tras haberse inicializado como individual.
+        /// </summary>
+        public void RefreshForCooperativeSession()
+        {
+            UnsubscribeSession();
+            ResolveMissingReferences();
+            SubscribeSession();
+            InitializeVisuals();
+        }
+
         private void UpdateStopCulling()
         {
-            if (_busController == null || _waitingByStop.Count == 0)
+            BusController player2Bus = _sessionController != null && _sessionController.CoopRig != null
+                ? _sessionController.CoopRig.Player2Bus
+                : null;
+
+            if ((_busController == null && player2Bus == null) || _waitingByStop.Count == 0)
             {
                 return;
             }
 
-            Vector3 busPos = _busController.transform.position;
+            Vector3 player1Pos = _busController != null ? _busController.transform.position : transform.position;
+            Vector3 player2Pos = player2Bus != null ? player2Bus.transform.position : player1Pos;
             float cullInSq = _stopCullDistanceMeters * _stopCullDistanceMeters;
             float cullOutDist = _stopCullDistanceMeters + 15f;
             float cullOutSq = cullOutDist * cullOutDist;
@@ -261,9 +281,20 @@ namespace CampusBusDriver.Runtime.Passengers
                     continue;
                 }
 
-                Vector3 delta = trigger.transform.position - busPos;
-                delta.y = 0f;
-                float distSq = delta.sqrMagnitude;
+                Vector3 stopPos = trigger.transform.position;
+                Vector3 delta1 = stopPos - player1Pos;
+                delta1.y = 0f;
+                float distSq = delta1.sqrMagnitude;
+                if (player2Bus != null)
+                {
+                    Vector3 delta2 = stopPos - player2Pos;
+                    delta2.y = 0f;
+                    float player2DistSq = delta2.sqrMagnitude;
+                    if (player2DistSq < distSq)
+                    {
+                        distSq = player2DistSq;
+                    }
+                }
 
                 bool wasVisible = !_stopVisibilityByStop.TryGetValue(stopIndex, out bool storedVisible) || storedVisible;
                 bool shouldBeVisible = wasVisible ? distSq <= cullOutSq : distSq <= cullInSq;
@@ -303,9 +334,11 @@ namespace CampusBusDriver.Runtime.Passengers
                     continue;
                 }
 
-                if (transit.IsBoarding && _busController != null)
+                BusController targetBus = transit.TargetBus != null ? transit.TargetBus : _busController;
+                if (transit.IsBoarding && targetBus != null)
                 {
-                    transit.TargetPosition = GetFrontDoorWorldPosition(transit.StopIndex);
+                    transit.TargetBus = targetBus;
+                    transit.TargetPosition = GetFrontDoorWorldPosition(transit.StopIndex, targetBus);
                     _activeTransits[i] = transit;
                 }
 
@@ -324,7 +357,7 @@ namespace CampusBusDriver.Runtime.Passengers
                 {
                     if (transit.IsBoarding)
                     {
-                        PlayPassengerBoardAudio();
+                        PlayPassengerBoardAudio(transit.Slot);
                     }
 
                     transit.Visual.SetMoving(false);
@@ -380,9 +413,137 @@ namespace CampusBusDriver.Runtime.Passengers
                     TargetPosition = targetPos,
                     Speed = walkSpeed,
                     IsBoarding = true,
-                    StopIndex = stopIndex
+                    StopIndex = stopIndex,
+                    TargetBus = _busController,
+                    Slot = CoopPlayerSlot.Player1
                 });
             }
+        }
+
+        private void HandlePlayerPassengersBoarded(CoopPlayerSlot slot, int stopIndex, BoardingResult result)
+        {
+            if (result.BoardedCount <= 0)
+            {
+                return;
+            }
+
+            BusController targetBus = _sessionController != null ? _sessionController.GetPlayerBus(slot) : null;
+            Vector3 targetPos = GetFrontDoorWorldPosition(stopIndex, targetBus);
+            float walkSpeed = GetPassengerWalkSpeed();
+
+            _waitingByStop.TryGetValue(stopIndex, out List<LowPolyNpcVisual> waitingList);
+
+            for (int i = 0; i < result.BoardedCount; i++)
+            {
+                LowPolyNpcVisual npc = null;
+                if (waitingList != null && waitingList.Count > 0)
+                {
+                    npc = waitingList[0];
+                    waitingList.RemoveAt(0);
+                }
+
+                if (npc == null)
+                {
+                    Vector3 spawnPos = GetStopSidewalkAnchor(stopIndex);
+                    npc = AcquireTransitNpc($"BoardNpc_S{stopIndex}_{slot}_{i}", spawnPos);
+                }
+
+                npc.gameObject.SetActive(true);
+                npc.SetKnockedDown(false);
+                npc.SetMoving(true);
+
+                _activeTransits.Add(new TransitNpc
+                {
+                    Visual = npc,
+                    TargetPosition = targetPos,
+                    Speed = walkSpeed,
+                    IsBoarding = true,
+                    StopIndex = stopIndex,
+                    TargetBus = targetBus,
+                    Slot = slot
+                });
+            }
+        }
+
+        private void HandlePlayerPassengersAlighted(CoopPlayerSlot slot, int stopIndex, AlightingResult result)
+        {
+            if (result.AlightedCount <= 0)
+            {
+                return;
+            }
+
+            BusController targetBus = _sessionController != null ? _sessionController.GetPlayerBus(slot) : null;
+            Vector3 spawnPos = GetRearDoorWorldPosition(stopIndex, targetBus);
+            Vector3 sidewalkAnchor = GetStopSidewalkAnchor(stopIndex);
+            Vector3 alongDir = GetStopAlongDirection(stopIndex);
+            float walkSpeed = GetPassengerWalkSpeed();
+
+            for (int i = 0; i < result.AlightedCount; i++)
+            {
+                float spread = (i - (result.AlightedCount - 1) * 0.5f) * 0.7f;
+                Vector3 targetPos = sidewalkAnchor + alongDir * spread;
+
+                LowPolyNpcVisual npc = AcquireTransitNpc($"AlightNpc_S{stopIndex}_{slot}_{i}", spawnPos);
+                npc.transform.position = spawnPos;
+                npc.SetKnockedDown(false);
+                npc.SetMoving(true);
+                npc.gameObject.SetActive(true);
+
+                _activeTransits.Add(new TransitNpc
+                {
+                    Visual = npc,
+                    TargetPosition = targetPos,
+                    Speed = walkSpeed,
+                    IsBoarding = false,
+                    StopIndex = stopIndex,
+                    TargetBus = targetBus,
+                    Slot = slot
+                });
+            }
+        }
+
+        private void HandleCoopStopWaveReplenished(CoopStopReplenishEvent replenishEvent)
+        {
+            if (replenishEvent.AddedCount <= 0)
+            {
+                return;
+            }
+
+            int stopIndex = replenishEvent.StopIndex;
+            if (!_triggersByStop.TryGetValue(stopIndex, out StopZoneTrigger trigger) || trigger == null)
+            {
+                return;
+            }
+
+            if (!_waitingByStop.TryGetValue(stopIndex, out List<LowPolyNpcVisual> waitingList) || waitingList == null)
+            {
+                waitingList = new List<LowPolyNpcVisual>();
+                _waitingByStop[stopIndex] = waitingList;
+            }
+
+            GetSidewalkBasis(trigger, out Vector3 anchor, out Vector3 outwardDir, out Vector3 alongDir);
+            Quaternion facingRoad = Quaternion.LookRotation(-outwardDir, Vector3.up);
+
+            const float spacing = 0.85f;
+            int startIndex = waitingList.Count;
+            int totalCount = startIndex + replenishEvent.AddedCount;
+            for (int i = 0; i < replenishEvent.AddedCount; i++)
+            {
+                int slotIndex = startIndex + i;
+                float lateralOffset = (slotIndex - (totalCount - 1) * 0.5f) * spacing;
+                float depthOffset = (slotIndex % 2 == 0) ? 0f : 0.40f;
+                Vector3 spawnPos = anchor + alongDir * lateralOffset + outwardDir * depthOffset;
+
+                LowPolyNpcVisual npc = AcquireTransitNpc($"WaveNpc_S{stopIndex}_{slotIndex}", spawnPos);
+                npc.transform.SetPositionAndRotation(spawnPos, facingRoad);
+                npc.SetMoving(false);
+                npc.SetKnockedDown(false);
+                npc.gameObject.SetActive(true);
+                waitingList.Add(npc);
+            }
+
+            _stopVisibilityByStop[stopIndex] = true;
+            UpdateStopCulling();
         }
 
         private void HandlePassengersAlighted(int stopIndex, AlightingResult result)
@@ -418,7 +579,7 @@ namespace CampusBusDriver.Runtime.Passengers
             }
         }
 
-        private void PlayPassengerBoardAudio()
+        private void PlayPassengerBoardAudio(CoopPlayerSlot slot)
         {
             if (!Application.isPlaying || _passengerBoardClip == null)
             {
@@ -432,6 +593,11 @@ namespace CampusBusDriver.Runtime.Passengers
                 _boardingAudioSource.loop = false;
                 _boardingAudioSource.spatialBlend = 0.25f;
             }
+
+            bool isCooperative = _sessionController != null && _sessionController.IsCooperativeMode;
+            _boardingAudioSource.panStereo = isCooperative
+                ? (slot == CoopPlayerSlot.Player2 ? CoopRuntimeRig.P2StereoPan : CoopRuntimeRig.P1StereoPan)
+                : 0f;
 
             _boardingAudioSource.PlayOneShot(_passengerBoardClip, _passengerBoardVolume * CareerManager.ActiveSfxVolume);
         }
@@ -464,8 +630,19 @@ namespace CampusBusDriver.Runtime.Passengers
             }
 
             _sessionController.OnShiftStarted += HandleShiftStarted;
-            _sessionController.OnPassengersBoarded += HandlePassengersBoarded;
-            _sessionController.OnPassengersAlighted += HandlePassengersAlighted;
+
+            if (_sessionController.IsCooperativeMode)
+            {
+                _sessionController.OnPlayerPassengersBoarded += HandlePlayerPassengersBoarded;
+                _sessionController.OnPlayerPassengersAlighted += HandlePlayerPassengersAlighted;
+                _sessionController.OnCoopStopWaveReplenished += HandleCoopStopWaveReplenished;
+            }
+            else
+            {
+                _sessionController.OnPassengersBoarded += HandlePassengersBoarded;
+                _sessionController.OnPassengersAlighted += HandlePassengersAlighted;
+            }
+
             _isSubscribed = true;
         }
 
@@ -480,6 +657,9 @@ namespace CampusBusDriver.Runtime.Passengers
             _sessionController.OnShiftStarted -= HandleShiftStarted;
             _sessionController.OnPassengersBoarded -= HandlePassengersBoarded;
             _sessionController.OnPassengersAlighted -= HandlePassengersAlighted;
+            _sessionController.OnPlayerPassengersBoarded -= HandlePlayerPassengersBoarded;
+            _sessionController.OnPlayerPassengersAlighted -= HandlePlayerPassengersAlighted;
+            _sessionController.OnCoopStopWaveReplenished -= HandleCoopStopWaveReplenished;
             _isSubscribed = false;
         }
 
@@ -569,21 +749,27 @@ namespace CampusBusDriver.Runtime.Passengers
             }
         }
 
-        private Vector3 GetFrontDoorWorldPosition(int stopIndex)
+        private Vector3 GetFrontDoorWorldPosition(int stopIndex) =>
+            GetFrontDoorWorldPosition(stopIndex, _busController);
+
+        private Vector3 GetFrontDoorWorldPosition(int stopIndex, BusController bus)
         {
-            if (_busController != null)
+            if (bus != null)
             {
-                return _busController.transform.TransformPoint(FrontDoorLocalPoint);
+                return bus.transform.TransformPoint(FrontDoorLocalPoint);
             }
 
             return GetStopSidewalkAnchor(stopIndex);
         }
 
-        private Vector3 GetRearDoorWorldPosition(int stopIndex)
+        private Vector3 GetRearDoorWorldPosition(int stopIndex) =>
+            GetRearDoorWorldPosition(stopIndex, _busController);
+
+        private Vector3 GetRearDoorWorldPosition(int stopIndex, BusController bus)
         {
-            if (_busController != null)
+            if (bus != null)
             {
-                return _busController.transform.TransformPoint(RearDoorLocalPoint);
+                return bus.transform.TransformPoint(RearDoorLocalPoint);
             }
 
             return GetStopSidewalkAnchor(stopIndex);

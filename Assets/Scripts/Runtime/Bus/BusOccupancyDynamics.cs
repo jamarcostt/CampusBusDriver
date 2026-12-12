@@ -88,6 +88,16 @@ namespace CampusBusDriver.Runtime.Bus
         }
 
         /// <summary>
+        /// Enlaza el controlador del autobús del clon cooperativo y reaplica los modificadores activos.
+        /// </summary>
+        public void SetBusController(BusController controller)
+        {
+            _busController = controller;
+            EnsureInitialized();
+            PushUpgradeModifiers(ComputeLoadRatio());
+        }
+
+        /// <summary>
         /// Activa los modificadores de mejoras económicas (ECO-05..ECO-07) y los aplica de inmediato al controlador del autobús.
         /// </summary>
         public void SetUpgradeModifiers(AppliedUpgradeModifiers modifiers)

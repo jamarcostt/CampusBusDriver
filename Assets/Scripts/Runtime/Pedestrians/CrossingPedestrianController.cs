@@ -281,7 +281,7 @@ namespace CampusBusDriver.Runtime.Pedestrians
 
             if (_model.TryRegisterRunOver(bus.CurrentSpeedKmh))
             {
-                _sessionController?.RecordPedestrianRunOver($"Atropello en {gameObject.name}");
+                _sessionController?.RecordPedestrianRunOverForBus(bus, $"Atropello en {gameObject.name}");
                 SyncTransformAndVisual();
                 return true;
             }

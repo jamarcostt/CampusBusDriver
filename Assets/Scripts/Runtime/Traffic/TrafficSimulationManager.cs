@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Pedestrians;
@@ -7,6 +8,7 @@ using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Traffic;
 using CampusBusDriver.Core.Traffic.Simulation;
 using CampusBusDriver.Runtime.Bus;
+using CampusBusDriver.Runtime.Coop;
 using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Session;
 using UnityEngine;
@@ -66,16 +68,20 @@ namespace CampusBusDriver.Runtime.Traffic
         private readonly List<CrosswalkZone> _crosswalkZones = new List<CrosswalkZone>(16);
         private readonly List<TrafficObstacleSnapshot> _combinedObstacles = new List<TrafficObstacleSnapshot>(96);
         private readonly Plane[] _frustumPlanes = new Plane[6];
+        private readonly Plane[] _frustumPlanesP2 = new Plane[6];
 
         private TrafficSimulationStepCoordinator _coordinator;
         private TrafficSimulationTuning _baseTuning;
         private ITrafficRandom _rng;
         private Func<TrafficPoint3, bool> _visibilityPredicate;
         private ShiftSessionController _subscribedSession;
+        private BusController _secondaryBusController;
+        private UnityEngine.Camera _secondaryCamera;
         private int _nextVehicleId = 1;
         private int _currentTick;
         private int _lastFrustumFrame = -1;
         private bool _hasValidFrustum;
+        private bool _hasValidFrustumP2;
 
         public bool IsInitialized { get; private set; }
         public int ActiveVehicleCount => _activeAgents.Count;
@@ -136,6 +142,8 @@ namespace CampusBusDriver.Runtime.Traffic
             {
                 _mainCamera = UnityEngine.Camera.main;
             }
+
+            ResolveSecondaryParticipant();
 
             if (_poolContainer == null)
             {
@@ -289,6 +297,33 @@ namespace CampusBusDriver.Runtime.Traffic
         }
 
         /// <summary>
+        /// Enlaza manualmente el segundo participante cooperativo (autobus y camara) para pruebas en EditMode.
+        /// </summary>
+        public void SetSecondaryParticipantForTest(BusController bus, UnityEngine.Camera camera)
+        {
+            _secondaryBusController = bus;
+            _secondaryCamera = camera;
+            _hasValidFrustumP2 = false;
+            _lastFrustumFrame = -1;
+        }
+
+        private void ResolveSecondaryParticipant()
+        {
+            CoopRuntimeRig rig = _sessionController != null ? _sessionController.CoopRig : null;
+            if (rig == null)
+            {
+                _secondaryBusController = null;
+                _secondaryCamera = null;
+                return;
+            }
+
+            _secondaryBusController = rig.Player2Bus;
+            _secondaryCamera = rig.Player2Camera != null
+                ? rig.Player2Camera.GetComponent<UnityEngine.Camera>()
+                : null;
+        }
+
+        /// <summary>
         /// Configura referencias y parámetros programáticamente para pruebas deterministas en EditMode.
         /// </summary>
         public void ConfigureForTest(
@@ -339,17 +374,20 @@ namespace CampusBusDriver.Runtime.Traffic
             }
 
             _currentTick++;
+            ResolveSecondaryParticipant();
             UpdateFrustumPlanes();
             SyncActiveAgentsPhysicalSpeed();
 
             TrafficBusSnapshot busSnapshot = BuildBusSnapshot();
-            RefreshCombinedObstacles(busSnapshot);
+            TrafficBusSnapshot secondaryBusSnapshot = BuildSecondaryBusSnapshot();
+            RefreshCombinedObstacles(busSnapshot, secondaryBusSnapshot);
             int availableForCap = Mathf.Max(0, _coordinator.Tuning.MaxActiveVehicles - _activeAgents.Count);
             int availableSlots = Mathf.Min(_pool.AvailableCount, availableForCap);
 
             _coordinator.Step(
                 _activeStates,
                 busSnapshot,
+                secondaryBusSnapshot,
                 _combinedObstacles,
                 _rng,
                 fixedDeltaTime,
@@ -377,9 +415,7 @@ namespace CampusBusDriver.Runtime.Traffic
                     continue;
                 }
 
-                float distToBus = busSnapshot.IsValid
-                    ? TrafficPoint3.DistanceXZ(agent.State.Position, busSnapshot.Position)
-                    : 0f;
+                float distToBus = ResolveNearestBusDistance(agent.State.Position, busSnapshot, secondaryBusSnapshot);
 
                 agent.ApplyDriveStep(
                     agent.State.CachedCommand,
@@ -507,6 +543,78 @@ namespace CampusBusDriver.Runtime.Traffic
                 isStopped: _busController.IsStopped);
         }
 
+        private TrafficBusSnapshot BuildSecondaryBusSnapshot()
+        {
+            if (_secondaryBusController == null)
+            {
+                return TrafficBusSnapshot.Invalid;
+            }
+
+            Transform busTransform = _secondaryBusController.transform;
+            Vector3 pos = busTransform.position;
+            Vector3 fwd = busTransform.forward;
+            float speedMps = _secondaryBusController.CurrentSpeedKmh / 3.6f;
+
+            return new TrafficBusSnapshot(
+                isValid: true,
+                position: new TrafficPoint3(pos.x, pos.y, pos.z),
+                forwardXZ: new TrafficPoint3(fwd.x, 0f, fwd.z),
+                speedMps: speedMps,
+                isStopped: _secondaryBusController.IsStopped);
+        }
+
+        private static float ResolveNearestBusDistance(
+            TrafficPoint3 position,
+            TrafficBusSnapshot bus,
+            TrafficBusSnapshot secondaryBus)
+        {
+            float nearest = float.MaxValue;
+
+            if (bus.IsValid)
+            {
+                nearest = TrafficPoint3.DistanceXZ(position, bus.Position);
+            }
+
+            if (secondaryBus.IsValid)
+            {
+                float secondaryDistance = TrafficPoint3.DistanceXZ(position, secondaryBus.Position);
+                if (secondaryDistance < nearest)
+                {
+                    nearest = secondaryDistance;
+                }
+            }
+
+            return nearest == float.MaxValue ? 0f : nearest;
+        }
+
+        private static float ResolveNearestBusDistanceSq(
+            Vector3 position,
+            TrafficBusSnapshot bus,
+            TrafficBusSnapshot secondaryBus)
+        {
+            float nearest = float.MaxValue;
+
+            if (bus.IsValid)
+            {
+                float dx = position.x - bus.Position.X;
+                float dz = position.z - bus.Position.Z;
+                nearest = (dx * dx) + (dz * dz);
+            }
+
+            if (secondaryBus.IsValid)
+            {
+                float dx = position.x - secondaryBus.Position.X;
+                float dz = position.z - secondaryBus.Position.Z;
+                float secondaryDistSq = (dx * dx) + (dz * dz);
+                if (secondaryDistSq < nearest)
+                {
+                    nearest = secondaryDistSq;
+                }
+            }
+
+            return nearest;
+        }
+
         private void UpdateFrustumPlanes()
         {
             int currentFrame = Time.frameCount;
@@ -531,17 +639,28 @@ namespace CampusBusDriver.Runtime.Traffic
             {
                 _hasValidFrustum = false;
             }
+
+            if (_secondaryCamera != null && _secondaryCamera.enabled)
+            {
+                GeometryUtility.CalculateFrustumPlanes(_secondaryCamera, _frustumPlanesP2);
+                _hasValidFrustumP2 = true;
+            }
+            else
+            {
+                _hasValidFrustumP2 = false;
+            }
         }
 
         private bool IsPointVisibleToCamera(TrafficPoint3 point)
         {
-            if (!_hasValidFrustum)
+            Bounds bounds = new Bounds(new Vector3(point.X, point.Y + 0.75f, point.Z), new Vector3(2.2f, 1.6f, 4.5f));
+
+            if (_hasValidFrustum && GeometryUtility.TestPlanesAABB(_frustumPlanes, bounds))
             {
-                return false;
+                return true;
             }
 
-            Bounds bounds = new Bounds(new Vector3(point.X, point.Y + 0.75f, point.Z), new Vector3(2.2f, 1.6f, 4.5f));
-            return GeometryUtility.TestPlanesAABB(_frustumPlanes, bounds);
+            return _hasValidFrustumP2 && GeometryUtility.TestPlanesAABB(_frustumPlanesP2, bounds);
         }
 
         private void SubscribeSessionEvents()
@@ -555,6 +674,8 @@ namespace CampusBusDriver.Runtime.Traffic
             _sessionController.OnBusRepositioned += HandleBusRepositioned;
             _sessionController.OnDailyEventSelected += HandleDailyEventSelected;
             _sessionController.OnHornTriggered += HandleBusHornTriggered;
+            _sessionController.OnPlayerHornTriggered += HandlePlayerBusHornTriggered;
+            _sessionController.OnPlayerBusRepositioned += HandlePlayerBusRepositioned;
             _subscribedSession = _sessionController;
         }
 
@@ -568,6 +689,8 @@ namespace CampusBusDriver.Runtime.Traffic
             _subscribedSession.OnBusRepositioned -= HandleBusRepositioned;
             _subscribedSession.OnDailyEventSelected -= HandleDailyEventSelected;
             _subscribedSession.OnHornTriggered -= HandleBusHornTriggered;
+            _subscribedSession.OnPlayerHornTriggered -= HandlePlayerBusHornTriggered;
+            _subscribedSession.OnPlayerBusRepositioned -= HandlePlayerBusRepositioned;
             _subscribedSession = null;
         }
 
@@ -620,6 +743,28 @@ namespace CampusBusDriver.Runtime.Traffic
             int hornUpgradeLevel = _sessionController != null ? _sessionController.HornUpgradeLevel : 0;
 
             HandleBusHornAt(busPos, busForwardXZ, busSpeedMps, hornUpgradeLevel);
+        }
+
+        private void HandlePlayerBusHornTriggered(CoopPlayerSlot slot, BusController bus)
+        {
+            if (bus == null || ReferenceEquals(bus, _busController))
+            {
+                return;
+            }
+
+            Transform busTransform = bus.transform;
+            Vector3 busPos = busTransform.position;
+            Vector3 busForwardXZ = busTransform.forward;
+            float busSpeedMps = bus.CurrentSpeedKmh / 3.6f;
+            int hornUpgradeLevel = _sessionController != null ? _sessionController.HornUpgradeLevel : 0;
+
+            HandleBusHornAt(busPos, busForwardXZ, busSpeedMps, hornUpgradeLevel);
+        }
+
+        private void HandlePlayerBusRepositioned(CoopPlayerSlot slot, Vector3 targetPos, RepositionTarget _)
+        {
+            float clearRadius = _coordinator != null ? _coordinator.Tuning.RepositionClearRadiusMeters : 15f;
+            ClearVehiclesNearPosition(targetPos, clearRadius);
         }
 
         /// <summary>
@@ -691,7 +836,7 @@ namespace CampusBusDriver.Runtime.Traffic
             _coordinator.UpdateTuning(modifiedTuning);
         }
 
-        private void RefreshCombinedObstacles(TrafficBusSnapshot bus)
+        private void RefreshCombinedObstacles(TrafficBusSnapshot bus, TrafficBusSnapshot secondaryBus)
         {
             _combinedObstacles.Clear();
             for (int i = 0; i < _externalObstacles.Count; i++)
@@ -713,6 +858,7 @@ namespace CampusBusDriver.Runtime.Traffic
             float radiusSq = _pedestrianDetectionRadiusMeters * _pedestrianDetectionRadiusMeters;
             float zoneRadius = _pedestrianDetectionRadiusMeters + 35f;
             float zoneRadiusSq = zoneRadius * zoneRadius;
+            bool hasAnyBus = bus.IsValid || secondaryBus.IsValid;
 
             for (int z = 0; z < _crosswalkZones.Count; z++)
             {
@@ -728,12 +874,10 @@ namespace CampusBusDriver.Runtime.Traffic
                     continue;
                 }
 
-                if (bus.IsValid)
+                if (hasAnyBus)
                 {
-                    Vector3 zonePos = zone.transform.position;
-                    float zdx = zonePos.x - bus.Position.X;
-                    float zdz = zonePos.z - bus.Position.Z;
-                    if ((zdx * zdx) + (zdz * zdz) > zoneRadiusSq)
+                    float zoneDistSq = ResolveNearestBusDistanceSq(zone.transform.position, bus, secondaryBus);
+                    if (zoneDistSq > zoneRadiusSq)
                     {
                         continue;
                     }
@@ -748,11 +892,10 @@ namespace CampusBusDriver.Runtime.Traffic
                     }
 
                     Vector3 pedPos = ped.transform.position;
-                    if (bus.IsValid)
+                    if (hasAnyBus)
                     {
-                        float dx = pedPos.x - bus.Position.X;
-                        float dz = pedPos.z - bus.Position.Z;
-                        if ((dx * dx) + (dz * dz) > radiusSq)
+                        float pedDistSq = ResolveNearestBusDistanceSq(pedPos, bus, secondaryBus);
+                        if (pedDistSq > radiusSq)
                         {
                             continue;
                         }
