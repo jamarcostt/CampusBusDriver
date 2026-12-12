@@ -124,7 +124,7 @@ namespace CampusBusDriver.Core.Tuning
             yellowThreshold: 50.0,
             redThreshold: 80.0,
             hornIncrease: 4.0,
-            speedingIncreasePerSecond: 0.8,
+            speedingIncreasePerSecond: 0.35,
             collisionIncrease: 10.0,
             pedestrianRunOverIncrease: 30.0,
             comfortReductionPerLevel: 0.10,

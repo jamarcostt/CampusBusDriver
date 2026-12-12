@@ -43,6 +43,12 @@ namespace CampusBusDriver.Core.Tuning
         /// <summary>Ratio mínimo de tiempo restante para obtener el 100 % de la bonificación temporal.</summary>
         public double FullBonusRemainingRatio { get; }
 
+        /// <summary>Intervalo en minutos de reloj de juego en zona verde para ganar bonificación de calma.</summary>
+        public double CalmGreenIntervalGameMinutes { get; }
+
+        /// <summary>Puntos de reputación recuperados por cada intervalo en zona verde.</summary>
+        public double CalmGreenBonusPoints { get; }
+
         /// <summary>
         /// Crea la configuración de reputación validando los rangos.
         /// </summary>
@@ -58,7 +64,9 @@ namespace CampusBusDriver.Core.Tuning
             double maxReputation,
             double abandonPenalty,
             double maxTimeBonusPoints = 3.0,
-            double fullBonusRemainingRatio = 0.25)
+            double fullBonusRemainingRatio = 0.25,
+            double calmGreenIntervalGameMinutes = 10.0,
+            double calmGreenBonusPoints = 0.5)
         {
             if (shortfallPenaltyPoints < 0)
             {
@@ -117,6 +125,8 @@ namespace CampusBusDriver.Core.Tuning
             AbandonPenalty = abandonPenalty;
             MaxTimeBonusPoints = maxTimeBonusPoints;
             FullBonusRemainingRatio = fullBonusRemainingRatio;
+            CalmGreenIntervalGameMinutes = calmGreenIntervalGameMinutes > 0.0 ? calmGreenIntervalGameMinutes : 10.0;
+            CalmGreenBonusPoints = calmGreenBonusPoints >= 0.0 ? calmGreenBonusPoints : 0.0;
         }
 
         /// <summary>Valores por defecto definidos en la especificación.</summary>
@@ -125,13 +135,15 @@ namespace CampusBusDriver.Core.Tuning
             objectiveMetBaseBonus: 6.0,
             extraBonusPerExtraRatio: 12.0,
             maxExtraRatio: 0.50,
-            minShiftDelta: -12.0,
+            minShiftDelta: -10.0,
             maxShiftDelta: 12.0,
             initialReputation: 50.0,
             minReputation: 0.0,
             maxReputation: 100.0,
             abandonPenalty: 5.0,
             maxTimeBonusPoints: 3.0,
-            fullBonusRemainingRatio: 0.25);
+            fullBonusRemainingRatio: 0.25,
+            calmGreenIntervalGameMinutes: 10.0,
+            calmGreenBonusPoints: 0.5);
     }
 }

@@ -213,6 +213,9 @@ namespace CampusBusDriver.Runtime.Session
         private float _lastSpeedLimitResolveTime = float.NegativeInfinity;
         private bool _hasResolvedSpeedLimitOnce;
         private double _cachedLiveReputationDelta;
+        private double _greenStressGameMinutes;
+        private double _calmDrivingReputationBonus;
+        private double _lastCalmCheckElapsedGameMinutes;
         private int _cachedRepPassengers = -1;
         private IncidentTally _cachedRepIncidents;
         private bool _cachedRepRouteCompleted;
@@ -535,7 +538,8 @@ namespace CampusBusDriver.Runtime.Session
                     eventDelta,
                     routeCompleted: _completedRouteEarly,
                     remainingGameMinutes: remainingGameMinutes,
-                    totalShiftGameMinutes: totalShiftGameMinutes);
+                    totalShiftGameMinutes: totalShiftGameMinutes,
+                    calmDrivingBonus: _calmDrivingReputationBonus);
 
                 _cachedLiveReputationDelta = ReputationEngine.EvaluateInProgressDelta(inputs, _gameplayTuning);
                 return _cachedLiveReputationDelta;
@@ -564,7 +568,8 @@ namespace CampusBusDriver.Runtime.Session
                 ActiveDailyEvent.ReputationDelta,
                 routeCompleted: _coopRouteCoordinator != null && _coopRouteCoordinator.BothCyclesCompleted,
                 remainingGameMinutes: _shiftClock != null ? _shiftClock.RemainingGameMinutes : 0.0,
-                totalShiftGameMinutes: _shiftClock != null ? _shiftClock.Schedule.DurationGameMinutes : 0.0);
+                totalShiftGameMinutes: _shiftClock != null ? _shiftClock.Schedule.DurationGameMinutes : 0.0,
+                calmDrivingBonus: _calmDrivingReputationBonus);
 
             return ReputationEngine.EvaluateInProgressDelta(inputs, _gameplayTuning);
         }
@@ -658,6 +663,9 @@ namespace CampusBusDriver.Runtime.Session
 
         /// <summary>Evento emitido al calcularse los ingresos económicos al terminar o abandonar el turno.</summary>
         public event Action<ShiftEarningsResult> OnShiftEarningsCalculated;
+
+        /// <summary>Bonificación acumulada de reputación por mantener el estrés en zona verde cada 10 min de juego.</summary>
+        public double CalmDrivingReputationBonus => _calmDrivingReputationBonus;
 
         /// <summary>Evento emitido justo antes de teletransportar el autobús a la última parada o inicio.</summary>
         public event Action<Vector3, RepositionTarget> OnBusRepositioned;
@@ -1488,6 +1496,7 @@ namespace CampusBusDriver.Runtime.Session
             }
 
             UpdateCoopPlayer(_player2State, deltaTime);
+            UpdateCalmDrivingReputationBonus();
         }
 
         private void UpdateCoopPlayer(CoopPlayerRuntimeState state, float deltaTime)
@@ -1890,7 +1899,8 @@ namespace CampusBusDriver.Runtime.Session
                 ActiveDailyEvent.ReputationDelta,
                 routeCompleted: routeCompleted,
                 remainingGameMinutes: _shiftClock.RemainingGameMinutes,
-                totalShiftGameMinutes: _shiftClock.Schedule.DurationGameMinutes);
+                totalShiftGameMinutes: _shiftClock.Schedule.DurationGameMinutes,
+                calmDrivingBonus: _calmDrivingReputationBonus);
 
             LastShiftStarsEarned = ShiftStarRatingCalculator.CalculateStars(
                 routeCompleted,
@@ -2152,6 +2162,9 @@ namespace CampusBusDriver.Runtime.Session
             _shiftClock = new ShiftClock(activeSchedule, _gameplayTuning.Shift.GameMinutesPerRealSecond);
             _hasReachedReturnLeg = false;
             _completedRouteEarly = false;
+            _greenStressGameMinutes = 0.0;
+            _calmDrivingReputationBonus = 0.0;
+            _lastCalmCheckElapsedGameMinutes = 0.0;
             _returnClosureAwaitingFinish = false;
             _returnClosureDwellSeconds = 0f;
             _lastPassedStopIndex = -1;
@@ -2761,6 +2774,7 @@ namespace CampusBusDriver.Runtime.Session
 
             UpdatePassengerExchange(Time.deltaTime);
             UpdatePlayAreaBoundaryGuard(Time.deltaTime);
+            UpdateCalmDrivingReputationBonus();
 
             if (IsBusInAnyStopZone)
             {
@@ -3132,7 +3146,8 @@ namespace CampusBusDriver.Runtime.Session
                 ActiveDailyEvent.ReputationDelta,
                 routeCompleted: _completedRouteEarly,
                 remainingGameMinutes: _shiftClock.RemainingGameMinutes,
-                totalShiftGameMinutes: _shiftClock.Schedule.DurationGameMinutes);
+                totalShiftGameMinutes: _shiftClock.Schedule.DurationGameMinutes,
+                calmDrivingBonus: _calmDrivingReputationBonus);
 
             LastShiftStarsEarned = ShiftStarRatingCalculator.CalculateStars(
                 _completedRouteEarly,
@@ -3639,6 +3654,56 @@ namespace CampusBusDriver.Runtime.Session
             }
 
             return target;
+        }
+
+        private void UpdateCalmDrivingReputationBonus()
+        {
+            if (_shiftClock == null || !IsShiftActive || _gameplayTuning == null)
+            {
+                return;
+            }
+
+            double elapsed = _shiftClock.ElapsedGameMinutes;
+            double deltaGameMinutes = elapsed - _lastCalmCheckElapsedGameMinutes;
+            _lastCalmCheckElapsedGameMinutes = elapsed;
+
+            if (deltaGameMinutes <= 0.0)
+            {
+                return;
+            }
+
+            bool allGreen;
+            if (IsCooperativeMode)
+            {
+                allGreen = _player1State?.StressMeter != null &&
+                           _player2State?.StressMeter != null &&
+                           _player1State.StressMeter.Zone == StressThresholdZone.Green &&
+                           _player2State.StressMeter.Zone == StressThresholdZone.Green;
+            }
+            else
+            {
+                allGreen = _stressMeter != null && _stressMeter.Zone == StressThresholdZone.Green;
+            }
+
+            if (!allGreen)
+            {
+                _greenStressGameMinutes = 0.0;
+                return;
+            }
+
+            double interval = _gameplayTuning.Reputation.CalmGreenIntervalGameMinutes;
+            double bonusPerInterval = _gameplayTuning.Reputation.CalmGreenBonusPoints;
+            if (interval <= 0.0 || bonusPerInterval <= 0.0)
+            {
+                return;
+            }
+
+            _greenStressGameMinutes += deltaGameMinutes;
+            while (_greenStressGameMinutes >= interval)
+            {
+                _greenStressGameMinutes -= interval;
+                _calmDrivingReputationBonus += bonusPerInterval;
+            }
         }
 
         private void UpdatePlayAreaBoundaryGuard(float deltaTime)

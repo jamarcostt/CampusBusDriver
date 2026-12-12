@@ -78,8 +78,9 @@ namespace CampusBusDriver.Core.Reputation
                 inputs.RemainingGameMinutes,
                 inputs.TotalShiftGameMinutes,
                 _reputationTuning);
+            double calmDriving = inputs.CalmDrivingBonus;
 
-            double raw = passenger + incident + stress + dailyEvent + timeBonus;
+            double raw = passenger + incident + stress + dailyEvent + timeBonus + calmDriving;
 
             double clamped = Clamp(raw, _reputationTuning.MinShiftDelta, _reputationTuning.MaxShiftDelta);
 
@@ -97,7 +98,8 @@ namespace CampusBusDriver.Core.Reputation
                 raw,
                 clamped,
                 previous,
-                newReputation);
+                newReputation,
+                calmDriving);
         }
 
         /// <summary>
@@ -146,7 +148,7 @@ namespace CampusBusDriver.Core.Reputation
                     tuning.Reputation)
                 : 0.0;
 
-            double raw = passenger + incident + stress + dailyEvent + timeBonus;
+            double raw = passenger + incident + stress + dailyEvent + timeBonus + inputs.CalmDrivingBonus;
             return Clamp(raw, tuning.Reputation.MinShiftDelta, tuning.Reputation.MaxShiftDelta);
         }
 
