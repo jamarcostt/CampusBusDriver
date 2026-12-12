@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using CampusBusDriver.Core.Coop;
+using CampusBusDriver.Core.Coop.Lan;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Input;
+using CampusBusDriver.Runtime.Net;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.Stops;
@@ -56,6 +58,30 @@ namespace CampusBusDriver.Runtime.Coop
 
         /// <summary>Indica si el rig se encuentra en modo cooperativo activo.</summary>
         public bool IsCooperative => _isCooperative;
+
+        /// <summary>Variante cooperativa activa (individual, pantalla dividida o red local).</summary>
+        public CoopPlayVariant ActiveVariant { get; private set; } = CoopPlayVariant.None;
+
+        /// <summary>Indica si la cooperacion se resuelve por red local.</summary>
+        public bool IsLanMode =>
+            ActiveVariant == CoopPlayVariant.LanHost || ActiveVariant == CoopPlayVariant.LanClient;
+
+        /// <summary>Franja del jugador local en la sesion.</summary>
+        public CoopPlayerSlot LocalPlayerSlot { get; private set; } = CoopPlayerSlot.Player1;
+
+        /// <summary>Franja del jugador remoto en la sesion.</summary>
+        public CoopPlayerSlot RemotePlayerSlot => LocalPlayerSlot == CoopPlayerSlot.Player1
+            ? CoopPlayerSlot.Player2
+            : CoopPlayerSlot.Player1;
+
+        /// <summary>Autobus controlado localmente.</summary>
+        public BusController LocalBus { get; private set; }
+
+        /// <summary>Autobus remoto representado como proxy.</summary>
+        public BusController RemoteBus { get; private set; }
+
+        /// <summary>Interpolador del autobus remoto, si existe.</summary>
+        public LanRemoteBusInterpolator RemoteBusInterpolator { get; private set; }
 
         /// <summary>Plan de asignación de dispositivos resuelto para la sesión.</summary>
         public CoopInputAssignmentPlan AssignmentPlan => _assignmentPlan;
@@ -132,6 +158,11 @@ namespace CampusBusDriver.Runtime.Coop
             if (player1Bus == null)
             {
                 _isCooperative = false;
+                ActiveVariant = CoopPlayVariant.None;
+                LocalPlayerSlot = CoopPlayerSlot.Player1;
+                LocalBus = null;
+                RemoteBus = null;
+                RemoteBusInterpolator = null;
                 return false;
             }
 
@@ -149,6 +180,11 @@ namespace CampusBusDriver.Runtime.Coop
             {
                 ApplySinglePlayerSetup(player1Bus);
                 _isCooperative = false;
+                ActiveVariant = CoopPlayVariant.None;
+                LocalPlayerSlot = CoopPlayerSlot.Player1;
+                LocalBus = player1Bus;
+                RemoteBus = null;
+                RemoteBusInterpolator = null;
                 return false;
             }
 
@@ -160,7 +196,245 @@ namespace CampusBusDriver.Runtime.Coop
             pauseMenu?.ConfigureCoopParticipants(plan, _player2Camera, _player2Input);
 
             _isCooperative = true;
+            ActiveVariant = CoopPlayVariant.SplitScreen;
+            LocalPlayerSlot = CoopPlayerSlot.Player1;
+            LocalBus = player1Bus;
+            RemoteBus = _player2Bus;
+            RemoteBusInterpolator = null;
             return true;
+        }
+
+        /// <summary>
+        /// Inicializa el rig para una jornada cooperativa por red local, sin mando local obligatorio
+        /// y sin segunda camara de pantalla dividida.
+        /// </summary>
+        public bool InitializeForLanSession(
+            ShiftSessionController session,
+            CoopPlayVariant variant,
+            LanLobbyStateSnapshot lobbyState)
+        {
+            if (session == null ||
+                (variant != CoopPlayVariant.LanHost && variant != CoopPlayVariant.LanClient))
+            {
+                return false;
+            }
+
+            BusController player1Bus = session.BusController;
+            if (player1Bus == null)
+            {
+                return false;
+            }
+
+            _session = session;
+            _requestedMode = SessionPlayMode.Cooperative;
+            _gamepadsProvider = null;
+            ClearPlayer2Rig();
+
+            Player1Input = session.InputReader != null
+                ? session.InputReader
+                : player1Bus.GetComponent<BusInputReader>();
+            Player1Camera = session.CameraFollow;
+
+            SpawnLanPlayer2(player1Bus);
+
+            if (_player2Bus == null)
+            {
+                _isCooperative = false;
+                ActiveVariant = CoopPlayVariant.None;
+                return false;
+            }
+
+            if (Player1Camera != null)
+            {
+                Player1Camera.ClearCoopAssignment();
+                UnityEngine.Camera player1CameraComponent = Player1Camera.GetComponent<UnityEngine.Camera>();
+                if (player1CameraComponent != null)
+                {
+                    player1CameraComponent.rect = new Rect(0f, 0f, 1f, 1f);
+                }
+            }
+
+            if (variant == CoopPlayVariant.LanHost)
+            {
+                LocalPlayerSlot = CoopPlayerSlot.Player1;
+                LocalBus = player1Bus;
+                RemoteBus = _player2Bus;
+
+                Player1Input?.ClearCoopAssignment();
+                if (Player1Camera != null)
+                {
+                    Player1Camera.Target = player1Bus.transform;
+                }
+
+                _player2Bus.SetRemoteProxyMode(true);
+                _player2DoorController?.SetRemoteProxyMode(true);
+                RemoteBusInterpolator = EnsureRemoteInterpolator(
+                    _player2Bus,
+                    CoopPlayerSlot.Player2,
+                    _player2DoorController);
+                ApplyRemoteCosmeticsFromDto(_player2CosmeticsVisualizer, lobbyState.GuestLoadout);
+            }
+            else
+            {
+                LocalPlayerSlot = CoopPlayerSlot.Player2;
+                LocalBus = _player2Bus;
+                RemoteBus = player1Bus;
+
+                _player2Input?.ClearCoopAssignment();
+                ApplyPlayer2Progression();
+
+                if (Player1Camera != null)
+                {
+                    Player1Camera.Target = _player2Bus.transform;
+                    Player1Camera.SnapToTarget();
+                }
+
+                player1Bus.SetRemoteProxyMode(true);
+                session.DoorController?.SetRemoteProxyMode(true);
+                RemoteBusInterpolator = EnsureRemoteInterpolator(
+                    player1Bus,
+                    CoopPlayerSlot.Player1,
+                    session.DoorController);
+                ApplyRemoteCosmeticsFromDto(
+                    session.CosmeticsVisualizer != null
+                        ? session.CosmeticsVisualizer
+                        : player1Bus.GetComponent<BusCosmeticsVisualizer>(),
+                    lobbyState.HostLoadout);
+            }
+
+            ConfigureLanAudioForVariant(variant, player1Bus, session);
+
+            _isCooperative = true;
+            ActiveVariant = variant;
+            return true;
+        }
+
+        private void ConfigureLanAudioForVariant(
+            CoopPlayVariant variant,
+            BusController player1Bus,
+            ShiftSessionController session)
+        {
+            BusController localBus;
+            BusController remoteBus;
+            BusDoorController localDoor;
+            BusDoorController remoteDoor;
+            BusCollisionMonitor localCollision;
+            BusCollisionMonitor remoteCollision;
+
+            if (variant == CoopPlayVariant.LanHost)
+            {
+                localBus = player1Bus;
+                remoteBus = _player2Bus;
+                localDoor = session.DoorController;
+                remoteDoor = _player2DoorController;
+                localCollision = session.CollisionMonitor;
+                remoteCollision = _player2CollisionMonitor;
+            }
+            else
+            {
+                localBus = _player2Bus;
+                remoteBus = player1Bus;
+                localDoor = _player2DoorController;
+                remoteDoor = session.DoorController;
+                localCollision = _player2CollisionMonitor;
+                remoteCollision = session.CollisionMonitor;
+            }
+
+            if (localBus != null)
+            {
+                localBus.ConfigureCoopAudio(0f, false, 1f);
+                localBus.UseSessionHornSubscription = true;
+            }
+
+            localDoor?.ConfigureCoopAudio(0f, false);
+            localCollision?.SetRemoteProxyMode(false);
+            localCollision?.ConfigureCoopAudio(0f, false);
+
+            remoteBus?.ConfigureLanRemoteProximityAudio();
+            remoteDoor?.ConfigureLanRemoteProximityAudio();
+            remoteCollision?.SetRemoteProxyMode(true);
+            remoteCollision?.ConfigureLanRemoteProximityAudio();
+        }
+
+        private void SpawnLanPlayer2(BusController player1Bus)
+        {
+            ResolveSpawnPose(player1Bus, out Vector3 spawnPosition, out Quaternion spawnRotation);
+
+            GameObject player2Root = Instantiate(player1Bus.gameObject, spawnPosition, spawnRotation);
+            player2Root.name = "Bus_P2";
+            player2Root.SetActive(false);
+
+            _player2Root = player2Root;
+            _player2Bus = player2Root.GetComponent<BusController>();
+            _player2Input = player2Root.GetComponent<BusInputReader>();
+            if (_player2Input == null)
+            {
+                _player2Input = player2Root.AddComponent<BusInputReader>();
+            }
+
+            if (_player2Bus == null)
+            {
+                return;
+            }
+
+            _player2Bus.UseSessionHornSubscription = false;
+            _player2DoorController = player2Root.GetComponent<BusDoorController>();
+            _player2OccupancyDynamics = player2Root.GetComponent<BusOccupancyDynamics>();
+            _player2CollisionMonitor = player2Root.GetComponent<BusCollisionMonitor>();
+            _player2CosmeticsVisualizer = player2Root.GetComponent<BusCosmeticsVisualizer>();
+
+            if (_player2OccupancyDynamics != null)
+            {
+                _player2OccupancyDynamics.SetBusController(_player2Bus);
+            }
+
+            _player2Bus.TeleportAndResetPhysics(spawnPosition, spawnRotation);
+
+            if (player1Bus.gameObject.layer != player2Root.layer)
+            {
+                Physics.IgnoreLayerCollision(player1Bus.gameObject.layer, player2Root.layer, false);
+            }
+
+            player2Root.SetActive(true);
+
+            _player2Bus.InputReader = _player2Input;
+            _player2DoorController?.SetInputReader(_player2Input);
+            _player2DoorController?.SetBusController(_player2Bus);
+        }
+
+        private static LanRemoteBusInterpolator EnsureRemoteInterpolator(
+            BusController bus,
+            CoopPlayerSlot slot,
+            BusDoorController doorController)
+        {
+            if (bus == null)
+            {
+                return null;
+            }
+
+            LanRemoteBusInterpolator interpolator = bus.GetComponent<LanRemoteBusInterpolator>();
+            if (interpolator == null)
+            {
+                interpolator = bus.gameObject.AddComponent<LanRemoteBusInterpolator>();
+            }
+
+            interpolator.Configure(slot, bus, doorController);
+            return interpolator;
+        }
+
+        private static void ApplyRemoteCosmeticsFromDto(
+            BusCosmeticsVisualizer visualizer,
+            LanPlayerLoadoutDto loadout)
+        {
+            if (visualizer == null)
+            {
+                return;
+            }
+
+            CosmeticCatalog catalog = CosmeticCatalog.CreateDefault();
+            catalog.TryGetById(loadout.BusPaintId, out CosmeticItemDefinition paint);
+            catalog.TryGetById(loadout.BusAccessoryId, out CosmeticItemDefinition accessory);
+            visualizer.ApplyCosmetics(paint, accessory);
         }
 
         /// <summary>
@@ -412,6 +686,11 @@ namespace CampusBusDriver.Runtime.Coop
 
         private void HandleInputDeviceChange(InputDevice device, InputDeviceChange change)
         {
+            if (IsLanMode)
+            {
+                return;
+            }
+
             if (!(device is Gamepad) || _session == null)
             {
                 return;

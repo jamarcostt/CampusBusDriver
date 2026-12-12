@@ -6,11 +6,13 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Input;
+using CampusBusDriver.Runtime.Net;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.UI.Components;
 
@@ -82,12 +84,21 @@ namespace CampusBusDriver.Runtime.UI
         private ShiftStartCountdownMachine _machine;
         private PauseMenuController _pauseMenuController;
         private Material _countdownOutlineMaterial;
+        private LanShiftSynchronizer _lanSynchronizer;
+        private DrivingHUDController _hudController;
+        private bool _lanCountdownStarted;
 
         /// <summary>Tema visual resuelto para el cartel inicial.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
 
         /// <summary>Indica si ya se ha activado el inicio de la jornada.</summary>
         public bool HasStarted { get; private set; }
+
+        /// <summary>Indica si el jugador local esta esperando la cuenta atras sincronizada del companero.</summary>
+        public bool IsWaitingForLanCountdownSync { get; private set; }
+
+        /// <summary>Indica si el jugador local ya ha comunicado que esta listo para la cuenta atras.</summary>
+        public bool IsLocalReadyForLanCountdown { get; private set; }
 
         /// <summary>Panel contenedor de la pantalla de bienvenida o conteo regresivo.</summary>
         public GameObject PromptPanel => _countdownPanel != null ? _countdownPanel : _promptPanel;
@@ -224,9 +235,10 @@ namespace CampusBusDriver.Runtime.UI
         {
             UnsubscribeEvents();
 
-            if (_busInputReader != null)
+            SetLocalBusInputLocked(false);
+            if (_hudController != null)
             {
-                _busInputReader.SetInputLocked(false);
+                _hudController.HideLanWaitingForStartOverlay();
             }
 
             if (_countdownOutlineMaterial != null)
@@ -250,6 +262,11 @@ namespace CampusBusDriver.Runtime.UI
 
         private void Update()
         {
+            if (IsWaitingForLanCountdownSync)
+            {
+                return;
+            }
+
             if (!HasStarted &&
                 _promptPanel != null &&
                 _promptPanel.activeInHierarchy &&
@@ -518,10 +535,7 @@ namespace CampusBusDriver.Runtime.UI
         {
             _hasBeganSequence = true;
 
-            if (_busInputReader != null)
-            {
-                _busInputReader.SetInputLocked(true, holdHandbrake: true);
-            }
+            SetLocalBusInputLocked(true, holdHandbrake: true);
 
             if (_cameraFollow != null)
             {
@@ -546,12 +560,24 @@ namespace CampusBusDriver.Runtime.UI
                 Cursor.lockState = CursorLockMode.None;
             }
 
+            if (IsLanSessionActive() && !helpOpened)
+            {
+                EnterLanWaitingForPartnerState();
+                return;
+            }
+
             ShiftStartCountdownSnapshot snapshot = EnsureMachine().Begin(helpOpened);
             ApplyCountdownSnapshot(snapshot);
         }
 
         private void HandleHelpClosedToStartShift()
         {
+            if (IsLanSessionActive() && !_lanCountdownStarted)
+            {
+                EnterLanWaitingForPartnerState();
+                return;
+            }
+
             ShiftStartCountdownSnapshot snapshot = EnsureMachine().NotifyHelpClosed();
             ApplyCountdownSnapshot(snapshot);
         }
@@ -573,10 +599,7 @@ namespace CampusBusDriver.Runtime.UI
             {
                 HasStarted = true;
 
-                if (_busInputReader != null)
-                {
-                    _busInputReader.SetInputLocked(false);
-                }
+                SetLocalBusInputLocked(false);
 
                 if (_cameraFollow != null)
                 {
@@ -629,6 +652,132 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _countdownCanvasGroup.alpha = visual.Alpha;
             }
+        }
+
+        private bool IsLanSessionActive()
+        {
+            if (_sessionController != null && _sessionController.IsLanMode)
+            {
+                return true;
+            }
+
+            LanNetworkSessionManager manager = LanNetworkSessionManager.Instance;
+            return manager != null && manager.IsLanActive;
+        }
+
+        /// <summary>Bloquea o desbloquea la entrada del autobus local y del autobus cooperativo local si difieren.</summary>
+        private void SetLocalBusInputLocked(bool locked, bool holdHandbrake = false)
+        {
+            if (_busInputReader != null)
+            {
+                _busInputReader.SetInputLocked(locked, holdHandbrake);
+            }
+
+            if (_sessionController == null)
+            {
+                return;
+            }
+
+            var coopRig = _sessionController.CoopRig;
+            if (coopRig == null)
+            {
+                return;
+            }
+
+            var localBus = coopRig.LocalBus;
+            if (localBus == null)
+            {
+                return;
+            }
+
+            BusInputReader coopInput = localBus.InputReader;
+            if (coopInput != null && !ReferenceEquals(coopInput, _busInputReader))
+            {
+                coopInput.SetInputLocked(locked, holdHandbrake);
+            }
+        }
+
+        private void EnterLanWaitingForPartnerState()
+        {
+            IsLocalReadyForLanCountdown = true;
+            IsWaitingForLanCountdownSync = true;
+            SetLocalBusInputLocked(true, holdHandbrake: true);
+
+            if (_cameraFollow != null)
+            {
+                _cameraFollow.IsMenuOpen = true;
+            }
+
+            if (_hudController == null)
+            {
+                _hudController = FindAnyObjectByType<DrivingHUDController>();
+            }
+
+            bool isHost =
+                (_sessionController != null && _sessionController.ActiveCoopVariant == CoopPlayVariant.LanHost) ||
+                (LanNetworkSessionManager.Instance != null &&
+                 LanNetworkSessionManager.Instance.Role == CoopPlayVariant.LanHost);
+
+            _hudController?.ShowLanWaitingForStartOverlay(isHost);
+
+            if (_lanSynchronizer == null)
+            {
+                _lanSynchronizer = _sessionController?.LanSynchronizer;
+            }
+
+            NotifyLocalReadyForCountdown();
+        }
+
+        /// <summary>Enlaza el sincronizador LAN de la jornada con este aviso de inicio.</summary>
+        public void BindLanSynchronizer(LanShiftSynchronizer synchronizer)
+        {
+            _lanSynchronizer = synchronizer;
+            if (_lanSynchronizer == null || HasStarted)
+            {
+                return;
+            }
+
+            SetLocalBusInputLocked(true, holdHandbrake: true);
+
+            if (IsLocalReadyForLanCountdown && !_lanCountdownStarted)
+            {
+                NotifyLocalReadyForCountdown();
+            }
+        }
+
+        private void NotifyLocalReadyForCountdown()
+        {
+            _lanSynchronizer?.NotifyLocalReadyForCountdown();
+        }
+
+        /// <summary>Inicia la cuenta atras sincronizada desde el instante indicado para recuperar el desfase de red.</summary>
+        public void StartSynchronizedLanCountdown(float catchUpElapsedSeconds = 0f)
+        {
+            if (_lanCountdownStarted || HasStarted)
+            {
+                return;
+            }
+
+            _lanCountdownStarted = true;
+            IsWaitingForLanCountdownSync = false;
+            _hudController?.HideLanWaitingForStartOverlay();
+
+            var config = new ShiftStartCountdownConfig(
+                0f,
+                _digitDurationSeconds,
+                _goDurationSeconds);
+            _machine = new ShiftStartCountdownMachine(config);
+
+            ShiftStartCountdownSnapshot snapshot = _machine.Begin(helpOpenedAtShiftStart: false);
+            float remaining = Mathf.Max(0f, catchUpElapsedSeconds);
+            while (remaining > 0f)
+            {
+                float step = Mathf.Min(0.05f, remaining);
+                snapshot = _machine.Advance(step);
+                remaining -= step;
+            }
+
+            ApplyCountdownSnapshot(snapshot);
         }
 
         private void EnsureCountdownOutlineMaterial(CampusUiThemeAsset theme)

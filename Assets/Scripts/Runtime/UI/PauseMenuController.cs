@@ -101,11 +101,32 @@ namespace CampusBusDriver.Runtime.UI
         private bool _hasSavedUiDevices;
         private bool _coopOwnerInputReleased;
 
+        private bool _isLanPauseMode;
+        private bool _isRemoteLanPaused;
+        private CoopPlayerSlot _lanLocalSlot;
+        private Action _onLocalPauseRequested;
+        private Action _onLocalResumeRequested;
+        private Action _onLocalAbandonRequested;
+
+        private bool _lanLayoutCompacted;
+        private Vector2 _originalPauseCardSize;
+        private readonly Dictionary<RectTransform, Vector2> _originalSiblingPositions =
+            new Dictionary<RectTransform, Vector2>();
+
         /// <summary>Dueno exclusivo de la pausa cooperativa activa.</summary>
         public CoopPlayerSlot? ActivePauseOwner { get; private set; }
 
         /// <summary>Indica si la pausa cooperativa con dueno exclusivo esta habilitada.</summary>
         public bool IsCoopPauseActive => _isCoopActive;
+
+        /// <summary>Indica si la pausa opera en modo red local.</summary>
+        public bool IsLanPauseMode => _isLanPauseMode;
+
+        /// <summary>Indica si el otro jugador ha pausado la partida en red local.</summary>
+        public bool IsRemoteLanPaused => _isRemoteLanPaused;
+
+        /// <summary>Franja del jugador local en la pausa LAN.</summary>
+        public CoopPlayerSlot LanLocalSlot => _lanLocalSlot;
 
         /// <summary>Tema visual resuelto para el menú de pausa.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -235,6 +256,11 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             if (_startPromptUI != null && !_startPromptUI.HasStarted)
+            {
+                return;
+            }
+
+            if (_isRemoteLanPaused)
             {
                 return;
             }
@@ -466,6 +492,328 @@ namespace CampusBusDriver.Runtime.UI
             RestoreUiInputDevices();
         }
 
+        /// <summary>
+        /// Configura la pausa para una partida cooperativa por red local con callbacks de peticion.
+        /// </summary>
+        public void ConfigureLanPause(
+            CoopPlayerSlot localSlot,
+            Action onLocalPauseRequested,
+            Action onLocalResumeRequested,
+            Action onLocalAbandonRequested)
+        {
+            _isLanPauseMode = true;
+            _isRemoteLanPaused = false;
+            _isCoopActive = false;
+            _lanLocalSlot = localSlot;
+            _onLocalPauseRequested = onLocalPauseRequested;
+            _onLocalResumeRequested = onLocalResumeRequested;
+            _onLocalAbandonRequested = onLocalAbandonRequested;
+
+            if (_restartButton != null)
+            {
+                _restartButton.gameObject.SetActive(false);
+            }
+
+            CompactLanPauseCardLayout();
+        }
+
+        /// <summary>Cierra el panel de pausa local al finalizar una jornada LAN.</summary>
+        public void ForceCloseLocalPausePanelForLanFinish()
+        {
+            if (_helpPanelController != null)
+            {
+                _helpPanelController.ForceCloseSilently();
+                _helpPanelController.ClearCoopOwnerFilter();
+            }
+
+            _isSettingsOpen = false;
+            if (_settingsPanel != null)
+            {
+                _settingsPanel.SetActive(false);
+            }
+
+            if (_pauseCardRoot != null)
+            {
+                _pauseCardRoot.SetActive(true);
+            }
+
+            if (_pausePanel != null)
+            {
+                _pausePanel.SetActive(false);
+            }
+
+            IsPaused = false;
+            _isRemoteLanPaused = false;
+            ActivePauseOwner = null;
+            _coopOwnerInputReleased = false;
+            RestoreUiInputDevices();
+
+            if (_cameraFollow != null)
+            {
+                _cameraFollow.IsMenuOpen = false;
+            }
+
+            if (_secondaryCameraFollow != null)
+            {
+                _secondaryCameraFollow.IsMenuOpen = false;
+            }
+
+            Time.timeScale = 1f;
+        }
+
+        /// <summary>Compacta la tarjeta de pausa en red local tras ocultar el reinicio.</summary>
+        private void CompactLanPauseCardLayout()
+        {
+            if (_lanLayoutCompacted)
+            {
+                return;
+            }
+
+            RectTransform cardRt = _pauseCardRoot != null
+                ? _pauseCardRoot.GetComponent<RectTransform>()
+                : (_pausePanel != null ? _pausePanel.GetComponent<RectTransform>() : null);
+
+            if (cardRt == null)
+            {
+                return;
+            }
+
+            _originalPauseCardSize = cardRt.sizeDelta;
+
+            RectTransform restartRt = _restartButton != null
+                ? _restartButton.GetComponent<RectTransform>()
+                : null;
+
+            LayoutGroup layoutGroup = cardRt.GetComponent<LayoutGroup>();
+            if (layoutGroup != null)
+            {
+                CompactLayoutGroupPauseCard(cardRt, restartRt, layoutGroup);
+                _lanLayoutCompacted = true;
+                ConfigureExplicitPauseNavigation();
+                return;
+            }
+
+            CompactManualPauseCard(cardRt, restartRt);
+            _lanLayoutCompacted = true;
+            ConfigureExplicitPauseNavigation();
+        }
+
+        private static void CompactLayoutGroupPauseCard(
+            RectTransform cardRt,
+            RectTransform restartRt,
+            LayoutGroup layoutGroup)
+        {
+            layoutGroup.enabled = false;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(cardRt);
+
+            float spacing = 0f;
+            if (layoutGroup is VerticalLayoutGroup vertical)
+            {
+                spacing = vertical.spacing;
+            }
+            else if (layoutGroup is HorizontalLayoutGroup horizontal)
+            {
+                spacing = horizontal.spacing;
+            }
+
+            float restartHeight = restartRt != null
+                ? Mathf.Max(restartRt.rect.height, restartRt.sizeDelta.y)
+                : 0f;
+            float freedHeight = restartHeight > 0f ? restartHeight + spacing : 0f;
+
+            Vector2 size = cardRt.sizeDelta;
+            if (freedHeight > 0f)
+            {
+                size.y = Mathf.Max(220f, size.y - freedHeight);
+                cardRt.sizeDelta = size;
+            }
+
+            layoutGroup.enabled = true;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(cardRt);
+        }
+
+        private void CompactManualPauseCard(RectTransform cardRt, RectTransform restartRt)
+        {
+            RectTransform parentRt = cardRt.parent as RectTransform;
+            if (parentRt == null)
+            {
+                return;
+            }
+
+            _originalSiblingPositions.Clear();
+            for (int i = 0; i < parentRt.childCount; i++)
+            {
+                if (parentRt.GetChild(i) is RectTransform child)
+                {
+                    _originalSiblingPositions[child] = child.anchoredPosition;
+                }
+            }
+
+            bool verticallyStretched = !Mathf.Approximately(cardRt.anchorMin.y, cardRt.anchorMax.y);
+            float restartHeight = restartRt != null
+                ? Mathf.Max(restartRt.rect.height, restartRt.sizeDelta.y)
+                : 0f;
+            if (restartHeight <= 0f)
+            {
+                return;
+            }
+
+            float actualFreedHeight = 0f;
+            if (!verticallyStretched)
+            {
+                Vector2 size = cardRt.sizeDelta;
+                float baseHeight = _originalPauseCardSize.y > 0f ? _originalPauseCardSize.y : size.y;
+                float newHeight = Mathf.Max(220f, baseHeight - restartHeight);
+                actualFreedHeight = size.y - newHeight;
+                cardRt.sizeDelta = new Vector2(size.x, newHeight);
+            }
+
+            // El hermano inmediatamente inferior (priorizando abandon) sube para cerrar el hueco.
+            RectTransform abandonRt = _abandonButton != null
+                ? _abandonButton.GetComponent<RectTransform>()
+                : null;
+            RectTransform referenceBelow = abandonRt != null && abandonRt.anchoredPosition.y < cardRt.anchoredPosition.y
+                ? abandonRt
+                : FindNearestSiblingBelow(parentRt, cardRt);
+
+            foreach (KeyValuePair<RectTransform, Vector2> pair in _originalSiblingPositions)
+            {
+                RectTransform sibling = pair.Key;
+                if (sibling == cardRt || sibling == restartRt || sibling == referenceBelow)
+                {
+                    continue;
+                }
+
+                Vector2 position = pair.Value;
+                if (position.y < cardRt.anchoredPosition.y)
+                {
+                    position.y += actualFreedHeight;
+                    sibling.anchoredPosition = position;
+                }
+            }
+
+            if (referenceBelow != null && referenceBelow != restartRt)
+            {
+                Vector2 position = referenceBelow.anchoredPosition;
+                position.y += actualFreedHeight;
+                referenceBelow.anchoredPosition = position;
+            }
+
+            // Mantiene la tarjeta centrada cuando su anclaje vertical es central.
+            bool centeredAnchor = Mathf.Approximately(cardRt.anchorMin.y, 0.5f) &&
+                                  Mathf.Approximately(cardRt.anchorMax.y, 0.5f);
+            if (centeredAnchor && actualFreedHeight > 0f)
+            {
+                Vector2 position = cardRt.anchoredPosition;
+                position.y += actualFreedHeight * 0.5f;
+                cardRt.anchoredPosition = position;
+            }
+        }
+
+        private static RectTransform FindNearestSiblingBelow(RectTransform parentRt, RectTransform cardRt)
+        {
+            RectTransform nearest = null;
+            float nearestDistance = float.MaxValue;
+            for (int i = 0; i < parentRt.childCount; i++)
+            {
+                if (!(parentRt.GetChild(i) is RectTransform sibling) || sibling == cardRt)
+                {
+                    continue;
+                }
+
+                float delta = cardRt.anchoredPosition.y - sibling.anchoredPosition.y;
+                if (delta > 0f && delta < nearestDistance)
+                {
+                    nearestDistance = delta;
+                    nearest = sibling;
+                }
+            }
+
+            return nearest;
+        }
+
+        /// <summary>
+        /// Aplica una pausa remota solicitada por el otro jugador sin mostrar el panel local.
+        /// </summary>
+        public void ApplyRemoteLanPause(CoopPlayerSlot remoteOwner)
+        {
+            _isRemoteLanPaused = true;
+            IsPaused = true;
+            ActivePauseOwner = remoteOwner;
+
+            Time.timeScale = 0f;
+            RestoreUiInputDevices();
+
+            if (_pausePanel != null)
+            {
+                _pausePanel.SetActive(false);
+            }
+
+            if (_cameraFollow != null)
+            {
+                _cameraFollow.IsMenuOpen = true;
+                _cameraFollow.RecenterSmooth();
+            }
+
+            if (_secondaryCameraFollow != null)
+            {
+                _secondaryCameraFollow.IsMenuOpen = true;
+                _secondaryCameraFollow.RecenterSmooth();
+            }
+        }
+
+        /// <summary>
+        /// Revierte la pausa remota y restaura el tiempo normal.
+        /// </summary>
+        public void ApplyRemoteLanResume()
+        {
+            _isRemoteLanPaused = false;
+            IsPaused = false;
+            ActivePauseOwner = null;
+
+            if (_pausePanel != null)
+            {
+                _pausePanel.SetActive(false);
+            }
+
+            Time.timeScale = 1f;
+            RestoreUiInputDevices();
+
+            if (_cameraFollow != null)
+            {
+                _cameraFollow.IsMenuOpen = false;
+            }
+
+            if (_secondaryCameraFollow != null)
+            {
+                _secondaryCameraFollow.IsMenuOpen = false;
+            }
+        }
+
+        private void NotifyLanPauseRequested()
+        {
+            if (_isLanPauseMode && !_isRemoteLanPaused)
+            {
+                _onLocalPauseRequested?.Invoke();
+            }
+        }
+
+        private void NotifyLanResumeRequested()
+        {
+            if (_isLanPauseMode && !_isRemoteLanPaused)
+            {
+                _onLocalResumeRequested?.Invoke();
+            }
+        }
+
+        private void NotifyLanAbandonRequested()
+        {
+            if (_isLanPauseMode && !_isRemoteLanPaused)
+            {
+                _onLocalAbandonRequested?.Invoke();
+            }
+        }
+
         /// <summary>Permite inyectar un proveedor de mandos en pruebas sin depender del hardware real.</summary>
         public void SetGamepadsProviderForTest(Func<IReadOnlyList<Gamepad>> provider)
         {
@@ -668,6 +1016,8 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void Pause()
         {
+            NotifyLanPauseRequested();
+
             IsPaused = true;
             _isSettingsOpen = false;
 
@@ -791,6 +1141,8 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void Resume()
         {
+            NotifyLanResumeRequested();
+
             if (_helpPanelController != null)
             {
                 _helpPanelController.ForceCloseSilently();
@@ -877,6 +1229,26 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void Abandon()
         {
+            if (_isLanPauseMode && _sessionController != null)
+            {
+                if (_sessionController.LocalPlayerSlot == CoopPlayerSlot.Player2)
+                {
+                    ForceCloseLocalPausePanelForLanFinish();
+                    _onLocalAbandonRequested?.Invoke();
+                    return;
+                }
+
+                if (_sessionController.LocalPlayerSlot == CoopPlayerSlot.Player1)
+                {
+                    ForceCloseLocalPausePanelForLanFinish();
+                    _sessionController.AbandonShift();
+                    _summaryUI?.ShowSummaryForAbandonment();
+                    return;
+                }
+            }
+
+            NotifyLanAbandonRequested();
+
             if (_helpPanelController != null)
             {
                 _helpPanelController.ForceCloseSilently();

@@ -64,6 +64,9 @@ namespace CampusBusDriver.Runtime.Progression
         /// <summary>Modo de juego solicitado para la próxima jornada (individual o cooperativa).</summary>
         public SessionPlayMode PendingPlayMode { get; private set; } = SessionPlayMode.SinglePlayer;
 
+        /// <summary>Variante cooperativa solicitada para la próxima jornada.</summary>
+        public CoopPlayVariant PendingCoopVariant { get; private set; } = CoopPlayVariant.None;
+
         /// <summary>
         /// Fija el modo de juego con el que se lanzará la próxima jornada, sin alterar
         /// la persistencia ni los eventos de carrera existentes.
@@ -71,6 +74,26 @@ namespace CampusBusDriver.Runtime.Progression
         public void SetPendingPlayMode(SessionPlayMode mode)
         {
             PendingPlayMode = mode;
+
+            if (mode == SessionPlayMode.SinglePlayer)
+            {
+                PendingCoopVariant = CoopPlayVariant.None;
+            }
+            else if (mode == SessionPlayMode.Cooperative && PendingCoopVariant == CoopPlayVariant.None)
+            {
+                PendingCoopVariant = CoopPlayVariant.SplitScreen;
+            }
+        }
+
+        /// <summary>
+        /// Fija la variante cooperativa (pantalla dividida o red local) y sincroniza el modo de juego.
+        /// </summary>
+        public void SetPendingCoopVariant(CoopPlayVariant variant)
+        {
+            PendingCoopVariant = variant;
+            PendingPlayMode = variant == CoopPlayVariant.None
+                ? SessionPlayMode.SinglePlayer
+                : SessionPlayMode.Cooperative;
         }
 
         /// <summary>Evento emitido al cambiar la carrera activa.</summary>

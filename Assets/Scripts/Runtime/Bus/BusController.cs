@@ -112,18 +112,33 @@ namespace CampusBusDriver.Runtime.Bus
         private bool _useSessionHornSubscription = true;
         private float _audioStereoPan;
         private bool _useNonSpatialCoopAudio;
+        private bool _isLanRemoteProximityAudio;
+        private float _lanEngineMinDistance = 5f;
+        private float _lanEngineMaxDistance = 45f;
+        private float _lanHornMinDistance = 6f;
+        private float _lanHornMaxDistance = 70f;
         private float _engineVolumeScale = 1f;
         private bool _wasAccelerating;
         private float _decelFeedbackTimer;
         private bool _wasBrakingWhileMoving;
         private bool _brakeLightsLit;
         private MaterialPropertyBlock _brakeLightPropBlock;
+        private bool _isRemoteProxy;
+        private bool _hasRemoteProxyState;
+        private float _remoteSpeedKmh;
+        private int _remoteGear;
+        private bool _remoteBraking;
         private static readonly int BaseColorShaderId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorShaderId = Shader.PropertyToID("_Color");
         private static readonly int EmissionColorShaderId = Shader.PropertyToID("_EmissionColor");
 
+        /// <summary>Indica si el autobús actúa como proxy remoto (sin entrada ni motor locales).</summary>
+        public bool IsRemoteProxy => _isRemoteProxy;
+
         /// <summary>Velocidad lineal actual del autobús expresada en km/h (Unity 6 linearVelocity).</summary>
-        public float CurrentSpeedKmh => GetRigidbody() != null ? _rigidbody.linearVelocity.magnitude * 3.6f : 0f;
+        public float CurrentSpeedKmh => _isRemoteProxy && _hasRemoteProxyState
+            ? _remoteSpeedKmh
+            : (GetRigidbody() != null ? _rigidbody.linearVelocity.magnitude * 3.6f : 0f);
 
         /// <summary>Indica si el autobús se encuentra prácticamente detenido (velocidad inferior a 1 km/h).</summary>
         public bool IsStopped => CurrentSpeedKmh < 1.0f;
@@ -154,7 +169,9 @@ namespace CampusBusDriver.Runtime.Bus
         }
 
         /// <summary>Marcha actual de la transmisión (1..5 en D, 0 en N, -1 en R).</summary>
-        public int CurrentGear => Transmission != null ? _transmission.CurrentGearIndex : 0;
+        public int CurrentGear => _isRemoteProxy && _hasRemoteProxyState
+            ? _remoteGear
+            : (Transmission != null ? _transmission.CurrentGearIndex : 0);
 
         /// <summary>Nombre de la marcha actual ("D1".."D5", "N", "R").</summary>
         public string CurrentGearName => Transmission != null ? _transmission.CurrentGearName : "N";
@@ -243,6 +260,9 @@ namespace CampusBusDriver.Runtime.Bus
 
         /// <summary>Indica si el audio cooperativo se reproduce sin espacialización.</summary>
         public bool UseNonSpatialCoopAudio => _useNonSpatialCoopAudio;
+
+        /// <summary>Indica si el autobús usa audio 3D de proximidad para un proxy remoto LAN.</summary>
+        public bool IsLanRemoteProximityAudio => _isLanRemoteProximityAudio;
 
         /// <summary>Indica si el limitador de velocidad electrónico está activo.</summary>
         public bool SpeedLimiterEnabled { get; set; } = true;
@@ -346,6 +366,11 @@ namespace CampusBusDriver.Runtime.Bus
 
         private void FixedUpdate()
         {
+            if (_isRemoteProxy)
+            {
+                return;
+            }
+
             ApplySteering();
             ApplyDriveAndBraking();
 
@@ -659,6 +684,80 @@ namespace CampusBusDriver.Runtime.Bus
             wheel.steerAngle = 0f;
         }
 
+        /// <summary>
+        /// Activa o desactiva el modo proxy remoto: sin entrada local, sin motor y con cuerpo cinematico.
+        /// </summary>
+        public void SetRemoteProxyMode(bool isRemoteProxy)
+        {
+            _isRemoteProxy = isRemoteProxy;
+
+            Rigidbody rb = GetRigidbody();
+            if (rb != null)
+            {
+                rb.isKinematic = isRemoteProxy;
+                if (isRemoteProxy)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
+            }
+
+            if (_inputReader != null)
+            {
+                _inputReader.ReadHardwareInput = !isRemoteProxy;
+            }
+
+            if (isRemoteProxy)
+            {
+                ZeroWheelTorques();
+                ConfigureCoopAudio(0f, false, 1f);
+            }
+            else
+            {
+                _hasRemoteProxyState = false;
+            }
+        }
+
+        /// <summary>
+        /// Aplica el estado visual, sonoro y de instrumentacion recibido para un autobus proxy remoto.
+        /// </summary>
+        public void ApplyRemoteProxyVisualState(
+            float speedKmh,
+            float steerAngle,
+            byte gear,
+            bool braking,
+            bool speedLimiterEnabled)
+        {
+            _hasRemoteProxyState = true;
+            _remoteSpeedKmh = Mathf.Max(0f, speedKmh);
+            _remoteGear = gear > 127 ? (int)gear - 256 : gear;
+            _remoteBraking = braking;
+            SpeedLimiterEnabled = speedLimiterEnabled;
+
+            if (_frontLeftWheel != null)
+            {
+                _frontLeftWheel.steerAngle = steerAngle;
+            }
+
+            if (_frontRightWheel != null)
+            {
+                _frontRightWheel.steerAngle = steerAngle;
+            }
+
+            if (Application.isPlaying)
+            {
+                ApplyBrakeLightsState(braking && _remoteSpeedKmh >= 1.2f);
+            }
+        }
+
+        private void ZeroWheelTorques()
+        {
+            if (_frontLeftWheel != null) _frontLeftWheel.motorTorque = 0f;
+            if (_frontRightWheel != null) _frontRightWheel.motorTorque = 0f;
+            if (_rearLeftWheel != null) _rearLeftWheel.motorTorque = 0f;
+            if (_rearRightWheel != null) _rearRightWheel.motorTorque = 0f;
+        }
+
         private void SubscribeHornInput()
         {
             if (_useSessionHornSubscription)
@@ -736,6 +835,7 @@ namespace CampusBusDriver.Runtime.Bus
         /// </summary>
         public void ConfigureCoopAudio(float stereoPan, bool useNonSpatialCoopMix, float engineVolumeScale = 0.78f)
         {
+            _isLanRemoteProximityAudio = false;
             _audioStereoPan = Mathf.Clamp(stereoPan, -1f, 1f);
             _useNonSpatialCoopAudio = useNonSpatialCoopMix;
             _engineVolumeScale = float.IsNaN(engineVolumeScale) || float.IsInfinity(engineVolumeScale)
@@ -744,10 +844,78 @@ namespace CampusBusDriver.Runtime.Bus
 
             EnsureAudioSources();
             ApplyCoopAudioToSources();
+            ApplyRolloffToSources(AudioRolloffMode.Logarithmic);
+        }
+
+        /// <summary>
+        /// Configura el audio 3D de proximidad del autobús remoto en red local.
+        /// </summary>
+        public void ConfigureLanRemoteProximityAudio(
+            float engineMinDistance = 5f,
+            float engineMaxDistance = 45f,
+            float hornMinDistance = 6f,
+            float hornMaxDistance = 70f)
+        {
+            _isLanRemoteProximityAudio = true;
+            _useNonSpatialCoopAudio = false;
+            _audioStereoPan = 0f;
+            _engineVolumeScale = 1f;
+            UseSessionHornSubscription = false;
+
+            _lanEngineMinDistance = Mathf.Max(0f, engineMinDistance);
+            _lanEngineMaxDistance = Mathf.Max(_lanEngineMinDistance, engineMaxDistance);
+            _lanHornMinDistance = Mathf.Max(0f, hornMinDistance);
+            _lanHornMaxDistance = Mathf.Max(_lanHornMinDistance, hornMaxDistance);
+
+            EnsureAudioSources();
+            ApplyLanRemoteProximityAudio();
+        }
+
+        private void ApplyLanRemoteProximityAudio()
+        {
+            if (!_isLanRemoteProximityAudio)
+            {
+                return;
+            }
+
+            ApplyProximitySource(_idleSource, _lanEngineMinDistance, _lanEngineMaxDistance);
+            ApplyProximitySource(_driveSource, _lanEngineMinDistance, _lanEngineMaxDistance);
+            ApplyProximitySource(_skidSource, _lanEngineMinDistance, _lanEngineMaxDistance);
+            ApplyProximitySource(_handbrakeSource, _lanEngineMinDistance, _lanEngineMaxDistance);
+            ApplyProximitySource(_hornSource, _lanHornMinDistance, _lanHornMaxDistance);
+        }
+
+        private static void ApplyProximitySource(AudioSource source, float minDistance, float maxDistance)
+        {
+            if (source == null)
+            {
+                return;
+            }
+
+            source.panStereo = 0f;
+            source.spatialBlend = 1f;
+            source.rolloffMode = AudioRolloffMode.Linear;
+            source.minDistance = minDistance;
+            source.maxDistance = maxDistance;
+        }
+
+        private void ApplyRolloffToSources(AudioRolloffMode mode)
+        {
+            if (_hornSource != null) _hornSource.rolloffMode = mode;
+            if (_idleSource != null) _idleSource.rolloffMode = mode;
+            if (_driveSource != null) _driveSource.rolloffMode = mode;
+            if (_skidSource != null) _skidSource.rolloffMode = mode;
+            if (_handbrakeSource != null) _handbrakeSource.rolloffMode = mode;
         }
 
         private void ApplyCoopAudioToSources()
         {
+            if (_isLanRemoteProximityAudio)
+            {
+                ApplyLanRemoteProximityAudio();
+                return;
+            }
+
             ApplyCoopAudioToSource(_hornSource, 0.35f);
             ApplyCoopAudioToSource(_idleSource, 0.5f);
             ApplyCoopAudioToSource(_driveSource, 0.5f);
@@ -871,9 +1039,17 @@ namespace CampusBusDriver.Runtime.Bus
                 return;
             }
 
-            float throttle = _inputReader != null ? _inputReader.ThrottleInput : 0f;
-            float brake = _inputReader != null ? _inputReader.BrakeInput : 0f;
-            float targetLoad = CurrentGear < 0 ? Mathf.Max(throttle, brake) : throttle;
+            float targetLoad;
+            if (_isRemoteProxy && _hasRemoteProxyState)
+            {
+                targetLoad = Mathf.Clamp01(Mathf.Abs(_remoteSpeedKmh) / 60f);
+            }
+            else
+            {
+                float throttle = _inputReader != null ? _inputReader.ThrottleInput : 0f;
+                float brake = _inputReader != null ? _inputReader.BrakeInput : 0f;
+                targetLoad = CurrentGear < 0 ? Mathf.Max(throttle, brake) : throttle;
+            }
 
             bool isAcceleratingNow = targetLoad > 0.12f;
             if (_wasAccelerating && !isAcceleratingNow && CurrentSpeedKmh > 5f)
@@ -946,6 +1122,26 @@ namespace CampusBusDriver.Runtime.Bus
                 if (_skidSource != null && _skidSource.isPlaying)
                 {
                     _skidSource.Stop();
+                }
+                return;
+            }
+
+            if (_isRemoteProxy && _hasRemoteProxyState)
+            {
+                ApplyBrakeLightsState(_remoteBraking && _remoteSpeedKmh >= 1.2f);
+                EnsureAudioSources();
+                if (_skidSource != null)
+                {
+                    bool proxyShouldPlaySkid = _remoteBraking && _remoteSpeedKmh > 18f;
+                    if (proxyShouldPlaySkid && !_skidSource.isPlaying)
+                    {
+                        _skidSource.volume = _brakeSkidVolume * GetSfxVolumeScale() * 0.6f;
+                        _skidSource.Play();
+                    }
+                    else if (!proxyShouldPlaySkid && _skidSource.isPlaying)
+                    {
+                        _skidSource.Stop();
+                    }
                 }
                 return;
             }

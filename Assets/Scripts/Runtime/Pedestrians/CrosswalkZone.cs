@@ -451,6 +451,11 @@ namespace CampusBusDriver.Runtime.Pedestrians
 
         private void EnsureWaveModel()
         {
+            _waveModel = CreateWaveModel(ResolveWaveSeed());
+        }
+
+        private CrosswalkWaveModel CreateWaveModel(int seed)
+        {
             int minSize = Mathf.Max(1, _minWaveSize);
             int maxSize = Mathf.Max(minSize, _maxWaveSize);
             double minCooldown = Mathf.Max(0.5f, _minWaveCooldownSeconds);
@@ -464,8 +469,80 @@ namespace CampusBusDriver.Runtime.Pedestrians
                 maxStaggerSeconds: Mathf.Max(0f, _maxStaggerSeconds),
                 waitAtCurbWaveSeconds: Mathf.Max(0f, _waveWaitAtCurbSeconds));
 
-            int seed = _useFixedWaveSeed ? _waveSeed : (GetEntityId().GetHashCode() ^ System.Environment.TickCount);
-            _waveModel = new CrosswalkWaveModel(config, seed);
+            return new CrosswalkWaveModel(config, seed);
+        }
+
+        private int ResolveWaveSeed()
+        {
+            if (_useFixedWaveSeed)
+            {
+                return _waveSeed;
+            }
+
+            if (_sessionController != null && _sessionController.IsLanMode)
+            {
+                return ComputeDeterministicLanSeed(
+                    _sessionController.DaySeed,
+                    gameObject.name,
+                    transform.position);
+            }
+
+            return GetEntityId().GetHashCode() ^ System.Environment.TickCount;
+        }
+
+        /// <summary>
+        /// Calcula una semilla determinista por zona para que ambos jugadores LAN generen la misma secuencia de oleadas.
+        /// </summary>
+        public static int ComputeDeterministicLanSeed(int daySeed, string zoneName, Vector3 worldPos)
+        {
+            const uint FnvOffsetBasis = 2166136261u;
+            const uint FnvPrime = 16777619u;
+
+            uint hash = FnvOffsetBasis;
+            string name = zoneName ?? string.Empty;
+            for (int i = 0; i < name.Length; i++)
+            {
+                hash ^= name[i];
+                hash *= FnvPrime;
+            }
+
+            hash = MixSeedValue(hash, Mathf.RoundToInt(worldPos.x));
+            hash = MixSeedValue(hash, Mathf.RoundToInt(worldPos.z));
+            hash = MixSeedValue(hash, daySeed);
+
+            return unchecked((int)hash);
+        }
+
+        private static uint MixSeedValue(uint hash, int value)
+        {
+            const uint FnvPrime = 16777619u;
+
+            hash ^= (byte)value;
+            hash *= FnvPrime;
+            hash ^= (byte)(value >> 8);
+            hash *= FnvPrime;
+            hash ^= (byte)(value >> 16);
+            hash *= FnvPrime;
+            hash ^= (byte)(value >> 24);
+            hash *= FnvPrime;
+
+            return hash;
+        }
+
+        /// <summary>Reinicia las oleadas de la zona con la semilla determinista de la sesion LAN.</summary>
+        public void ReseedForLanSession(int daySeed)
+        {
+            for (int i = 0; i < _spawnedPedestrians.Count; i++)
+            {
+                CrossingPedestrianController ped = _spawnedPedestrians[i];
+                if (ped != null)
+                {
+                    ped.gameObject.SetActive(false);
+                }
+            }
+
+            _pendingDirectives.Clear();
+            _waveModel = CreateWaveModel(ComputeDeterministicLanSeed(daySeed, gameObject.name, transform.position));
         }
 
         private void LaunchPendingDirectives()

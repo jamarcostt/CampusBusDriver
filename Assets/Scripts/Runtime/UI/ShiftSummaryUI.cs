@@ -6,6 +6,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Coop;
+using CampusBusDriver.Core.Coop.Lan;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Passengers;
@@ -13,6 +14,8 @@ using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Input;
+using CampusBusDriver.Runtime.Net;
+using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.UI.Components;
 
@@ -974,6 +977,59 @@ namespace CampusBusDriver.Runtime.UI
             ShowSummary(evaluation, passSummary, tally, abandoned: true);
         }
 
+        /// <summary>
+        /// Muestra en el cliente el resumen autoritativo de jornada recibido del host sin tocar CareerState.
+        /// </summary>
+        public void ShowLanClientSummary(LanShiftFinishedPayload payload)
+        {
+            CoopShiftBreakdown breakdown = payload.Breakdown;
+            int transported = breakdown.TotalTransported;
+            int objective = breakdown.Objective;
+            int notTransported = Math.Max(0, objective - transported);
+
+            var passengerSummary = new ShiftPassengerSummary(
+                totalGenerated: transported + notTransported,
+                objective: objective,
+                transported: transported,
+                notTransported: notTransported,
+                stillOnBoard: 0,
+                stillWaiting: 0,
+                objectiveMet: transported >= objective);
+
+            double newReputation = payload.FinalReputation;
+            double previousReputation = _sessionController != null && _sessionController.CurrentReputation > 0.0
+                ? _sessionController.CurrentReputation
+                : newReputation;
+            double delta = newReputation - previousReputation;
+
+            var evaluation = new ReputationEvaluation(
+                passengerComponent: 0.0,
+                incidentComponent: 0.0,
+                stressComponent: 0.0,
+                dailyEventComponent: 0.0,
+                rawDelta: delta,
+                clampedDelta: delta,
+                previousReputation: previousReputation,
+                newReputation: newReputation);
+
+            IncidentTally tally = _sessionController != null && _sessionController.Incidents != null
+                ? _sessionController.Incidents.Tally
+                : default;
+
+            ShowSummary(evaluation, passengerSummary, tally, payload.Abandoned);
+
+            UpdateStarsVisual(payload.Abandoned ? 0 : payload.StarsEarned);
+
+            if (_earningsValueText != null)
+            {
+                double money = payload.Abandoned ? 0.0 : payload.EarnedMoney;
+                string sign = money > 0.0 ? "+" : string.Empty;
+                _earningsValueText.text = sign + money.ToString("N2", SpanishCulture) + " €";
+            }
+
+            UpdateCoopBreakdownDisplay();
+        }
+
         private void SubscribeEvents()
         {
             if (_isSubscribed)
@@ -1020,6 +1076,20 @@ namespace CampusBusDriver.Runtime.UI
         private void OnContinueClicked()
         {
             Time.timeScale = 1f;
+
+            LanNetworkSessionManager lanManager = LanNetworkSessionManager.Instance;
+            if (lanManager != null && lanManager.IsLanActive)
+            {
+                lanManager.DisconnectAndReset(LanDisconnectReason.ShiftCompleted);
+            }
+
+            CareerManager career = _sessionController != null ? _sessionController.CareerManager : null;
+            if (career == null)
+            {
+                career = FindAnyObjectByType<CareerManager>();
+            }
+
+            career?.SetPendingCoopVariant(CoopPlayVariant.None);
 
             if (_cameraFollow != null)
             {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using CampusBusDriver.Core.Achievements;
 using CampusBusDriver.Core.Coop;
+using CampusBusDriver.Core.Coop.Lan;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Horn;
@@ -20,11 +21,14 @@ using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Coop;
 using CampusBusDriver.Runtime.Input;
+using CampusBusDriver.Runtime.Net;
 using CampusBusDriver.Runtime.Passengers;
+using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Stops;
 using CampusBusDriver.Runtime.Traffic;
 using CampusBusDriver.Runtime.Tuning;
+using CampusBusDriver.Runtime.UI;
 
 namespace CampusBusDriver.Runtime.Session
 {
@@ -229,6 +233,13 @@ namespace CampusBusDriver.Runtime.Session
         private bool _hasCoopBreakdown;
         private CoopPlayerRuntimeState _player1State;
         private CoopPlayerRuntimeState _player2State;
+        private CoopPlayVariant _activeCoopVariant = CoopPlayVariant.None;
+        private LanHudSyncDatagram _lanHudMirror;
+        private bool _hasLanHudMirror;
+        private bool _lanAuthoritativeFinish;
+        private bool _hasLanAuthoritativeFinish;
+        private bool _shiftAbandonedEventRaised;
+        private LanShiftSynchronizer _lanSynchronizer;
 
         /// <summary>Reloj de la jornada (horario configurable según turno).</summary>
         public ShiftClock Clock => _shiftClock;
@@ -367,6 +378,26 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Rig cooperativo de la jornada, si se ha construido.</summary>
         public CoopRuntimeRig CoopRig { get; private set; }
 
+        /// <summary>Variante cooperativa activa de la jornada.</summary>
+        public CoopPlayVariant ActiveCoopVariant => _activeCoopVariant;
+
+        /// <summary>Indica si la jornada activa se ejecuta por red local.</summary>
+        public bool IsLanMode =>
+            _activeCoopVariant == CoopPlayVariant.LanHost || _activeCoopVariant == CoopPlayVariant.LanClient;
+
+        /// <summary>Indica si la jornada activa se ejecuta como cliente de red local.</summary>
+        public bool IsLanClientMode => _activeCoopVariant == CoopPlayVariant.LanClient;
+
+        /// <summary>Franja del jugador local en la sesion activa.</summary>
+        public CoopPlayerSlot LocalPlayerSlot =>
+            CoopRig != null ? CoopRig.LocalPlayerSlot : CoopPlayerSlot.Player1;
+
+        /// <summary>Sincronizador LAN de la jornada, si existe.</summary>
+        public LanShiftSynchronizer LanSynchronizer => _lanSynchronizer;
+
+        /// <summary>Indica si se ha recibido el resumen autoritativo de jornada del host.</summary>
+        public bool HasLanAuthoritativeFinish => _hasLanAuthoritativeFinish;
+
         /// <summary>Modo de juego efectivo de la jornada activa.</summary>
         public SessionPlayMode ActivePlayMode { get; private set; } = SessionPlayMode.SinglePlayer;
 
@@ -386,9 +417,20 @@ namespace CampusBusDriver.Runtime.Session
         public bool HasCoopBreakdown => _hasCoopBreakdown;
 
         /// <summary>Etiqueta de paradas restantes (cooperativo por jugador, individual por ruta).</summary>
-        public string RemainingStopsDisplayText => IsCooperativeMode
-            ? (_coopRouteCoordinator != null ? _coopRouteCoordinator.FormatRemainingStopsLabel() : "P1: 0 | P2: 0")
-            : RemainingStopsCount.ToString();
+        public string RemainingStopsDisplayText
+        {
+            get
+            {
+                if (IsLanClientMode && _hasLanHudMirror)
+                {
+                    return $"P1: {_lanHudMirror.P1RemainingStops} | P2: {_lanHudMirror.P2RemainingStops}";
+                }
+
+                return IsCooperativeMode
+                    ? (_coopRouteCoordinator != null ? _coopRouteCoordinator.FormatRemainingStopsLabel() : "P1: 0 | P2: 0")
+                    : RemainingStopsCount.ToString();
+            }
+        }
 
         /// <summary>Cámara orbital enlazada a la sesión.</summary>
         public CameraFollow CameraFollow => _cameraFollow;
@@ -435,14 +477,36 @@ namespace CampusBusDriver.Runtime.Session
         public bool IsReturnClosureAwaitingFinish => _returnClosureAwaitingFinish;
 
         /// <summary>Total de pasajeros transportados en la jornada actual.</summary>
-        public int TotalPassengersTransported => IsCooperativeMode && _coopPassengers != null
-            ? _coopPassengers.GetTransportedFor(CoopPlayerSlot.Player1) + _coopPassengers.GetTransportedFor(CoopPlayerSlot.Player2)
-            : (_passengerLedger?.TotalTransported ?? 0);
+        public int TotalPassengersTransported
+        {
+            get
+            {
+                if (IsLanClientMode && _hasLanHudMirror)
+                {
+                    return _lanHudMirror.TotalTransported;
+                }
+
+                return IsCooperativeMode && _coopPassengers != null
+                    ? _coopPassengers.GetTransportedFor(CoopPlayerSlot.Player1) + _coopPassengers.GetTransportedFor(CoopPlayerSlot.Player2)
+                    : (_passengerLedger?.TotalTransported ?? 0);
+            }
+        }
 
         /// <summary>Objetivo de pasajeros de la jornada actual.</summary>
-        public int PassengerObjective => IsCooperativeMode && _coopPassengers != null
-            ? _coopPassengers.Objective
-            : (_passengerLedger?.Objective ?? 0);
+        public int PassengerObjective
+        {
+            get
+            {
+                if (IsLanClientMode && _hasLanHudMirror)
+                {
+                    return _lanHudMirror.Objective;
+                }
+
+                return IsCooperativeMode && _coopPassengers != null
+                    ? _coopPassengers.Objective
+                    : (_passengerLedger?.Objective ?? 0);
+            }
+        }
 
         /// <summary>Pasajeros en espera en la parada indicada segun el modo activo.</summary>
         public int GetWaitingCountAt(int stopIndex)
@@ -489,6 +553,11 @@ namespace CampusBusDriver.Runtime.Session
         {
             get
             {
+                if (IsLanClientMode && _hasLanHudMirror)
+                {
+                    return _lanHudMirror.LiveReputationDelta;
+                }
+
                 if (_gameplayTuning == null)
                 {
                     return 0.0;
@@ -640,6 +709,9 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Evento emitido al finalizar el horario de la jornada con el desglose de reputación.</summary>
         public event Action<ReputationEvaluation> OnShiftFinished;
 
+        /// <summary>Evento emitido una sola vez al abandonar la jornada.</summary>
+        public event Action OnShiftAbandoned;
+
         /// <summary>Evento emitido al subir pasajeros (índice de parada, resultado de subida).</summary>
         public event Action<int, BoardingResult> OnPassengersBoarded;
 
@@ -722,8 +794,18 @@ namespace CampusBusDriver.Runtime.Session
             SessionPlayMode pendingMode = _careerManager != null
                 ? _careerManager.PendingPlayMode
                 : SessionPlayMode.SinglePlayer;
+            CoopPlayVariant pendingVariant = _careerManager != null
+                ? _careerManager.PendingCoopVariant
+                : CoopPlayVariant.None;
+            LanNetworkSessionManager lanManager = LanNetworkSessionManager.Instance;
 
-            if (pendingMode == SessionPlayMode.Cooperative)
+            if ((pendingVariant == CoopPlayVariant.LanHost || pendingVariant == CoopPlayVariant.LanClient) &&
+                lanManager != null &&
+                lanManager.IsLanActive)
+            {
+                ActivateLanCooperativeMode(pendingVariant, lanManager.LobbyState, lanManager);
+            }
+            else if (pendingMode == SessionPlayMode.Cooperative)
             {
                 CoopRig = GetComponent<CoopRuntimeRig>();
                 if (CoopRig == null)
@@ -734,17 +816,23 @@ namespace CampusBusDriver.Runtime.Session
                 if (CoopRig.InitializeForSession(this, SessionPlayMode.Cooperative))
                 {
                     ActivePlayMode = SessionPlayMode.Cooperative;
+                    _activeCoopVariant = CoopRig.ActiveVariant;
                     InitializeCooperativeMode(CoopRig);
                 }
             }
             else
             {
                 ActivePlayMode = SessionPlayMode.SinglePlayer;
+                _activeCoopVariant = CoopPlayVariant.None;
             }
 
             if (_autoStartShift && !IsShiftActive && !IsShiftFinished)
             {
-                StartShift();
+                bool deferToLanPrompt = IsLanMode && FindAnyObjectByType<StartShiftPromptUI>() != null;
+                if (!deferToLanPrompt)
+                {
+                    StartShift();
+                }
             }
         }
 
@@ -813,6 +901,209 @@ namespace CampusBusDriver.Runtime.Session
             CoopRig = rig;
             ActivePlayMode = SessionPlayMode.Cooperative;
             InitializeCooperativeMode(rig);
+        }
+
+        /// <summary>
+        /// Activa la jornada cooperativa por red local, construyendo el rig, los sistemas cooperativos
+        /// y el sincronizador de red.
+        /// </summary>
+        public bool ActivateLanCooperativeMode(
+            CoopPlayVariant variant,
+            LanLobbyStateSnapshot lobbyState,
+            LanNetworkSessionManager netManager = null)
+        {
+            if (variant != CoopPlayVariant.LanHost && variant != CoopPlayVariant.LanClient)
+            {
+                return false;
+            }
+
+            if (!_isInitialized)
+            {
+                Initialize();
+            }
+
+            if (_busController == null)
+            {
+                return false;
+            }
+
+            CoopRig = GetComponent<CoopRuntimeRig>();
+            if (CoopRig == null)
+            {
+                CoopRig = gameObject.AddComponent<CoopRuntimeRig>();
+            }
+
+            if (!CoopRig.InitializeForLanSession(this, variant, lobbyState))
+            {
+                return false;
+            }
+
+            _activeCoopVariant = variant;
+            ActivePlayMode = SessionPlayMode.Cooperative;
+
+            if (variant == CoopPlayVariant.LanClient)
+            {
+                ApplyLanHostShiftContext(lobbyState);
+            }
+
+            InitializeCooperativeSystems();
+            ReseedCrosswalkZonesForLan();
+
+            if (variant == CoopPlayVariant.LanClient)
+            {
+                TrafficSimulationManager traffic = FindAnyObjectByType<TrafficSimulationManager>();
+                traffic?.SetLanClientReplicationMode(true);
+            }
+
+            EnsureLanSynchronizer(netManager);
+            return true;
+        }
+
+        private void InitializeCooperativeSystems()
+        {
+            if (CoopRig == null)
+            {
+                return;
+            }
+
+            InitializeCooperativeMode(CoopRig);
+        }
+
+        private void ReseedCrosswalkZonesForLan()
+        {
+            CrosswalkZone[] zones = FindObjectsByType<CrosswalkZone>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < zones.Length; i++)
+            {
+                zones[i]?.ReseedForLanSession(_daySeed);
+            }
+        }
+
+        private void ApplyLanHostShiftContext(LanLobbyStateSnapshot lobbyState)
+        {
+            _daySeed = lobbyState.DaySeed;
+
+            DailyEventCatalog catalog = DailyEventCatalog.CreateDefault();
+            if (catalog.TryGetById(lobbyState.DailyEventId, out DailyEventDefinition overriddenEvent))
+            {
+                _activeDailyEvent = overriddenEvent;
+            }
+            else
+            {
+                _activeDailyEvent = catalog.SelectForDay(_daySeed);
+            }
+
+            int startMinutes = lobbyState.ScheduleStartMinutes;
+            int endMinutes = lobbyState.ScheduleEndMinutes;
+            if (startMinutes >= 0 && endMinutes > startMinutes && _gameplayTuning != null)
+            {
+                GameTime start = GameTime.FromTotalMinutes(startMinutes);
+                GameTime end = GameTime.FromTotalMinutes(endMinutes);
+                var schedule = new ShiftSchedule(start, end);
+
+                if (_shiftClock != null)
+                {
+                    _shiftClock.Updated -= HandleClockUpdated;
+                    _shiftClock.ShiftEnded -= HandleClockFinished;
+                }
+
+                _shiftClock = new ShiftClock(schedule, _gameplayTuning.Shift.GameMinutesPerRealSecond);
+                _shiftClock.Updated += HandleClockUpdated;
+                _shiftClock.ShiftEnded += HandleClockFinished;
+            }
+        }
+
+        private void EnsureLanSynchronizer(LanNetworkSessionManager netManager)
+        {
+            LanNetworkSessionManager net = netManager != null
+                ? netManager
+                : LanNetworkSessionManager.Instance;
+            if (net == null)
+            {
+                return;
+            }
+
+            _lanSynchronizer = GetComponent<LanShiftSynchronizer>();
+            if (_lanSynchronizer == null)
+            {
+                _lanSynchronizer = gameObject.AddComponent<LanShiftSynchronizer>();
+            }
+
+            TrafficSimulationManager traffic = FindAnyObjectByType<TrafficSimulationManager>();
+            DrivingHUDController hud = FindAnyObjectByType<DrivingHUDController>();
+            PauseMenuController pause = FindAnyObjectByType<PauseMenuController>();
+            ShiftSummaryUI summary = FindAnyObjectByType<ShiftSummaryUI>();
+            StartShiftPromptUI startShiftPrompt = FindAnyObjectByType<StartShiftPromptUI>();
+
+            _lanSynchronizer.Configure(this, net, traffic, hud, pause, summary, startShiftPrompt);
+        }
+
+        /// <summary>Recibe la sincronizacion del HUD autoritativa del host.</summary>
+        public void ApplyLanHudSync(LanHudSyncDatagram sync)
+        {
+            _lanHudMirror = sync;
+            _hasLanHudMirror = true;
+        }
+
+        /// <summary>Replica en el cliente la reposicion de la oleada de una parada.</summary>
+        public void ApplyLanStopWaveReplenished(int stopIndex, int addedCount, bool isExtraTime)
+        {
+            int newWaitingCount = 0;
+            if (_coopPassengers != null && stopIndex >= 0 && stopIndex < StopCount)
+            {
+                newWaitingCount = _coopPassengers.WaitingCountAt(stopIndex);
+            }
+
+            OnCoopStopWaveReplenished?.Invoke(
+                new CoopStopReplenishEvent(stopIndex, addedCount, newWaitingCount, isExtraTime));
+        }
+
+        /// <summary>
+        /// Aplica el resumen autoritativo del host en el cliente sin persistir carrera ni monedero local.
+        /// </summary>
+        public void ApplyLanAuthoritativeShiftFinished(LanShiftFinishedPayload payload)
+        {
+            _lanAuthoritativeFinish = true;
+            _hasLanAuthoritativeFinish = true;
+            _lastCoopBreakdown = payload.Breakdown;
+            _hasCoopBreakdown = true;
+            LastShiftStarsEarned = payload.StarsEarned;
+            CurrentReputation = payload.FinalReputation;
+            StopShiftMusic();
+        }
+
+        /// <summary>Registra en el host un incidente atribuido al jugador remoto.</summary>
+        public void RecordLanClientRemoteIncident(
+            CoopPlayerSlot slot,
+            int incidentKindInt,
+            string details,
+            float impactSpeedKmh = 40f)
+        {
+            if (!IsShiftActive)
+            {
+                return;
+            }
+
+            CoopPlayerRuntimeState state = GetCoopState(slot);
+            if (state == null)
+            {
+                return;
+            }
+
+            int stopIndex = state.ActiveStopTrigger != null ? state.ActiveStopTrigger.StopIndex : -1;
+            var kind = (IncidentKind)incidentKindInt;
+            _incidentLog?.Record(kind, stopIndex, details);
+            state.IncidentsCount++;
+
+            if (kind == IncidentKind.PedestrianRunOver)
+            {
+                state.StressMeter?.ApplyPedestrianRunOver();
+            }
+            else if (kind == IncidentKind.Collision)
+            {
+                state.StressMeter?.ApplyCollision();
+                CoopRig?.RemoteBus?.GetComponent<BusCollisionMonitor>()?.PlayRemoteCrashAudio(
+                    impactSpeedKmh > 0f ? impactSpeedKmh : 40f);
+            }
         }
 
         private void InitializeCooperativeMode(CoopRuntimeRig rig)
@@ -1049,7 +1340,15 @@ namespace CampusBusDriver.Runtime.Session
         public BusInputReader GetPlayerInputReader(CoopPlayerSlot slot) => GetCoopState(slot)?.InputReader;
 
         /// <summary>Devuelve el nivel de estres del jugador indicado.</summary>
-        public double GetPlayerStress(CoopPlayerSlot slot) => GetCoopState(slot)?.StressMeter?.Value ?? 0.0;
+        public double GetPlayerStress(CoopPlayerSlot slot)
+        {
+            if (IsLanClientMode && _hasLanHudMirror)
+            {
+                return slot == CoopPlayerSlot.Player1 ? _lanHudMirror.P1Stress : _lanHudMirror.P2Stress;
+            }
+
+            return GetCoopState(slot)?.StressMeter?.Value ?? 0.0;
+        }
 
         /// <summary>Devuelve la zona de estres del jugador indicado.</summary>
         public StressThresholdZone GetPlayerStressZone(CoopPlayerSlot slot) =>
@@ -1059,12 +1358,28 @@ namespace CampusBusDriver.Runtime.Session
         public IHornCooldown GetPlayerHorn(CoopPlayerSlot slot) => GetCoopState(slot)?.HornCooldown;
 
         /// <summary>Devuelve los pasajeros a bordo del jugador indicado.</summary>
-        public int GetPlayerOnBoardCount(CoopPlayerSlot slot) =>
-            _coopPassengers != null ? _coopPassengers.OnBoardCountFor(slot) : 0;
+        public int GetPlayerOnBoardCount(CoopPlayerSlot slot)
+        {
+            if (IsLanClientMode && _hasLanHudMirror)
+            {
+                return slot == CoopPlayerSlot.Player1 ? _lanHudMirror.P1OnBoard : _lanHudMirror.P2OnBoard;
+            }
+
+            return _coopPassengers != null ? _coopPassengers.OnBoardCountFor(slot) : 0;
+        }
 
         /// <summary>Devuelve la siguiente parada esperada del jugador indicado.</summary>
-        public int GetPlayerNextExpectedStopIndex(CoopPlayerSlot slot) =>
-            _coopRouteCoordinator != null ? _coopRouteCoordinator.GetProgress(slot).NextStopIndex : 0;
+        public int GetPlayerNextExpectedStopIndex(CoopPlayerSlot slot)
+        {
+            if (IsLanClientMode && _hasLanHudMirror)
+            {
+                return slot == CoopPlayerSlot.Player1
+                    ? _lanHudMirror.P1NextStopIndex
+                    : _lanHudMirror.P2NextStopIndex;
+            }
+
+            return _coopRouteCoordinator != null ? _coopRouteCoordinator.GetProgress(slot).NextStopIndex : 0;
+        }
 
         /// <summary>Indica si el autobus del jugador indicado se aproxima al limite de la zona de juego.</summary>
         public bool IsPlayerApproachingPlayAreaBoundary(CoopPlayerSlot slot) =>
@@ -1083,6 +1398,13 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Indica si el piloto de parada solicitada debe mostrarse activo para el jugador.</summary>
         public bool IsPlayerStopRequestedActive(CoopPlayerSlot slot)
         {
+            if (IsLanClientMode && _hasLanHudMirror)
+            {
+                return slot == CoopPlayerSlot.Player1
+                    ? (_lanHudMirror.Flags & 0x01) != 0
+                    : (_lanHudMirror.Flags & 0x02) != 0;
+            }
+
             CoopPlayerRuntimeState state = GetCoopState(slot);
             if (state == null || state.ActiveStopTrigger != null || state.SecondsSinceLeftStop < 2.0f)
             {
@@ -1120,20 +1442,50 @@ namespace CampusBusDriver.Runtime.Session
             GetCoopState(slot)?.IsCurrentlySpeeding ?? false;
 
         /// <summary>Indica si el jugador se encuentra en tiempo extra.</summary>
-        public bool IsPlayerInExtraTime(CoopPlayerSlot slot) =>
-            _coopRouteCoordinator != null && _coopRouteCoordinator.GetProgress(slot).IsInExtraTime;
+        public bool IsPlayerInExtraTime(CoopPlayerSlot slot)
+        {
+            if (IsLanClientMode && _hasLanHudMirror)
+            {
+                return slot == CoopPlayerSlot.Player1
+                    ? (_lanHudMirror.Flags & 0x04) != 0
+                    : (_lanHudMirror.Flags & 0x08) != 0;
+            }
+
+            return _coopRouteCoordinator != null && _coopRouteCoordinator.GetProgress(slot).IsInExtraTime;
+        }
 
         /// <summary>Indica si el jugador ha completado su ciclo primario.</summary>
         public bool HasPlayerCompletedPrimaryCycle(CoopPlayerSlot slot) =>
             _coopRouteCoordinator != null && _coopRouteCoordinator.GetProgress(slot).HasCompletedPrimaryCycle;
 
         /// <summary>Devuelve las paradas pendientes del ciclo primario del jugador.</summary>
-        public int GetPlayerRemainingStops(CoopPlayerSlot slot) =>
-            _coopRouteCoordinator != null ? _coopRouteCoordinator.GetProgress(slot).RemainingStops : 0;
+        public int GetPlayerRemainingStops(CoopPlayerSlot slot)
+        {
+            if (IsLanClientMode && _hasLanHudMirror)
+            {
+                return slot == CoopPlayerSlot.Player1
+                    ? _lanHudMirror.P1RemainingStops
+                    : _lanHudMirror.P2RemainingStops;
+            }
+
+            return _coopRouteCoordinator != null ? _coopRouteCoordinator.GetProgress(slot).RemainingStops : 0;
+        }
 
         /// <summary>Devuelve la instantanea de estres del jugador indicado.</summary>
         public StressSnapshot GetPlayerStressSnapshot(CoopPlayerSlot slot)
         {
+            if (IsLanClientMode && _hasLanHudMirror)
+            {
+                double mirroredStress = slot == CoopPlayerSlot.Player1
+                    ? _lanHudMirror.P1Stress
+                    : _lanHudMirror.P2Stress;
+                double normalized = Mathf.Clamp01((float)(mirroredStress / 100.0));
+                StressThresholdZone zone = normalized >= 0.8
+                    ? StressThresholdZone.Red
+                    : (normalized >= 0.5 ? StressThresholdZone.Yellow : StressThresholdZone.Green);
+                return new StressSnapshot(mirroredStress, normalized, zone, 0.0);
+            }
+
             CoopPlayerRuntimeState state = GetCoopState(slot);
             return state != null && state.StressMeter != null
                 ? state.StressMeter.Snapshot
@@ -1256,8 +1608,21 @@ namespace CampusBusDriver.Runtime.Session
         }
 
         /// <summary>Registra una colision vehicular atribuida al jugador indicado.</summary>
-        public void RecordCollisionForPlayer(CoopPlayerSlot slot, string details = "Colision vehicular")
+        public void RecordCollisionForPlayer(
+            CoopPlayerSlot slot,
+            string details = "Colision vehicular",
+            float impactSpeedKmh = 40f)
         {
+            if (IsLanMode && slot != LocalPlayerSlot)
+            {
+                return;
+            }
+
+            if (IsLanClientMode && slot == LocalPlayerSlot)
+            {
+                _lanSynchronizer?.ReportLocalIncident(IncidentKind.Collision, details, impactSpeedKmh);
+            }
+
             if (!IsShiftActive)
             {
                 return;
@@ -1273,6 +1638,22 @@ namespace CampusBusDriver.Runtime.Session
             _incidentLog?.Record(IncidentKind.Collision, stopIndex, details);
             state.StressMeter?.ApplyCollision();
             state.IncidentsCount++;
+
+            if (IsLanMode && slot == CoopPlayerSlot.Player1)
+            {
+                NotifyHostCollisionForRemoteAudio(impactSpeedKmh, details);
+            }
+        }
+
+        /// <summary>Envia al cliente el choque del jugador 1 para que reproduzca el audio remoto.</summary>
+        private void NotifyHostCollisionForRemoteAudio(float impactSpeedKmh, string details)
+        {
+            if (_lanSynchronizer == null || !IsLanMode)
+            {
+                return;
+            }
+
+            _lanSynchronizer.NotifyHostCollisionForRemoteAudio(impactSpeedKmh, details);
         }
 
         /// <summary>
@@ -1280,6 +1661,18 @@ namespace CampusBusDriver.Runtime.Session
         /// </summary>
         public void RecordPedestrianRunOverForBus(BusController bus, string details = "Atropello de peaton")
         {
+            if (IsLanMode && bus != null && bus.IsRemoteProxy)
+            {
+                return;
+            }
+
+            if (IsLanClientMode)
+            {
+                PlayRunOverAudio();
+                _lanSynchronizer?.ReportLocalIncident(IncidentKind.PedestrianRunOver, details);
+                return;
+            }
+
             if (!IsCooperativeMode)
             {
                 RecordPedestrianRunOver(details);
@@ -1476,7 +1869,12 @@ namespace CampusBusDriver.Runtime.Session
         private void HandlePlayer2InputToggleSpeedLimiter() => ToggleSpeedLimiter(CoopPlayerSlot.Player2);
 
         private void HandlePlayer2ObstacleCollision(string details) =>
-            RecordCollisionForPlayer(CoopPlayerSlot.Player2, details);
+            RecordCollisionForPlayer(
+                CoopPlayerSlot.Player2,
+                details,
+                _player2State?.CollisionMonitor != null
+                    ? _player2State.CollisionMonitor.LastImpactSpeedKmh
+                    : 40f);
 
         private void HandleCoopStopWaveReplenished(CoopStopReplenishEvent replenishEvent) =>
             OnCoopStopWaveReplenished?.Invoke(replenishEvent);
@@ -2023,6 +2421,8 @@ namespace CampusBusDriver.Runtime.Session
         {
             UnsubscribeSubsystemEvents();
 
+            _shiftAbandonedEventRaised = false;
+
             if (profile != null)
             {
                 _tuningProfile = profile;
@@ -2381,9 +2781,16 @@ namespace CampusBusDriver.Runtime.Session
         /// </summary>
         public void AbandonShift()
         {
+            if (IsLanClientMode)
+            {
+                StopShiftMusic();
+                return;
+            }
+
             if (IsCooperativeMode)
             {
                 AbandonCooperativeShift();
+                RaiseShiftAbandoned();
                 return;
             }
 
@@ -2422,6 +2829,20 @@ namespace CampusBusDriver.Runtime.Session
                     _careerManager.SaveActiveCareer();
                 }
             }
+
+            RaiseShiftAbandoned();
+        }
+
+        /// <summary>Dispara una sola vez el evento de jornada abandonada.</summary>
+        private void RaiseShiftAbandoned()
+        {
+            if (_shiftAbandonedEventRaised)
+            {
+                return;
+            }
+
+            _shiftAbandonedEventRaised = true;
+            OnShiftAbandoned?.Invoke();
         }
 
         /// <summary>
@@ -3132,6 +3553,12 @@ namespace CampusBusDriver.Runtime.Session
 
         private void HandleClockFinished(ShiftClockSnapshot snapshot)
         {
+            if (IsLanClientMode || _lanAuthoritativeFinish)
+            {
+                StopShiftMusic();
+                return;
+            }
+
             if (IsCooperativeMode)
             {
                 HandleCooperativeClockFinished();
@@ -3887,7 +4314,10 @@ namespace CampusBusDriver.Runtime.Session
         {
             if (IsCooperativeMode)
             {
-                RecordCollisionForPlayer(CoopPlayerSlot.Player1, details);
+                RecordCollisionForPlayer(
+                    CoopPlayerSlot.Player1,
+                    details,
+                    _collisionMonitor != null ? _collisionMonitor.LastImpactSpeedKmh : 40f);
                 return;
             }
 

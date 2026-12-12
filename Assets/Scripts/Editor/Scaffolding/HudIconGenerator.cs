@@ -28,6 +28,8 @@ namespace CampusBusDriver.Editor.Scaffolding
         public const string HornFile = "hud-horn.png";
         public const string SpeedLimiterFile = "hud-speed-limiter.png";
         public const string CoopSwitchFile = "hud-coop-switch.png";
+        public const string CoopSplitScreenFile = "hud-coop-splitscreen.png";
+        public const string CoopLanFile = "hud-coop-lan.png";
 
         public const string ClockDialFile = "hud-clock-dial.png";
         public const string ClockTicksFile = "hud-clock-ticks.png";
@@ -57,6 +59,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             HornFile,
             SpeedLimiterFile,
             CoopSwitchFile,
+            CoopSplitScreenFile,
+            CoopLanFile,
             ClockDialFile,
             ClockTicksFile,
             ClockBezelFile,
@@ -117,6 +121,23 @@ namespace CampusBusDriver.Editor.Scaffolding
             return $"{{\"ok\":true,\"file\":\"{CoopSwitchFile}\",\"path\":\"{GetAssetPath(CoopSwitchFile)}\"}}";
         }
 
+        public static string EnsureCoopLanIconsGenerated(string argsJson = null)
+        {
+            if (!Directory.Exists(IconsFolder))
+            {
+                Directory.CreateDirectory(IconsFolder);
+            }
+
+            WriteIfNeeded(CoopSplitScreenFile, Size, forceRegenerate: true, RenderCoopSplitScreen);
+            WriteIfNeeded(CoopLanFile, Size, forceRegenerate: true, RenderCoopLan);
+
+            AssetDatabase.Refresh();
+            EnsureSpriteImporter(GetAssetPath(CoopSplitScreenFile));
+            EnsureSpriteImporter(GetAssetPath(CoopLanFile));
+
+            return "{\"ok\":true,\"files\":[\"hud-coop-splitscreen.png\",\"hud-coop-lan.png\"]}";
+        }
+
         public static void EnsureIconsGenerated(bool forceRegenerate = false)
         {
             if (!Directory.Exists(IconsFolder))
@@ -136,6 +157,8 @@ namespace CampusBusDriver.Editor.Scaffolding
             anyWritten |= WriteIfNeeded(HornFile, forceRegenerate, RenderHorn);
             anyWritten |= WriteIfNeeded(SpeedLimiterFile, forceRegenerate, RenderSpeedLimiter);
             anyWritten |= WriteIfNeeded(CoopSwitchFile, Size, forceRegenerate, RenderCoopSwitchArrows);
+            anyWritten |= WriteIfNeeded(CoopSplitScreenFile, Size, forceRegenerate, RenderCoopSplitScreen);
+            anyWritten |= WriteIfNeeded(CoopLanFile, Size, forceRegenerate, RenderCoopLan);
             anyWritten |= WriteIfNeeded(ClockDialFile, ClockSpriteSize, forceRegenerate, RenderClockDial);
             anyWritten |= WriteIfNeeded(ClockTicksFile, ClockTicksSpriteSize, forceRegenerate, RenderClockTicks);
             anyWritten |= WriteIfNeeded(ClockBezelFile, ClockSpriteSize, forceRegenerate, RenderClockBezel);
@@ -547,6 +570,47 @@ namespace CampusBusDriver.Editor.Scaffolding
             }
 
             return pixels;
+        }
+
+        // =====================================================================
+        // Coop Mode Icons
+        // =====================================================================
+
+        private static float RenderCoopSplitScreen(float x, float y)
+        {
+            // Dos pantallas verticales separadas y tres trazos bajo ellas.
+            float leftScreen = SdfRoundedBox(x - 40f, y - 76f, 20f, 28f, 4f);
+            float rightScreen = SdfRoundedBox(x - 88f, y - 76f, 20f, 28f, 4f);
+
+            float leftDash = SdfRoundedBox(x - 40f, y - 34f, 14f, 3.5f, 1.7f);
+            float rightDash = SdfRoundedBox(x - 88f, y - 34f, 14f, 3.5f, 1.7f);
+            float baseDash = SdfRoundedBox(x - 64f, y - 18f, 28f, 3.5f, 1.7f);
+
+            float d = Mathf.Min(leftScreen, rightScreen);
+            d = Mathf.Min(d, Mathf.Min(leftDash, rightDash));
+            return Mathf.Min(d, baseDash);
+        }
+
+        private static float RenderCoopLan(float x, float y)
+        {
+            // Nodo superior lleno conectado a dos nodos inferiores huecos.
+            float topNode = SdfCircle(x, y, 64f, 100f, 10f);
+
+            float leftOuter = SdfCircle(x, y, 36f, 30f, 14f);
+            float leftInner = SdfCircle(x, y, 36f, 30f, 9.5f);
+            float leftNode = Mathf.Max(leftOuter, -leftInner);
+
+            float rightOuter = SdfCircle(x, y, 92f, 30f, 14f);
+            float rightInner = SdfCircle(x, y, 92f, 30f, 9.5f);
+            float rightNode = Mathf.Max(rightOuter, -rightInner);
+
+            float leftLink = SdfSegment(x, y, 58f, 94f, 40f, 42f) - 3.2f;
+            float rightLink = SdfSegment(x, y, 70f, 94f, 88f, 42f) - 3.2f;
+
+            float d = Mathf.Min(topNode, leftNode);
+            d = Mathf.Min(d, rightNode);
+            d = Mathf.Min(d, Mathf.Min(leftLink, rightLink));
+            return d;
         }
 
         // =====================================================================
