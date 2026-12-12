@@ -1231,6 +1231,526 @@ namespace CampusBusDriver.Editor.Tooling
             return $"{{\"ok\":true,\"mainMenuSaved\":{(mainMenuSaved ? "true" : "false")},\"annualBorderUpdated\":{(annualBorderUpdated ? "true" : "false")},\"nextShiftCardUpdated\":{(nextShiftCardUpdated ? "true" : "false")},\"kpiUpdated\":{kpiUpdated},\"profileInputUpdated\":{(profileInputUpdated ? "true" : "false")},\"caceresSaved\":{(caceresSaved ? "true" : "false")},\"shiftInfoUpdated\":{(shiftInfoUpdated ? "true" : "false")}}}";
         }
 
+        /// <summary>
+        /// Parche quirúrgico de MainMenuScene: elimina Btn_HeaderBack, reajusta el bloque
+        /// izquierdo de Panel_Header a x=28 y normaliza el ScrollRect de Logros.
+        /// No reconstruye la escena ni toca música, trofeos o briefings.
+        /// </summary>
+        public static string ApplyTask068MainMenuFixes(string argsJson = null)
+        {
+            Scene scene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                return "{\"ok\":false,\"error\":\"Failed to open MainMenuScene.unity\"}";
+            }
+
+            int removedBack = 0;
+            bool controllerCleared = false;
+            int repositioned = 0;
+
+            Transform header = FindTransformByName(scene, "Panel_Header");
+            if (header != null)
+            {
+                Transform back = header.Find("Btn_HeaderBack");
+                if (back != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(back.gameObject);
+                    removedBack++;
+                }
+
+                repositioned += SetHeaderChildLayout(header, "Icon_HeaderUser", new Vector2(28f, 0f), new Vector2(36f, 36f));
+                repositioned += SetHeaderChildLayout(header, "Text_HeaderDriverName", new Vector2(74f, 12f), new Vector2(260f, 30f));
+                repositioned += SetHeaderChildLayout(header, "Text_HeaderSchedule", new Vector2(74f, -13f), new Vector2(260f, 24f));
+                repositioned += SetHeaderChildLayout(header, "Badge_HeaderReputation", new Vector2(352f, 0f), new Vector2(190f, 44f));
+                repositioned += SetHeaderChildLayout(header, "Badge_HeaderBalance", new Vector2(556f, 0f), new Vector2(270f, 44f));
+
+                // Cualquier badge adicional de la mitad izquierda (p. ej. estrellas totales)
+                // se reubica tras el saldo con 14 px de margen, sin invadir la zona derecha.
+                float extraX = 556f + 270f + 14f;
+                for (int i = 0; i < header.childCount; i++)
+                {
+                    Transform child = header.GetChild(i);
+                    RectTransform rt = child as RectTransform;
+                    if (rt == null) continue;
+                    if (IsKnownHeaderLeftChild(child.name)) continue;
+                    if (!child.name.StartsWith("Badge_", StringComparison.Ordinal)) continue;
+                    if (rt.anchorMin.x > 0.4f || rt.anchoredPosition.x > 940f) continue;
+
+                    Vector2 size = rt.sizeDelta;
+                    if (size.x <= 1f || size.y <= 1f) size = new Vector2(190f, 44f);
+                    rt.anchoredPosition = new Vector2(extraX, 0f);
+                    rt.sizeDelta = size;
+                    EditorUtility.SetDirty(rt);
+                    extraX += size.x + 14f;
+                    repositioned++;
+                }
+
+                EditorUtility.SetDirty(header.gameObject);
+            }
+
+            MainMenuUIController controller = FindComponentInScene<MainMenuUIController>(scene);
+            if (controller != null)
+            {
+                var so = new SerializedObject(controller);
+                SerializedProperty hubBackProp = so.FindProperty("_hubBackButton");
+                if (hubBackProp != null)
+                {
+                    hubBackProp.objectReferenceValue = null;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    controllerCleared = true;
+                }
+                EditorUtility.SetDirty(controller);
+            }
+
+            bool scrollConfigured = false;
+            int scrollbarsFixed = 0;
+            Transform achievements = FindTransformByName(scene, "Panel_AchievementsModal");
+            if (achievements != null)
+            {
+                ScrollRect scroll = achievements.GetComponentInChildren<ScrollRect>(true);
+                if (scroll != null)
+                {
+                    scroll.vertical = true;
+                    scroll.horizontal = false;
+                    scroll.movementType = ScrollRect.MovementType.Clamped;
+                    scroll.enabled = true;
+
+                    if (scroll.content != null)
+                    {
+                        VerticalLayoutGroup layout = scroll.content.GetComponent<VerticalLayoutGroup>();
+                        ContentSizeFitter fitter = scroll.content.GetComponent<ContentSizeFitter>();
+                        if (fitter == null && layout != null)
+                        {
+                            fitter = scroll.content.gameObject.AddComponent<ContentSizeFitter>();
+                        }
+
+                        if (fitter != null)
+                        {
+                            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+                            EditorUtility.SetDirty(fitter);
+                        }
+                    }
+
+                    Scrollbar[] scrollbars = achievements.GetComponentsInChildren<Scrollbar>(true);
+                    for (int i = 0; i < scrollbars.Length; i++)
+                    {
+                        Scrollbar bar = scrollbars[i];
+                        Navigation nav = bar.navigation;
+                        nav.mode = Navigation.Mode.None;
+                        bar.navigation = nav;
+                        EditorUtility.SetDirty(bar);
+                        scrollbarsFixed++;
+                    }
+
+                    EditorUtility.SetDirty(scroll);
+                    scrollConfigured = true;
+                }
+            }
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            bool saved = EditorSceneManager.SaveScene(scene);
+
+            return $"{{\"ok\":true,\"saved\":{(saved ? "true" : "false")},\"removedBack\":{removedBack},\"controllerCleared\":{(controllerCleared ? "true" : "false")},\"repositioned\":{repositioned},\"scrollConfigured\":{(scrollConfigured ? "true" : "false")},\"scrollbarsFixed\":{scrollbarsFixed}}}";
+        }
+
+        private static int SetHeaderChildLayout(Transform header, string name, Vector2 anchoredPosition, Vector2 sizeDelta)
+        {
+            Transform child = header.Find(name);
+            if (child == null) return 0;
+
+            RectTransform rt = child as RectTransform;
+            if (rt == null) return 0;
+
+            rt.anchoredPosition = anchoredPosition;
+            rt.sizeDelta = sizeDelta;
+            EditorUtility.SetDirty(rt);
+            return 1;
+        }
+
+        private static bool IsKnownHeaderLeftChild(string name)
+        {
+            return string.Equals(name, "Btn_HeaderBack", StringComparison.Ordinal) ||
+                   string.Equals(name, "Icon_HeaderUser", StringComparison.Ordinal) ||
+                   string.Equals(name, "Text_HeaderDriverName", StringComparison.Ordinal) ||
+                   string.Equals(name, "Text_HeaderSchedule", StringComparison.Ordinal) ||
+                   string.Equals(name, "Badge_HeaderReputation", StringComparison.Ordinal) ||
+                   string.Equals(name, "Badge_HeaderBalance", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Auditoría de solo lectura de la barra superior del garaje y del ScrollRect de Logros.
+        /// </summary>
+        public static string AuditTask068MainMenu(string argsJson = null)
+        {
+            Scene scene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                return "{\"ok\":false,\"error\":\"Failed to open MainMenuScene.unity\"}";
+            }
+
+            var sb = new StringBuilder(2048);
+            sb.Append("{");
+            sb.Append($"\"ok\":true,\"scenePath\":\"{EscapeJson(MainMenuScenePath)}\",");
+
+            Transform header = FindTransformByName(scene, "Panel_Header");
+            sb.Append("\"panelHeader\":");
+            if (header == null)
+            {
+                sb.Append("{\"exists\":false},");
+            }
+            else
+            {
+                sb.Append("{\"exists\":true,");
+                sb.Append($"\"activeSelf\":{(header.gameObject.activeSelf ? "true" : "false")},");
+                sb.Append($"\"childCount\":{header.childCount},");
+                sb.Append("\"children\":[");
+                for (int i = 0; i < header.childCount; i++)
+                {
+                    Transform child = header.GetChild(i);
+                    RectTransform rt = child as RectTransform;
+                    if (i > 0) sb.Append(",");
+                    sb.Append("{");
+                    sb.Append($"\"name\":\"{EscapeJson(child.name)}\",");
+                    sb.Append($"\"activeSelf\":{(child.gameObject.activeSelf ? "true" : "false")},");
+                    if (rt != null)
+                    {
+                        sb.Append($"\"anchoredPosition\":[{rt.anchoredPosition.x.ToString("R", CultureInfo.InvariantCulture)},{rt.anchoredPosition.y.ToString("R", CultureInfo.InvariantCulture)}],");
+                        sb.Append($"\"sizeDelta\":[{rt.sizeDelta.x.ToString("R", CultureInfo.InvariantCulture)},{rt.sizeDelta.y.ToString("R", CultureInfo.InvariantCulture)}],");
+                        sb.Append($"\"anchorMin\":[{rt.anchorMin.x.ToString("R", CultureInfo.InvariantCulture)},{rt.anchorMin.y.ToString("R", CultureInfo.InvariantCulture)}],");
+                        sb.Append($"\"anchorMax\":[{rt.anchorMax.x.ToString("R", CultureInfo.InvariantCulture)},{rt.anchorMax.y.ToString("R", CultureInfo.InvariantCulture)}],");
+                        sb.Append($"\"pivot\":[{rt.pivot.x.ToString("R", CultureInfo.InvariantCulture)},{rt.pivot.y.ToString("R", CultureInfo.InvariantCulture)}]");
+                    }
+                    else
+                    {
+                        sb.Append("\"hasRectTransform\":false");
+                    }
+                    sb.Append("}");
+                }
+                sb.Append("]},");
+            }
+
+            MainMenuUIController controller = FindComponentInScene<MainMenuUIController>(scene);
+            sb.Append($"\"mainMenuControllerFound\":{(controller != null ? "true" : "false")},");
+
+            Transform achievements = FindTransformByName(scene, "Panel_AchievementsModal");
+            sb.Append("\"panelAchievementsModal\":");
+            if (achievements == null)
+            {
+                sb.Append("{\"exists\":false}");
+            }
+            else
+            {
+                ScrollRect scroll = achievements.GetComponentInChildren<ScrollRect>(true);
+                sb.Append("{\"exists\":true,");
+                if (scroll != null)
+                {
+                    RectTransform viewport = scroll.viewport != null ? scroll.viewport : scroll.GetComponent<RectTransform>();
+                    RectTransform content = scroll.content;
+                    float viewportH = viewport != null ? viewport.rect.height : -1f;
+                    float contentH = content != null ? content.rect.height : -1f;
+                    ContentSizeFitter fitter = content != null ? content.GetComponent<ContentSizeFitter>() : null;
+                    sb.Append($"\"scrollRect\":\"{EscapeJson(GetHierarchyPath(scroll.transform))}\",");
+                    sb.Append($"\"vertical\":{(scroll.vertical ? "true" : "false")},");
+                    sb.Append($"\"horizontal\":{(scroll.horizontal ? "true" : "false")},");
+                    sb.Append($"\"movementType\":\"{EscapeJson(scroll.movementType.ToString())}\",");
+                    sb.Append($"\"viewportHeight\":{viewportH.ToString("R", CultureInfo.InvariantCulture)},");
+                    sb.Append($"\"contentHeight\":{contentH.ToString("R", CultureInfo.InvariantCulture)},");
+                    sb.Append($"\"contentFitter\":\"{(fitter != null ? EscapeJson(fitter.verticalFit.ToString()) : "none")}\",");
+
+                    Scrollbar[] scrollbars = achievements.GetComponentsInChildren<Scrollbar>(true);
+                    sb.Append($"\"scrollbarCount\":{scrollbars.Length},");
+                    sb.Append("\"scrollbars\":[");
+                    for (int i = 0; i < scrollbars.Length; i++)
+                    {
+                        if (i > 0) sb.Append(",");
+                        Scrollbar bar = scrollbars[i];
+                        sb.Append("{");
+                        sb.Append($"\"name\":\"{EscapeJson(bar.gameObject.name)}\",");
+                        sb.Append($"\"navigationMode\":\"{EscapeJson(bar.navigation.mode.ToString())}\",");
+                        sb.Append($"\"activeSelf\":{(bar.gameObject.activeSelf ? "true" : "false")}");
+                        sb.Append("}");
+                    }
+                    sb.Append("]");
+                }
+                else
+                {
+                    sb.Append("\"scrollRect\":null");
+                }
+                sb.Append("}");
+            }
+            sb.Append("}");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Parche quirúrgico de MainMenuScene: rediseña Btn_PlayShift, elimina su subtítulo
+        /// y crea/actualiza Btn_ToggleCoopMode como selector de jornada individual/cooperativa.
+        /// No reconstruye la escena ni toca otros paneles.
+        /// </summary>
+        public static string ApplyTask070CoopButtonToMainMenu(string argsJson = null)
+        {
+            string iconResult = HudIconGenerator.EnsureCoopSwitchIconGenerated();
+            CampusUiThemeAsset theme = CampusUiThemeAsset.Resolve(
+                AssetDatabase.LoadAssetAtPath<CampusUiThemeAsset>(CampusUiAssetPipeline.ThemeAssetPath));
+
+            Scene scene = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                return "{\"ok\":false,\"error\":\"Failed to open MainMenuScene.unity\"}";
+            }
+
+            Transform playShift = FindTransformByName(scene, "Btn_PlayShift");
+            if (playShift == null)
+            {
+                return "{\"ok\":false,\"error\":\"Btn_PlayShift not found\"}";
+            }
+
+            if (playShift is RectTransform playShiftRt)
+            {
+                playShiftRt.anchoredPosition = new Vector2(1400f, -500f);
+                playShiftRt.sizeDelta = new Vector2(460f, 162f);
+                EditorUtility.SetDirty(playShiftRt);
+            }
+
+            bool subtitleDestroyed = false;
+            Transform subtitle = playShift.Find("Text_PlayShiftSubtitle");
+            if (subtitle != null)
+            {
+                UnityEngine.Object.DestroyImmediate(subtitle.gameObject);
+                subtitleDestroyed = true;
+            }
+
+            bool iconUpdated = false;
+            Transform playIconTf = playShift.Find("Icon_PlayShift");
+            if (playIconTf is RectTransform playIconRt)
+            {
+                playIconRt.anchorMin = new Vector2(1f, 0.5f);
+                playIconRt.anchorMax = new Vector2(1f, 0.5f);
+                playIconRt.pivot = new Vector2(1f, 0.5f);
+                playIconRt.anchoredPosition = new Vector2(-38f, 0f);
+                playIconRt.sizeDelta = new Vector2(48f, 48f);
+                EditorUtility.SetDirty(playIconRt);
+                iconUpdated = true;
+            }
+
+            bool titleUpdated = false;
+            Transform titleTf = playShift.Find("Text_PlayShiftTitle");
+            TextMeshProUGUI titleTmp = titleTf != null ? titleTf.GetComponent<TextMeshProUGUI>() : null;
+            if (titleTf is RectTransform titleRt && titleTmp != null)
+            {
+                titleRt.anchorMin = new Vector2(0f, 0.5f);
+                titleRt.anchorMax = new Vector2(0f, 0.5f);
+                titleRt.pivot = new Vector2(0f, 0.5f);
+                titleRt.anchoredPosition = new Vector2(34f, 0f);
+                titleRt.sizeDelta = new Vector2(310f, 110f);
+                titleTmp.alignment = TextAlignmentOptions.MidlineLeft;
+                titleTmp.fontSize = 36f;
+                titleTmp.text = "COMENZAR\nJORNADA";
+                EditorUtility.SetDirty(titleRt);
+                EditorUtility.SetDirty(titleTmp);
+                titleUpdated = true;
+            }
+
+            Sprite coopSprite = AssetDatabase.LoadAssetAtPath<Sprite>(
+                HudIconGenerator.GetAssetPath(HudIconGenerator.CoopSwitchFile));
+
+            Transform parent = playShift.parent;
+            Transform existingToggle = parent != null ? parent.Find("Btn_ToggleCoopMode") : null;
+            bool created = existingToggle == null;
+            GameObject toggleGo;
+            if (created)
+            {
+                toggleGo = new GameObject(
+                    "Btn_ToggleCoopMode",
+                    typeof(RectTransform),
+                    typeof(Image),
+                    typeof(Button));
+                if (parent != null)
+                {
+                    toggleGo.transform.SetParent(parent, false);
+                }
+            }
+            else
+            {
+                toggleGo = existingToggle.gameObject;
+            }
+
+            RectTransform toggleRt = toggleGo.GetComponent<RectTransform>();
+            if (toggleRt == null)
+            {
+                toggleRt = toggleGo.AddComponent<RectTransform>();
+            }
+
+            toggleRt.anchorMin = new Vector2(0f, 1f);
+            toggleRt.anchorMax = new Vector2(0f, 1f);
+            toggleRt.pivot = new Vector2(0f, 1f);
+            toggleRt.anchoredPosition = new Vector2(1400f, -674f);
+            toggleRt.sizeDelta = new Vector2(460f, 56f);
+            toggleRt.localScale = Vector3.one;
+
+            Image toggleBg = toggleGo.GetComponent<Image>();
+            if (toggleBg == null)
+            {
+                toggleBg = toggleGo.AddComponent<Image>();
+            }
+
+            toggleBg.raycastTarget = true;
+
+            Button toggleBtn = toggleGo.GetComponent<Button>();
+            if (toggleBtn == null)
+            {
+                toggleBtn = toggleGo.AddComponent<Button>();
+            }
+
+            toggleBtn.targetGraphic = toggleBg;
+            CampusUiTheme.ApplyButtonRole(toggleBtn, ButtonRole.Primary, theme);
+            ApplyCoopButtonNeutralTint(toggleBtn);
+            toggleBg.color = theme.BusGreen;
+
+            Outline toggleOutline = toggleGo.GetComponent<Outline>();
+            if (toggleOutline == null)
+            {
+                toggleOutline = toggleGo.AddComponent<Outline>();
+            }
+
+            toggleOutline.enabled = false;
+            toggleOutline.effectColor = Color.white;
+            toggleOutline.effectDistance = new Vector2(2.5f, -2.5f);
+
+            Transform iconTf = toggleGo.transform.Find("Icon_ToggleCoopMode");
+            GameObject toggleIconGo;
+            if (iconTf == null)
+            {
+                toggleIconGo = new GameObject(
+                    "Icon_ToggleCoopMode",
+                    typeof(RectTransform),
+                    typeof(Image));
+                toggleIconGo.transform.SetParent(toggleGo.transform, false);
+            }
+            else
+            {
+                toggleIconGo = iconTf.gameObject;
+            }
+
+            RectTransform toggleIconRt = toggleIconGo.GetComponent<RectTransform>();
+            if (toggleIconRt == null)
+            {
+                toggleIconRt = toggleIconGo.AddComponent<RectTransform>();
+            }
+
+            toggleIconRt.anchorMin = new Vector2(0.5f, 0.5f);
+            toggleIconRt.anchorMax = new Vector2(0.5f, 0.5f);
+            toggleIconRt.pivot = new Vector2(0.5f, 0.5f);
+            toggleIconRt.anchoredPosition = Vector2.zero;
+            toggleIconRt.sizeDelta = new Vector2(34f, 34f);
+
+            Image toggleIcon = toggleIconGo.GetComponent<Image>();
+            if (toggleIcon == null)
+            {
+                toggleIcon = toggleIconGo.AddComponent<Image>();
+            }
+
+            if (coopSprite != null)
+            {
+                toggleIcon.sprite = coopSprite;
+            }
+
+            toggleIcon.color = theme.TextOnDark;
+            toggleIcon.preserveAspect = true;
+            toggleIcon.raycastTarget = false;
+
+            toggleGo.transform.SetSiblingIndex(playShift.GetSiblingIndex() + 1);
+
+            UiButtonHoverAnimator playHoverAnim = playShift.GetComponent<UiButtonHoverAnimator>()
+                ?? playShift.gameObject.AddComponent<UiButtonHoverAnimator>();
+            playHoverAnim.Configure(theme);
+
+            UiButtonHoverAnimator toggleHoverAnim = toggleGo.GetComponent<UiButtonHoverAnimator>()
+                ?? toggleGo.AddComponent<UiButtonHoverAnimator>();
+            toggleHoverAnim.Configure(theme);
+
+            LinkHoverPartnersSerialized(playHoverAnim, toggleHoverAnim);
+            LinkHoverPartnersSerialized(toggleHoverAnim, playHoverAnim);
+
+            EditorUtility.SetDirty(toggleRt);
+            EditorUtility.SetDirty(toggleBg);
+            EditorUtility.SetDirty(toggleBtn);
+            EditorUtility.SetDirty(toggleOutline);
+            EditorUtility.SetDirty(toggleIconRt);
+            EditorUtility.SetDirty(toggleIcon);
+            EditorUtility.SetDirty(toggleGo);
+
+            bool controllerUpdated = false;
+            MainMenuUIController controller = FindComponentInScene<MainMenuUIController>(scene);
+            if (controller != null)
+            {
+                var menuSo = new SerializedObject(controller);
+                AssignSceneObjectProperty(menuSo, "_playShiftTitleText", titleTmp);
+                AssignSceneObjectProperty(menuSo, "_toggleCoopModeButton", toggleBtn);
+                AssignSceneObjectProperty(menuSo, "_toggleCoopModeBackground", toggleBg);
+                AssignSceneObjectProperty(menuSo, "_toggleCoopModeOutline", toggleOutline);
+                AssignSceneObjectProperty(menuSo, "_toggleCoopModeIcon", toggleIcon);
+                menuSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(controller);
+                controllerUpdated = true;
+            }
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            bool saved = EditorSceneManager.SaveScene(scene);
+            AssetDatabase.SaveAssets();
+
+            return $"{{\"ok\":true,\"saved\":{(saved ? "true" : "false")},\"created\":{(created ? "true" : "false")},\"subtitleDestroyed\":{(subtitleDestroyed ? "true" : "false")},\"iconUpdated\":{(iconUpdated ? "true" : "false")},\"titleUpdated\":{(titleUpdated ? "true" : "false")},\"controllerUpdated\":{(controllerUpdated ? "true" : "false")},\"icon\":{iconResult}}}";
+        }
+
+        private static void ApplyCoopButtonNeutralTint(Button button)
+        {
+            if (button == null)
+            {
+                return;
+            }
+
+            ColorBlock colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = Color.white;
+            colors.pressedColor = Color.white;
+            colors.selectedColor = Color.white;
+            colors.disabledColor = Color.white;
+            colors.colorMultiplier = 1f;
+            button.colors = colors;
+        }
+
+        private static void LinkHoverPartnersSerialized(UiButtonHoverAnimator source, UiButtonHoverAnimator partner)
+        {
+            if (source == null || partner == null)
+            {
+                return;
+            }
+
+            source.SetLinkedHoverPartner(partner);
+
+            var so = new SerializedObject(source);
+            SerializedProperty prop = so.FindProperty("_linkedHoverPartner");
+            if (prop != null)
+            {
+                prop.objectReferenceValue = partner;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+        }
+
+        private static void AssignSceneObjectProperty(SerializedObject so, string propertyName, UnityEngine.Object value)
+        {
+            if (so == null)
+            {
+                return;
+            }
+
+            SerializedProperty prop = so.FindProperty(propertyName);
+            if (prop != null)
+            {
+                prop.objectReferenceValue = value;
+            }
+        }
+
         private static T FindComponentInScene<T>(Scene scene) where T : Component
         {
             foreach (GameObject root in scene.GetRootGameObjects())
