@@ -220,7 +220,25 @@ namespace CampusBusDriver.Runtime.UI
         private int _lastCompletedStopIndex = -1;
         private int _boardedThisStop;
         private int _alightedThisStop;
+        private const float OutOfBoundsNoticeDurationSeconds = 2.5f;
+        private const float OutOfBoundsFadeInSeconds = 0.35f;
+        private const float OutOfBoundsFadeOutSeconds = 1.1f;
+        private const string OutOfBoundsNoticeText = "Volviendo a la zona de juego...";
+        private const string ApproachingBoundaryText = "Abandonando la zona de juego...";
+
         private bool _isSubscribed;
+        private float _outOfBoundsNoticeRemaining;
+        private TMP_Text _coopP2RepositionText;
+        private GameObject _coopP2RepositionGamepadContainer;
+        private string _coopP1RepositionDefaultText;
+        private Color _coopP1RepositionDefaultColor = Color.white;
+        private string _coopP2RepositionDefaultText;
+        private Color _coopP2RepositionDefaultColor = Color.white;
+        private float _outOfBoundsNoticeRemainingP1;
+        private float _outOfBoundsNoticeRemainingP2;
+        private string _defaultRepositionPromptText;
+        private Color _defaultRepositionPromptColor = Color.white;
+        private bool _hasDefaultRepositionPromptStyle;
         private bool _isInputModeSubscribed;
         private float _doorsOpenDurationSeconds;
         private bool _isStressMaxed;
@@ -894,6 +912,8 @@ namespace CampusBusDriver.Runtime.UI
                 _sessionController.OnStopVisitCompleted += HandleStopVisitCompleted;
                 _sessionController.OnStressChanged += HandleStressChanged;
                 _sessionController.OnHornStateChanged += HandleHornStateChanged;
+                _sessionController.OnBusReturnedToPlayArea += HandleBusReturnedToPlayArea;
+                _sessionController.OnPlayerBusReturnedToPlayArea += HandlePlayerBusReturnedToPlayArea;
             }
 
             if (_doorController != null)
@@ -921,6 +941,8 @@ namespace CampusBusDriver.Runtime.UI
                 _sessionController.OnStopVisitCompleted -= HandleStopVisitCompleted;
                 _sessionController.OnStressChanged -= HandleStressChanged;
                 _sessionController.OnHornStateChanged -= HandleHornStateChanged;
+                _sessionController.OnBusReturnedToPlayArea -= HandleBusReturnedToPlayArea;
+                _sessionController.OnPlayerBusReturnedToPlayArea -= HandlePlayerBusReturnedToPlayArea;
             }
 
             if (_doorController != null)
@@ -1938,11 +1960,118 @@ namespace CampusBusDriver.Runtime.UI
             _lastHornColorTier = colorTier;
         }
 
+        private void HandleBusReturnedToPlayArea()
+        {
+            _outOfBoundsNoticeRemaining = OutOfBoundsNoticeDurationSeconds;
+        }
+
+        private void HandlePlayerBusReturnedToPlayArea(CoopPlayerSlot slot)
+        {
+            if (slot == CoopPlayerSlot.Player2)
+            {
+                _outOfBoundsNoticeRemainingP2 = OutOfBoundsNoticeDurationSeconds;
+            }
+            else
+            {
+                _outOfBoundsNoticeRemainingP1 = OutOfBoundsNoticeDurationSeconds;
+            }
+        }
+
+        private void ShowCustomRepositionBanner(string message, Color textColor, float alpha)
+        {
+            if (!_repositionPromptGroup.gameObject.activeSelf)
+            {
+                _repositionPromptGroup.gameObject.SetActive(true);
+            }
+
+            if (_repositionGamepadContainer != null && _repositionGamepadContainer.activeSelf)
+            {
+                _repositionGamepadContainer.SetActive(false);
+            }
+
+            if (_repositionPromptText != null)
+            {
+                if (!_repositionPromptText.gameObject.activeSelf)
+                {
+                    _repositionPromptText.gameObject.SetActive(true);
+                }
+
+                if (!string.Equals(_repositionPromptText.text, message, StringComparison.Ordinal))
+                {
+                    _repositionPromptText.text = message;
+                }
+
+                if (_repositionPromptText.color != textColor)
+                {
+                    _repositionPromptText.color = textColor;
+                }
+
+                if (_repositionPromptText.fontSharedMaterial != null)
+                {
+                    _repositionPromptText.outlineWidth = 0.25f;
+                    _repositionPromptText.outlineColor = new Color32(18, 17, 15, 255);
+                }
+            }
+
+            _repositionPromptGroup.alpha = alpha;
+        }
+
         private void UpdateRepositionPrompt()
         {
             if (_repositionPromptGroup == null)
             {
                 return;
+            }
+
+            if (_repositionPromptText != null && !_hasDefaultRepositionPromptStyle)
+            {
+                _defaultRepositionPromptText = _repositionPromptText.text;
+                _defaultRepositionPromptColor = _repositionPromptText.color;
+                _hasDefaultRepositionPromptStyle = true;
+            }
+
+            if (_outOfBoundsNoticeRemaining > 0f)
+            {
+                _outOfBoundsNoticeRemaining = Mathf.Max(0f, _outOfBoundsNoticeRemaining - Time.deltaTime);
+                float elapsed = OutOfBoundsNoticeDurationSeconds - _outOfBoundsNoticeRemaining;
+                float alpha;
+                if (elapsed < OutOfBoundsFadeInSeconds)
+                {
+                    alpha = Mathf.Clamp01(elapsed / OutOfBoundsFadeInSeconds);
+                }
+                else if (_outOfBoundsNoticeRemaining < OutOfBoundsFadeOutSeconds)
+                {
+                    alpha = Mathf.Clamp01(_outOfBoundsNoticeRemaining / OutOfBoundsFadeOutSeconds);
+                }
+                else
+                {
+                    alpha = 1f;
+                }
+
+                ShowCustomRepositionBanner(OutOfBoundsNoticeText, _defaultRepositionPromptColor, alpha);
+                return;
+            }
+
+            bool isApproachingBoundary = _sessionController != null &&
+                                         _sessionController.IsShiftActive &&
+                                         _sessionController.IsApproachingPlayAreaBoundary;
+            if (isApproachingBoundary)
+            {
+                float t = (Mathf.Sin(Time.time * _promptPulseSpeed) + 1f) * 0.5f;
+                ShowCustomRepositionBanner(ApproachingBoundaryText, Theme.SignalAmber, Mathf.Lerp(0.35f, 0.95f, t));
+                return;
+            }
+
+            if (_repositionPromptText != null && _hasDefaultRepositionPromptStyle)
+            {
+                bool changed = !string.Equals(_repositionPromptText.text, _defaultRepositionPromptText, StringComparison.Ordinal) ||
+                               _repositionPromptText.color != _defaultRepositionPromptColor;
+                if (changed)
+                {
+                    _repositionPromptText.text = _defaultRepositionPromptText;
+                    _repositionPromptText.color = _defaultRepositionPromptColor;
+                    ApplyInputPromptMode(InputDeviceModeTracker.IsGamepadActive, force: true);
+                }
             }
 
             bool isStuck = _sessionController != null &&
@@ -2428,6 +2557,12 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             _coopP1RepositionGroup = _repositionPromptGroup;
+            if (_repositionPromptText != null)
+            {
+                _coopP1RepositionDefaultText = _repositionPromptText.text;
+                _coopP1RepositionDefaultColor = _repositionPromptText.color;
+            }
+
             ApplyAnchoredTransform(
                 _repositionPromptGroup.transform as RectTransform,
                 new Vector2(0f, 0.5f),
@@ -2450,6 +2585,27 @@ namespace CampusBusDriver.Runtime.UI
             if (_coopP2RepositionGroup != null)
             {
                 _coopP2RepositionGroup.alpha = 0f;
+            }
+
+            if (_repositionPromptText != null)
+            {
+                Transform p2Text = FindDeepChild(clone.transform, _repositionPromptText.gameObject.name);
+                _coopP2RepositionText = p2Text != null
+                    ? p2Text.GetComponent<TMP_Text>()
+                    : clone.GetComponentInChildren<TMP_Text>(true);
+                if (_coopP2RepositionText != null)
+                {
+                    _coopP2RepositionDefaultText = _coopP2RepositionText.text;
+                    _coopP2RepositionDefaultColor = _coopP2RepositionText.color;
+                }
+            }
+
+            if (_repositionGamepadContainer != null)
+            {
+                Transform p2Container = FindDeepChild(
+                    clone.transform,
+                    _repositionGamepadContainer.gameObject.name);
+                _coopP2RepositionGamepadContainer = p2Container != null ? p2Container.gameObject : null;
             }
 
             clone.SetActive(false);
@@ -2556,8 +2712,16 @@ namespace CampusBusDriver.Runtime.UI
                 ref _lastCoopStopRequestedP2,
                 ref _lastAnnouncedCoopP2);
 
-            UpdateCoopReposition(_coopP1Set != null ? _coopP1Set.RepositionPromptGroup : null, p1Bus);
-            UpdateCoopReposition(_coopP2Set != null ? _coopP2Set.RepositionPromptGroup : null, p2Bus);
+            UpdateCoopReposition(
+                _coopP1Set != null ? _coopP1Set.RepositionPromptGroup : null,
+                p1Bus,
+                CoopPlayerSlot.Player1,
+                ref _outOfBoundsNoticeRemainingP1);
+            UpdateCoopReposition(
+                _coopP2Set != null ? _coopP2Set.RepositionPromptGroup : null,
+                p2Bus,
+                CoopPlayerSlot.Player2,
+                ref _outOfBoundsNoticeRemainingP2);
         }
 
         private void UpdateCoopNextStop(
@@ -2602,7 +2766,11 @@ namespace CampusBusDriver.Runtime.UI
             }
         }
 
-        private void UpdateCoopReposition(CanvasGroup group, BusController bus)
+        private void UpdateCoopReposition(
+            CanvasGroup group,
+            BusController bus,
+            CoopPlayerSlot slot,
+            ref float noticeRemaining)
         {
             if (group == null)
             {
@@ -2610,6 +2778,51 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             bool isStuck = bus != null && bus.IsStuck;
+            bool isApproachingBoundary = _sessionController != null &&
+                                         _sessionController.IsShiftActive &&
+                                         _sessionController.IsPlayerApproachingPlayAreaBoundary(slot);
+
+            if (noticeRemaining > 0f)
+            {
+                noticeRemaining = Mathf.Max(0f, noticeRemaining - Time.deltaTime);
+                float elapsed = OutOfBoundsNoticeDurationSeconds - noticeRemaining;
+                float alpha;
+                if (elapsed < OutOfBoundsFadeInSeconds)
+                {
+                    alpha = Mathf.Clamp01(elapsed / OutOfBoundsFadeInSeconds);
+                }
+                else if (noticeRemaining < OutOfBoundsFadeOutSeconds)
+                {
+                    alpha = Mathf.Clamp01(noticeRemaining / OutOfBoundsFadeOutSeconds);
+                }
+                else
+                {
+                    alpha = 1f;
+                }
+
+                ShowCoopRepositionBanner(
+                    group,
+                    slot,
+                    OutOfBoundsNoticeText,
+                    ResolveCoopRepositionDefaultColor(slot),
+                    alpha);
+                return;
+            }
+
+            if (isApproachingBoundary)
+            {
+                float boundaryPulse = (Mathf.Sin(Time.time * _promptPulseSpeed) + 1f) * 0.5f;
+                ShowCoopRepositionBanner(
+                    group,
+                    slot,
+                    ApproachingBoundaryText,
+                    Theme.SignalAmber,
+                    Mathf.Lerp(0.35f, 0.95f, boundaryPulse));
+                return;
+            }
+
+            RestoreCoopRepositionText(slot);
+
             if (isStuck)
             {
                 if (!group.gameObject.activeSelf)
@@ -2626,6 +2839,98 @@ namespace CampusBusDriver.Runtime.UI
                 group.gameObject.SetActive(false);
             }
         }
+
+        private void ShowCoopRepositionBanner(
+            CanvasGroup group,
+            CoopPlayerSlot slot,
+            string message,
+            Color textColor,
+            float alpha)
+        {
+            if (!group.gameObject.activeSelf)
+            {
+                group.gameObject.SetActive(true);
+            }
+
+            GameObject gamepadContainer = GetCoopRepositionGamepadContainer(slot);
+            if (gamepadContainer != null)
+            {
+                SetActiveIfChanged(gamepadContainer, false);
+            }
+
+            TMP_Text text = GetCoopRepositionText(slot);
+            if (text != null)
+            {
+                if (!text.gameObject.activeSelf)
+                {
+                    text.gameObject.SetActive(true);
+                }
+
+                if (!string.Equals(text.text, message, StringComparison.Ordinal))
+                {
+                    text.text = message;
+                }
+
+                if (text.color != textColor)
+                {
+                    text.color = textColor;
+                }
+            }
+
+            group.alpha = alpha;
+        }
+
+        private void RestoreCoopRepositionText(CoopPlayerSlot slot)
+        {
+            TMP_Text text = GetCoopRepositionText(slot);
+            if (text == null)
+            {
+                return;
+            }
+
+            string defaultText = slot == CoopPlayerSlot.Player2
+                ? _coopP2RepositionDefaultText
+                : _coopP1RepositionDefaultText;
+            Color defaultColor = ResolveCoopRepositionDefaultColor(slot);
+
+            if (!string.Equals(text.text, defaultText, StringComparison.Ordinal))
+            {
+                text.text = defaultText;
+            }
+
+            if (text.color != defaultColor)
+            {
+                text.color = defaultColor;
+            }
+
+            ApplyCoopRepositionInputMode(slot);
+        }
+
+        private void ApplyCoopRepositionInputMode(CoopPlayerSlot slot)
+        {
+            bool isGamepad = InputDeviceModeTracker.IsGamepadActive;
+
+            TMP_Text text = GetCoopRepositionText(slot);
+            if (text != null)
+            {
+                SetActiveIfChanged(text.gameObject, !isGamepad);
+            }
+
+            GameObject gamepadContainer = GetCoopRepositionGamepadContainer(slot);
+            if (gamepadContainer != null)
+            {
+                SetActiveIfChanged(gamepadContainer, isGamepad);
+            }
+        }
+
+        private TMP_Text GetCoopRepositionText(CoopPlayerSlot slot) =>
+            slot == CoopPlayerSlot.Player2 ? _coopP2RepositionText : _repositionPromptText;
+
+        private GameObject GetCoopRepositionGamepadContainer(CoopPlayerSlot slot) =>
+            slot == CoopPlayerSlot.Player2 ? _coopP2RepositionGamepadContainer : _repositionGamepadContainer;
+
+        private Color ResolveCoopRepositionDefaultColor(CoopPlayerSlot slot) =>
+            slot == CoopPlayerSlot.Player2 ? _coopP2RepositionDefaultColor : _coopP1RepositionDefaultColor;
 
         private void InvalidateCoopCache()
         {

@@ -296,19 +296,19 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             zoneGo.transform.SetPositionAndRotation(new Vector3(25f, 0f, 12f), Quaternion.Euler(0f, 90f, 0f));
             zoneGo.AddComponent<BoxCollider>();
             var trigger = zoneGo.AddComponent<StopZoneTrigger>();
-            trigger.Configure(2, "LC-03", "Facultad", curbGo.transform, 2.0f);
+            trigger.Configure(0, "LC-01", "Cánovas", curbGo.transform, 2.0f);
             session.RegisterStopTrigger(trigger);
 
             trigger.SimulateEnter(_busController);
             trigger.SimulateExit(_busController);
 
-            Assert.That(session.LastPassedStopIndex, Is.EqualTo(2));
+            Assert.That(session.LastPassedStopIndex, Is.EqualTo(0));
 
             _busGo.transform.SetPositionAndRotation(new Vector3(-100f, 5f, -100f), Quaternion.Euler(0f, 180f, 0f));
 
             RepositionTarget target = session.RepositionBusToLastStop();
 
-            Assert.That(target.StopIndex, Is.EqualTo(2));
+            Assert.That(target.StopIndex, Is.EqualTo(0));
             Assert.That(target.IsInitialSpawn, Is.False);
 
             Vector3 expectedOffsetPos = new Vector3(curbGo.transform.position.x, zoneGo.transform.position.y, curbGo.transform.position.z)
@@ -316,6 +316,44 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(_busGo.transform.position.x, Is.EqualTo(expectedOffsetPos.x).Within(0.05f));
             Assert.That(_busGo.transform.position.z, Is.EqualTo(expectedOffsetPos.z).Within(0.05f));
             Assert.That(Quaternion.Angle(_busGo.transform.rotation, zoneGo.transform.rotation), Is.LessThan(0.1f));
+        }
+
+        [Test]
+        public void ShiftSessionController_SkippingExpectedStop_DoesNotAdvanceNextExpectedStop()
+        {
+            var sessionGo = CreateGameObject("TestSession_Order");
+            var session = sessionGo.AddComponent<ShiftSessionController>();
+            session.Initialize(null, 42, 50.0);
+            session.SetBusController(_busController);
+            session.SetInputReader(_inputReader);
+            InvokeNonPublicMethod(session, "Start");
+
+            var stop0Go = CreateGameObject("Stop0");
+            stop0Go.AddComponent<BoxCollider>();
+            var trigger0 = stop0Go.AddComponent<StopZoneTrigger>();
+            trigger0.Configure(0, "LC-01", "Cánovas", stop0Go.transform, 2.0f);
+            session.RegisterStopTrigger(trigger0);
+
+            var stop4Go = CreateGameObject("Stop4");
+            stop4Go.AddComponent<BoxCollider>();
+            var trigger4 = stop4Go.AddComponent<StopZoneTrigger>();
+            trigger4.Configure(4, "LC-05", "Opuesta", stop4Go.transform, 2.0f);
+            session.RegisterStopTrigger(trigger4);
+
+            Assert.That(session.NextExpectedStopIndex, Is.EqualTo(0));
+
+            // Saltar directamente a la parada 4 no debe actualizar ni LastPassedStopIndex ni NextExpectedStopIndex
+            trigger4.SimulateEnter(_busController);
+            trigger4.SimulateExit(_busController);
+            Assert.That(session.LastPassedStopIndex, Is.EqualTo(-1));
+            Assert.That(session.NextExpectedStopIndex, Is.EqualTo(0));
+            Assert.That(session.IsReturnLegActive, Is.False);
+
+            // Pasar por la parada esperada (0) sí avanza a la 1
+            trigger0.SimulateEnter(_busController);
+            trigger0.SimulateExit(_busController);
+            Assert.That(session.LastPassedStopIndex, Is.EqualTo(0));
+            Assert.That(session.NextExpectedStopIndex, Is.EqualTo(1));
         }
 
         [Test]

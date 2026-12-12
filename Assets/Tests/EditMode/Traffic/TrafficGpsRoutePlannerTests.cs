@@ -255,6 +255,146 @@ namespace CampusBusDriver.Tests.EditMode.Traffic
             }
         }
 
+        [Test]
+        public void TryGetClosestRoadPoseAlongRoute_ProjectsToNearestLanePointFacingNextStop()
+        {
+            TrafficLaneDefinition lane = BuildStraightLane(
+                "Lane_Main",
+                TrafficDirectionKind.Ida,
+                false,
+                new TrafficPoint3(0f, 0f, 0f),
+                new TrafficPoint3(0f, 0f, 30f),
+                new TrafficPoint3(0f, 0f, 60f),
+                new TrafficPoint3(0f, 0f, 90f));
+
+            var graph = new TrafficNetworkGraph(
+                new[] { lane },
+                System.Array.Empty<TrafficLaneTransition>(),
+                System.Array.Empty<TrafficValidationDiagnostic>());
+
+            bool ok = _planner.TryGetClosestRoadPoseAlongRoute(
+                graph,
+                new TrafficPoint3(6f, 0f, 32f),
+                new TrafficPoint3(0f, 0f, 90f),
+                out TrafficPoint3 roadPos,
+                out TrafficPoint3 roadFwd);
+
+            Assert.IsTrue(ok);
+            Assert.AreEqual(0f, roadPos.X, 0.01f);
+            Assert.AreEqual(30f, roadPos.Z, 0.01f);
+            Assert.AreEqual(0f, roadFwd.X, 0.01f);
+            Assert.AreEqual(1f, roadFwd.Z, 0.01f);
+        }
+
+        [Test]
+        public void TryGetClosestRoadPoseAlongRoute_IgnoresRoundaboutAndAfluente_ReturnsMainRoad()
+        {
+            TrafficLaneDefinition mainIda = BuildStraightLane(
+                "Lane_Main_Ida",
+                TrafficDirectionKind.Ida,
+                false,
+                new TrafficPoint3(0f, 0f, 0f),
+                new TrafficPoint3(0f, 0f, 40f),
+                new TrafficPoint3(0f, 0f, 80f));
+
+            TrafficLaneDefinition roundabout = BuildStraightLane(
+                "Lane_Rotonda",
+                TrafficDirectionKind.Rotonda,
+                true,
+                new TrafficPoint3(5f, 0f, 38f),
+                new TrafficPoint3(8f, 0f, 42f));
+
+            TrafficLaneDefinition afluente = BuildStraightLane(
+                "Lane_Afluente",
+                TrafficDirectionKind.Afluente,
+                false,
+                new TrafficPoint3(5f, 0f, 40f),
+                new TrafficPoint3(15f, 0f, 40f));
+
+            var graph = new TrafficNetworkGraph(
+                new[] { mainIda, roundabout, afluente },
+                System.Array.Empty<TrafficLaneTransition>(),
+                System.Array.Empty<TrafficValidationDiagnostic>());
+
+            bool ok = _planner.TryGetClosestRoadPoseAlongRoute(
+                graph,
+                new TrafficPoint3(6f, 0f, 40f),
+                new TrafficPoint3(0f, 0f, 80f),
+                preferReturnLeg: false,
+                out TrafficPoint3 roadPos,
+                out TrafficPoint3 roadFwd);
+
+            Assert.IsTrue(ok);
+            Assert.AreEqual(0f, roadPos.X, 0.01f);
+            Assert.AreEqual(40f, roadPos.Z, 0.01f);
+            Assert.AreEqual(0f, roadFwd.X, 0.01f);
+            Assert.AreEqual(1f, roadFwd.Z, 0.01f);
+        }
+
+        [Test]
+        public void GetMinDistanceToMainCorridorXZ_MeasuresPerpendicularDistanceIgnoringAfluentes()
+        {
+            TrafficLaneDefinition mainIda = BuildStraightLane(
+                "Lane_Main_Ida",
+                TrafficDirectionKind.Ida,
+                false,
+                new TrafficPoint3(0f, 0f, 0f),
+                new TrafficPoint3(0f, 0f, 100f));
+
+            TrafficLaneDefinition afluente = BuildStraightLane(
+                "Lane_Afluente",
+                TrafficDirectionKind.Afluente,
+                false,
+                new TrafficPoint3(0f, 0f, 50f),
+                new TrafficPoint3(80f, 0f, 50f));
+
+            var graph = new TrafficNetworkGraph(
+                new[] { mainIda, afluente },
+                System.Array.Empty<TrafficLaneTransition>(),
+                System.Array.Empty<TrafficValidationDiagnostic>());
+
+            float dist = _planner.GetMinDistanceToMainCorridorXZ(graph, new TrafficPoint3(65f, 0f, 50f));
+            Assert.AreEqual(65f, dist, 0.01f);
+        }
+
+        [Test]
+        public void TryFindRouteWithMainCorridorFallback_ShowsRouteFromNearestMainRoadWhenOffRoad()
+        {
+            TrafficLaneDefinition mainIda = BuildStraightLane(
+                "Lane_Main_Ida",
+                TrafficDirectionKind.Ida,
+                false,
+                new TrafficPoint3(0f, 0f, 0f),
+                new TrafficPoint3(0f, 0f, 40f),
+                new TrafficPoint3(0f, 0f, 80f));
+
+            TrafficLaneDefinition disconnectedAfluente = BuildStraightLane(
+                "Lane_Afluente_DeadEnd",
+                TrafficDirectionKind.Afluente,
+                false,
+                new TrafficPoint3(35f, 0f, 38f),
+                new TrafficPoint3(45f, 0f, 42f));
+
+            var graph = new TrafficNetworkGraph(
+                new[] { mainIda, disconnectedAfluente },
+                System.Array.Empty<TrafficLaneTransition>(),
+                System.Array.Empty<TrafficValidationDiagnostic>());
+
+            var waypoints = new List<TrafficPoint3>();
+            bool ok = _planner.TryFindRouteWithMainCorridorFallback(
+                graph,
+                new TrafficPoint3(40f, 0f, 40f),
+                new TrafficPoint3(1f, 0f, 0f),
+                new TrafficPoint3(0f, 0f, 80f),
+                preferReturnLeg: false,
+                waypoints);
+
+            Assert.IsTrue(ok);
+            Assert.GreaterOrEqual(waypoints.Count, 3);
+            Assert.AreEqual(0f, waypoints[1].X, 0.01f);
+            Assert.AreEqual(40f, waypoints[1].Z, 0.01f);
+        }
+
         private static TrafficLaneDefinition BuildStraightLane(
             string laneId,
             TrafficDirectionKind direction,
