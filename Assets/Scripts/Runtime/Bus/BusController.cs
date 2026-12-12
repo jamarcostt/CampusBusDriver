@@ -109,6 +109,10 @@ namespace CampusBusDriver.Runtime.Bus
         private float _smoothedEngineLoad;
         private int _lastAudioGear;
         private float _shiftDipTimer;
+        private bool _useSessionHornSubscription = true;
+        private float _audioStereoPan;
+        private bool _useNonSpatialCoopAudio;
+        private float _engineVolumeScale = 1f;
         private bool _wasAccelerating;
         private float _decelFeedbackTimer;
         private bool _wasBrakingWhileMoving;
@@ -211,6 +215,34 @@ namespace CampusBusDriver.Runtime.Bus
 
         /// <summary>Torque máximo efectivo del motor en Nm tras aplicar mejoras.</summary>
         public float EffectiveMotorTorque => _motorTorque * _accelerationMultiplier;
+
+        /// <summary>
+        /// Indica si el claxon se suscribe al evento de la sesión (modo individual) o al lector local (cooperativo).
+        /// </summary>
+        public bool UseSessionHornSubscription
+        {
+            get => _useSessionHornSubscription;
+            set
+            {
+                if (_useSessionHornSubscription == value)
+                {
+                    return;
+                }
+
+                _useSessionHornSubscription = value;
+                if (isActiveAndEnabled)
+                {
+                    UnsubscribeHornInput();
+                    SubscribeHornInput();
+                }
+            }
+        }
+
+        /// <summary>Pan estéreo aplicado al audio del autobús en cooperativo.</summary>
+        public float AudioStereoPan => _audioStereoPan;
+
+        /// <summary>Indica si el audio cooperativo se reproduce sin espacialización.</summary>
+        public bool UseNonSpatialCoopAudio => _useNonSpatialCoopAudio;
 
         /// <summary>Indica si el limitador de velocidad electrónico está activo.</summary>
         public bool SpeedLimiterEnabled { get; set; } = true;
@@ -629,21 +661,30 @@ namespace CampusBusDriver.Runtime.Bus
 
         private void SubscribeHornInput()
         {
-            ShiftSessionController session = FindAnyObjectByType<ShiftSessionController>();
-            if (session != null)
+            if (_useSessionHornSubscription)
             {
-                if (_subscribedSessionController == session)
+                ShiftSessionController session = FindAnyObjectByType<ShiftSessionController>();
+                if (session != null)
                 {
+                    if (_subscribedSessionController == session && _subscribedInputReader == null)
+                    {
+                        return;
+                    }
+
+                    UnsubscribeHornInput();
+                    session.OnHornTriggered += HandleHornTriggered;
+                    _subscribedSessionController = session;
                     return;
                 }
+            }
 
+            if (_inputReader == null)
+            {
                 UnsubscribeHornInput();
-                session.OnHornTriggered += HandleHornTriggered;
-                _subscribedSessionController = session;
                 return;
             }
 
-            if (_inputReader == null || _subscribedInputReader == _inputReader)
+            if (_subscribedInputReader == _inputReader && _subscribedSessionController == null)
             {
                 return;
             }
@@ -670,6 +711,14 @@ namespace CampusBusDriver.Runtime.Bus
 
         private void HandleHornTriggered()
         {
+            PlayHornAudio();
+        }
+
+        /// <summary>
+        /// Reproduce la bocina del autobús con su volumen efectivo actual.
+        /// </summary>
+        public void PlayHornAudio()
+        {
             if (!Application.isPlaying || _hornClip == null)
             {
                 return;
@@ -680,6 +729,41 @@ namespace CampusBusDriver.Runtime.Bus
             {
                 _hornSource.PlayOneShot(_hornClip, _hornVolume * GetSfxVolumeScale());
             }
+        }
+
+        /// <summary>
+        /// Configura el audio cooperativo: pan estéreo, mezcla sin espacialización y escala de volumen del motor.
+        /// </summary>
+        public void ConfigureCoopAudio(float stereoPan, bool useNonSpatialCoopMix, float engineVolumeScale = 0.78f)
+        {
+            _audioStereoPan = Mathf.Clamp(stereoPan, -1f, 1f);
+            _useNonSpatialCoopAudio = useNonSpatialCoopMix;
+            _engineVolumeScale = float.IsNaN(engineVolumeScale) || float.IsInfinity(engineVolumeScale)
+                ? 1f
+                : Mathf.Max(0f, engineVolumeScale);
+
+            EnsureAudioSources();
+            ApplyCoopAudioToSources();
+        }
+
+        private void ApplyCoopAudioToSources()
+        {
+            ApplyCoopAudioToSource(_hornSource, 0.35f);
+            ApplyCoopAudioToSource(_idleSource, 0.5f);
+            ApplyCoopAudioToSource(_driveSource, 0.5f);
+            ApplyCoopAudioToSource(_skidSource, 0.4f);
+            ApplyCoopAudioToSource(_handbrakeSource, 0.35f);
+        }
+
+        private void ApplyCoopAudioToSource(AudioSource source, float defaultSpatialBlend)
+        {
+            if (source == null)
+            {
+                return;
+            }
+
+            source.panStereo = _audioStereoPan;
+            source.spatialBlend = _useNonSpatialCoopAudio ? 0f : defaultSpatialBlend;
         }
 
         private static float GetSfxVolumeScale()
@@ -699,7 +783,8 @@ namespace CampusBusDriver.Runtime.Bus
                 _hornSource = gameObject.AddComponent<AudioSource>();
                 _hornSource.playOnAwake = false;
                 _hornSource.loop = false;
-                _hornSource.spatialBlend = 0.35f;
+                _hornSource.spatialBlend = _useNonSpatialCoopAudio ? 0f : 0.35f;
+                _hornSource.panStereo = _audioStereoPan;
             }
 
             if (_idleSource == null && _engineIdleClip != null)
@@ -708,7 +793,8 @@ namespace CampusBusDriver.Runtime.Bus
                 _idleSource.clip = _engineIdleClip;
                 _idleSource.playOnAwake = false;
                 _idleSource.loop = true;
-                _idleSource.spatialBlend = 0.5f;
+                _idleSource.spatialBlend = _useNonSpatialCoopAudio ? 0f : 0.5f;
+                _idleSource.panStereo = _audioStereoPan;
                 _idleSource.volume = 0f;
             }
 
@@ -718,7 +804,8 @@ namespace CampusBusDriver.Runtime.Bus
                 _driveSource.clip = _engineDriveClip;
                 _driveSource.playOnAwake = false;
                 _driveSource.loop = true;
-                _driveSource.spatialBlend = 0.5f;
+                _driveSource.spatialBlend = _useNonSpatialCoopAudio ? 0f : 0.5f;
+                _driveSource.panStereo = _audioStereoPan;
                 _driveSource.volume = 0f;
             }
 
@@ -728,7 +815,8 @@ namespace CampusBusDriver.Runtime.Bus
                 _skidSource.clip = _brakeSkidClip;
                 _skidSource.playOnAwake = false;
                 _skidSource.loop = true;
-                _skidSource.spatialBlend = 0.4f;
+                _skidSource.spatialBlend = _useNonSpatialCoopAudio ? 0f : 0.4f;
+                _skidSource.panStereo = _audioStereoPan;
                 _skidSource.volume = 0f;
             }
 
@@ -737,8 +825,11 @@ namespace CampusBusDriver.Runtime.Bus
                 _handbrakeSource = gameObject.AddComponent<AudioSource>();
                 _handbrakeSource.playOnAwake = false;
                 _handbrakeSource.loop = false;
-                _handbrakeSource.spatialBlend = 0.35f;
+                _handbrakeSource.spatialBlend = _useNonSpatialCoopAudio ? 0f : 0.35f;
+                _handbrakeSource.panStereo = _audioStereoPan;
             }
+
+            ApplyCoopAudioToSources();
         }
 
         private void StopEngineAudio()
@@ -824,7 +915,7 @@ namespace CampusBusDriver.Runtime.Bus
                 if (!_idleSource.isPlaying) _idleSource.Play();
                 // Idle es ~8.2 dB mas fuerte en bruto que Drive; se atenua para que nunca supere a la aceleracion
                 float idleGain = Mathf.Lerp(0.28f, 0.04f, Mathf.Max(_smoothedEngineLoad, decelNorm * 0.6f));
-                _idleSource.volume = Mathf.Clamp01(_engineVolume * idleGain * sfxScale);
+                _idleSource.volume = Mathf.Clamp01(_engineVolume * idleGain * sfxScale * _engineVolumeScale);
                 _idleSource.pitch = Mathf.Lerp(_idleSource.pitch, Mathf.Lerp(0.95f, 1.12f, rpmNorm), Time.deltaTime * 8f);
             }
 
@@ -834,7 +925,7 @@ namespace CampusBusDriver.Runtime.Bus
                 float accelPresence = Mathf.Clamp01(_smoothedEngineLoad * 0.90f + rpmNorm * 0.35f);
                 float decelPresence = decelNorm * 0.52f;
                 float drivePresence = Mathf.Max(accelPresence, decelPresence);
-                _driveSource.volume = Mathf.Clamp01(_engineVolume * 1.65f * drivePresence * shiftFactor * sfxScale);
+                _driveSource.volume = Mathf.Clamp01(_engineVolume * 1.65f * drivePresence * shiftFactor * sfxScale * _engineVolumeScale);
 
                 float gearOffset = gear > 1 ? (gear - 1) * 0.035f : 0f;
                 float engineBrakeDrop = _decelFeedbackTimer > 0f ? -0.18f * (1f - decelNorm) : 0f;
