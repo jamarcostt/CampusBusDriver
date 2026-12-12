@@ -1178,6 +1178,11 @@ namespace CampusBusDriver.Runtime.UI
 
         private void PlayNextStopAnnouncement(int stopIndex, float delaySeconds)
         {
+            if (_sessionController != null && (_sessionController.IsLanMode || _sessionController.IsCooperativeMode))
+            {
+                return;
+            }
+
             if (_paAudioSource == null)
             {
                 _paAudioSource = CreatePaAudioSource();
@@ -1295,6 +1300,12 @@ namespace CampusBusDriver.Runtime.UI
 
         private void HandleStopVisitCompleted(StopVisitResult result)
         {
+            if (_isLanHudLayoutActive || _isCoopLayoutActive ||
+                (_sessionController != null && (_sessionController.IsLanMode || _sessionController.IsCooperativeMode)))
+            {
+                return;
+            }
+
             _lastCompletedStopIndex = result.StopIndex;
             _boardedThisStop = 0;
             _alightedThisStop = 0;
@@ -1608,6 +1619,12 @@ namespace CampusBusDriver.Runtime.UI
 
         private void UpdateNextStop()
         {
+            if (_isLanHudLayoutActive || _isCoopLayoutActive ||
+                (_sessionController != null && (_sessionController.IsLanMode || _sessionController.IsCooperativeMode)))
+            {
+                return;
+            }
+
             if (_nextStopText == null && _nextStopHeaderText == null && _nextStopLedDisplay == null)
             {
                 return;
@@ -2475,6 +2492,11 @@ namespace CampusBusDriver.Runtime.UI
 
         private void UpdateLanNextStop(CoopPlayerSlot slot)
         {
+            if (_sessionController != null && slot != _sessionController.LocalPlayerSlot)
+            {
+                return;
+            }
+
             if (_nextStopText == null && _nextStopHeaderText == null && _nextStopLedDisplay == null)
             {
                 return;
@@ -2519,10 +2541,6 @@ namespace CampusBusDriver.Runtime.UI
                     _lastAnnouncedLanNextStopIndex = nextIndex;
                     PlayNextStopAnnouncementForSlot(slot, nextIndex, nextIndex == 0 ? 1.25f : 0.15f);
                 }
-            }
-            else if (inZone)
-            {
-                _lastAnnouncedLanNextStopIndex = int.MinValue;
             }
 
             if (currentStop >= 0 && currentStop < route.StopCount)

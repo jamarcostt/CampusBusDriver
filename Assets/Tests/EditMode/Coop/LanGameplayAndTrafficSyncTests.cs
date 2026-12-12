@@ -9,6 +9,7 @@ using CampusBusDriver.Core.Pedestrians;
 using CampusBusDriver.Core.Persistence;
 using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Core.Shift;
+using CampusBusDriver.Core.Stops;
 using CampusBusDriver.Core.Traffic;
 using CampusBusDriver.Core.Traffic.Simulation;
 using CampusBusDriver.Runtime.Bus;
@@ -20,8 +21,10 @@ using CampusBusDriver.Runtime.Passengers;
 using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
+using CampusBusDriver.Runtime.Stops;
 using CampusBusDriver.Runtime.Traffic;
 using CampusBusDriver.Runtime.UI;
+using CampusBusDriver.Runtime.UI.Components;
 using CampusBusDriver.Tests.EditMode.Traffic.Simulation;
 using NUnit.Framework;
 using TMPro;
@@ -746,6 +749,114 @@ namespace CampusBusDriver.Tests.EditMode.Coop
                 "El visualizer no debe reproducir el pitido de tarjeta del pasajero remoto en LAN.");
             Assert.That(sentinel.spatialBlend, Is.EqualTo(0.75f).Within(1e-4f));
             Assert.That(sentinel.panStereo, Is.EqualTo(0.35f).Within(1e-4f));
+        }
+
+        [Test]
+        public void LanStopVoice_IgnoresRemoteStopVisitCompleted_AndOnlyAnnouncesLocalPlayerNextStop()
+        {
+            RunLanStopVoiceCase(CoopPlayVariant.LanHost);
+            RunLanStopVoiceCase(CoopPlayVariant.LanClient);
+        }
+
+        private void RunLanStopVoiceCase(CoopPlayVariant role)
+        {
+            ClearStaticInstanceForTest();
+
+            bool isHost = role == CoopPlayVariant.LanHost;
+            string prefix = isHost ? "LanStopVoiceHost" : "LanStopVoiceClient";
+            CoopPlayerSlot localSlot = isHost ? CoopPlayerSlot.Player1 : CoopPlayerSlot.Player2;
+            CoopPlayerSlot remoteSlot = isHost ? CoopPlayerSlot.Player2 : CoopPlayerSlot.Player1;
+
+            LanPlayerLoadoutDto hostLoadout = BuildLoadout(1, "PAINT_CAMPUS_GREEN", "ACC_NONE");
+            LanPlayerLoadoutDto guestLoadout = BuildLoadout(2, "PAINT_CANOVAS_BLUE", "ACC_LED_SIGN");
+
+            ShiftSessionController session = CreateSession(prefix, null, null, out _, out _, out _, out _, out _);
+            Assert.That(
+                session.ActivateLanCooperativeMode(role, BuildLobbySnapshot(role, hostLoadout, guestLoadout)),
+                Is.True);
+            Assert.That(session.IsLanMode, Is.True);
+            Assert.That(session.LocalPlayerSlot, Is.EqualTo(localSlot));
+
+            DrivingHUDController hud = CreateLanStopVoiceHud(
+                prefix + "Hud",
+                session,
+                out LedDotMatrixDisplay ledDisplay);
+            Assert.That(hud.TrySetupLanCoopHudLayout(localSlot), Is.True,
+                "El HUD debe activar el layout LAN del slot local (" + role + ").");
+            Assert.That(hud.IsLanHudLayoutActive, Is.True);
+            Assert.That(hud.LanLocalSlot, Is.EqualTo(localSlot));
+
+            const int announcedSentinel = 77;
+            const int completedSentinel = 66;
+            const string routeLedText = "1J CÁNOVAS > CAMPUS";
+            SetPrivateField(hud, "_lastAnnouncedNextStopIndex", announcedSentinel);
+            SetPrivateField(hud, "_lastCompletedStopIndex", completedSentinel);
+            ledDisplay.SetDisplayText(routeLedText);
+            string ledBefore = ledDisplay.CurrentText;
+            Assert.That(ledBefore, Is.EqualTo(routeLedText));
+
+            // El HUD queda suscrito para que el evento sintetico llegue a HandleStopVisitCompleted.
+            SetPrivateField(hud, "_isSubscribed", false);
+            InvokePrivate(hud, "SubscribeEvents");
+
+            int nextIndex = session.GetPlayerNextExpectedStopIndex(localSlot);
+            session.TriggerStopVisitCompletedForTest(new StopVisitResult(nextIndex, StopVerdicts.Good));
+
+            Assert.That(
+                (int)GetPrivateField(hud, "_lastAnnouncedNextStopIndex"),
+                Is.EqualTo(announcedSentinel),
+                "Un StopVisitCompleted no debe alterar el anuncio de proxima parada en LAN (" + role + ").");
+            Assert.That(
+                (int)GetPrivateField(hud, "_lastCompletedStopIndex"),
+                Is.EqualTo(completedSentinel),
+                "Un StopVisitCompleted no debe marcar la parada completada en LAN (" + role + ").");
+            Assert.That(
+                ledDisplay.CurrentText,
+                Is.EqualTo(ledBefore),
+                "El cartel LED de ruta 1J no debe sobrescribirse con el StopVisitCompleted (" + role + ").");
+
+            // El slot remoto se descarta antes de abrir ningun canal de megafonia.
+            hud.PlayNextStopAnnouncementForSlot(remoteSlot, nextIndex, 0f);
+            Assert.That(
+                GetPrivateField(hud, "_paAudioSource"),
+                Is.Null,
+                "El HUD no debe abrir el canal de megafonia del slot remoto (" + remoteSlot + ").");
+            Assert.That(
+                GetPrivateField(hud, "_paAudioSourceP2"),
+                Is.Null,
+                "El HUD no debe crear el canal P2 para el slot remoto en LAN (" + role + ").");
+
+            // Entrar y salir de la zona de parada sin cambiar nextIndex no repite la locucion.
+            SetPrivateField(hud, "_hasLastNextStop", false);
+            SetPrivateField(hud, "_lastNextStopHasRoute", false);
+            SetPrivateField(hud, "_lastCurrentStopIndex", int.MinValue);
+            SetPrivateField(hud, "_lastNextStopCompletedIndex", int.MinValue);
+            SetPrivateField(hud, "_lastAnnouncedLanNextStopIndex", int.MinValue);
+            SetPrivateField(hud, "_isShiftActiveForAudio", true);
+
+            InvokePrivate(hud, "UpdateLanNextStop", localSlot);
+            int announcedLanIndex = (int)GetPrivateField(hud, "_lastAnnouncedLanNextStopIndex");
+            Assert.That(
+                announcedLanIndex,
+                Is.EqualTo(nextIndex),
+                "La primera actualizacion fuera de zona debe anunciar la proxima parada local (" + role + ").");
+
+            StopZoneTrigger zoneTrigger = CreateStopZoneTrigger(nextIndex);
+            SetPlayerActiveStopTrigger(session, localSlot, zoneTrigger);
+            InvokePrivate(hud, "UpdateLanNextStop", localSlot);
+            Assert.That(
+                (int)GetPrivateField(hud, "_lastAnnouncedLanNextStopIndex"),
+                Is.EqualTo(announcedLanIndex),
+                "Entrar en la zona de parada no debe repetir la locucion ya anunciada (" + role + ").");
+
+            SetPlayerActiveStopTrigger(session, localSlot, null);
+            InvokePrivate(hud, "UpdateLanNextStop", localSlot);
+            Assert.That(
+                (int)GetPrivateField(hud, "_lastAnnouncedLanNextStopIndex"),
+                Is.EqualTo(announcedLanIndex),
+                "Salir de la zona sin cambiar nextIndex no debe repetir la locucion (" + role + ").");
+
+            InvokePrivate(hud, "UnsubscribeEvents");
         }
 
         private static void AssertLanAudioIsolation(CoopRuntimeRig rig, bool isHost)
@@ -1658,6 +1769,54 @@ namespace CampusBusDriver.Tests.EditMode.Coop
         {
             var hudGo = Track(new GameObject(name, typeof(RectTransform)));
             return hudGo.AddComponent<DrivingHUDController>();
+        }
+
+        private DrivingHUDController CreateLanStopVoiceHud(
+            string name,
+            ShiftSessionController session,
+            out LedDotMatrixDisplay ledDisplay)
+        {
+            var hudGo = Track(new GameObject(name, typeof(RectTransform)));
+            var hud = hudGo.AddComponent<DrivingHUDController>();
+
+            TMP_Text nextStopText = CreateText(name + "_NextStop", hudGo.transform);
+
+            var ledGo = Track(new GameObject(name + "_Led", typeof(RectTransform), typeof(Image)));
+            ledGo.transform.SetParent(hudGo.transform, false);
+            TMP_Text ledText = CreateText(name + "_LedText", ledGo.transform);
+            ledDisplay = ledGo.AddComponent<LedDotMatrixDisplay>();
+            ledDisplay.ConfigureReferences(null, ledText);
+
+            SetPrivateField(hud, "_sessionController", session);
+            SetPrivateField(hud, "_nextStopText", nextStopText);
+            SetPrivateField(hud, "_nextStopLedDisplay", ledDisplay);
+            return hud;
+        }
+
+        private StopZoneTrigger CreateStopZoneTrigger(int stopIndex)
+        {
+            var zoneGo = Track(new GameObject("LanStopVoiceZone_" + stopIndex, typeof(BoxCollider)));
+            var trigger = zoneGo.AddComponent<StopZoneTrigger>();
+            trigger.Configure(stopIndex, "LC-01", "Cánovas");
+            return trigger;
+        }
+
+        private static void SetPlayerActiveStopTrigger(
+            ShiftSessionController session,
+            CoopPlayerSlot slot,
+            StopZoneTrigger trigger)
+        {
+            object state = GetPrivateField(
+                session,
+                slot == CoopPlayerSlot.Player1 ? "_player1State" : "_player2State");
+            Assert.That(state, Is.Not.Null);
+
+            FieldInfo activeStopField = state.GetType().GetField(
+                "ActiveStopTrigger",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            Assert.That(activeStopField, Is.Not.Null,
+                "No se encontro CoopPlayerRuntimeState.ActiveStopTrigger.");
+            activeStopField.SetValue(state, trigger);
         }
 
         private StartShiftPromptUI CreateLanPrompt(string name, ShiftSessionController session)
