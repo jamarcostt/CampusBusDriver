@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Net.NetworkInformation;
+using System.Reflection;
 using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Coop.Lan;
 using CampusBusDriver.Core.Shift;
@@ -334,9 +336,165 @@ namespace CampusBusDriver.Tests.EditMode.Coop
             Assert.That(client.LobbyState.Phase, Is.EqualTo(LanLobbyPhase.ClientConnectedWaitingHost));
         }
 
+        [Test]
+        public void LocalAddressResolver_PrefersWifiWithGateway_OverVirtualBoxVmwareHyperVAndBluetooth()
+        {
+            IList candidates = CreateCandidateList(
+                CreateCandidate("Ethernet", "Realtek PCIe GbE Family Controller",
+                    NetworkInterfaceType.Ethernet, false, "192.168.1.10", "255.255.255.0", false),
+                CreateCandidate("Ethernet 3", "VirtualBox Host-Only Ethernet Adapter",
+                    NetworkInterfaceType.Ethernet, true, "192.168.56.1", "255.255.255.0", false),
+                CreateCandidate("VMnet1", "VMware Virtual Ethernet Adapter for VMnet1",
+                    NetworkInterfaceType.Ethernet, true, "192.168.142.1", "255.255.255.0", false),
+                CreateCandidate("VMnet8", "VMware Virtual Ethernet Adapter for VMnet8",
+                    NetworkInterfaceType.Ethernet, true, "192.168.121.1", "255.255.255.0", false),
+                CreateCandidate("vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter",
+                    NetworkInterfaceType.Ethernet, true, "172.30.160.1", "255.255.240.0", false),
+                CreateCandidate("Conexión de área local* 10", "Microsoft Wi-Fi Direct Virtual Adapter",
+                    NetworkInterfaceType.Ethernet, true, "192.168.137.1", "255.255.255.0", false),
+                CreateCandidate("Wi-Fi", "Intel(R) Wi-Fi 6 AX201 160MHz",
+                    NetworkInterfaceType.Wireless80211, true, "192.168.1.129", "255.255.255.0", true));
+
+            bool selected = TrySelectBestCandidate(candidates, out string selectedIpAddress);
+
+            Assert.That(selected, Is.True);
+            Assert.That(selectedIpAddress, Is.EqualTo("192.168.1.129"));
+        }
+
+        [Test]
+        public void LocalAddressResolver_PrefersPhysicalEthernetWithGateway_OverWifiWithGateway()
+        {
+            IList candidates = CreateCandidateList(
+                CreateCandidate("Wi-Fi", "Intel(R) Wi-Fi 6 AX201 160MHz",
+                    NetworkInterfaceType.Wireless80211, true, "192.168.1.129", "255.255.255.0", true),
+                CreateCandidate("Ethernet", "Realtek PCIe GbE Family Controller",
+                    NetworkInterfaceType.Ethernet, true, "192.168.1.50", "255.255.255.0", true));
+
+            bool selected = TrySelectBestCandidate(candidates, out string selectedIpAddress);
+
+            Assert.That(selected, Is.True);
+            Assert.That(selectedIpAddress, Is.EqualTo("192.168.1.50"));
+        }
+
+        [Test]
+        public void LocalAddressResolver_PrefersWifiWithGateway_EvenOverUnknownEthernetWithoutGateway()
+        {
+            IList candidates = CreateCandidateList(
+                CreateCandidate("Ethernet", "Realtek PCIe GbE Family Controller",
+                    NetworkInterfaceType.Ethernet, true, "192.168.56.1", "255.255.255.0", false),
+                CreateCandidate("Wi-Fi", "Intel(R) Wi-Fi 6 AX201 160MHz",
+                    NetworkInterfaceType.Wireless80211, true, "192.168.1.129", "255.255.255.0", true));
+
+            bool selected = TrySelectBestCandidate(candidates, out string selectedIpAddress);
+
+            Assert.That(selected, Is.True);
+            Assert.That(selectedIpAddress, Is.EqualTo("192.168.1.129"));
+        }
+
+        [Test]
+        public void LocalAddressResolver_RejectsAllVirtualAndVpnAdapters_ReturningFalse()
+        {
+            IList candidates = CreateCandidateList(
+                CreateCandidate("Ethernet 3", "VirtualBox Host-Only Ethernet Adapter",
+                    NetworkInterfaceType.Ethernet, true, "192.168.56.1", "255.255.255.0", false),
+                CreateCandidate("VMnet1", "VMware Virtual Ethernet Adapter for VMnet1",
+                    NetworkInterfaceType.Ethernet, true, "192.168.142.1", "255.255.255.0", false),
+                CreateCandidate("VMnet8", "VMware Virtual Ethernet Adapter for VMnet8",
+                    NetworkInterfaceType.Ethernet, true, "192.168.121.1", "255.255.255.0", false),
+                CreateCandidate("vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter",
+                    NetworkInterfaceType.Ethernet, true, "172.30.160.1", "255.255.240.0", false),
+                CreateCandidate("Hamachi", "LogMeIn Hamachi Virtual Ethernet Adapter",
+                    NetworkInterfaceType.Ethernet, true, "25.10.20.30", "255.0.0.0", false),
+                CreateCandidate("Tailscale", "Tailscale Tunnel",
+                    NetworkInterfaceType.Ethernet, true, "100.64.1.2", "255.255.255.255", false));
+
+            bool selected = TrySelectBestCandidate(candidates, out string selectedIpAddress);
+
+            Assert.That(selected, Is.False);
+            Assert.That(selectedIpAddress, Is.Null,
+                "No debe seleccionarse ninguna IP virtual ni VPN; el fallback es 127.0.0.1.");
+        }
+
         // ------------------------------------------------------------------
         // Utilidades
         // ------------------------------------------------------------------
+
+        private static readonly Type InterfaceCandidateType =
+            typeof(LanLocalAddressResolver).Assembly.GetType("CampusBusDriver.Runtime.Net.LanInterfaceCandidate");
+
+        private static object CreateCandidate(
+            string name,
+            string description,
+            NetworkInterfaceType interfaceType,
+            bool isUp,
+            string ipAddress,
+            string subnetMask,
+            bool hasIpv4Gateway)
+        {
+            Assert.That(InterfaceCandidateType, Is.Not.Null,
+                "No se encontro el tipo interno LanInterfaceCandidate.");
+
+            ConstructorInfo constructor = InterfaceCandidateType.GetConstructor(new[]
+            {
+                typeof(string),
+                typeof(string),
+                typeof(NetworkInterfaceType),
+                typeof(bool),
+                typeof(string),
+                typeof(string),
+                typeof(bool)
+            });
+
+            Assert.That(constructor, Is.Not.Null,
+                "No se encontro el constructor de LanInterfaceCandidate.");
+
+            return constructor.Invoke(new object[]
+            {
+                name,
+                description,
+                interfaceType,
+                isUp,
+                ipAddress,
+                subnetMask,
+                hasIpv4Gateway
+            });
+        }
+
+        private static IList CreateCandidateList(params object[] candidates)
+        {
+            Type listType = typeof(List<>).MakeGenericType(InterfaceCandidateType);
+            IList list = (IList)Activator.CreateInstance(listType);
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                list.Add(candidates[i]);
+            }
+
+            return list;
+        }
+
+        private static bool TrySelectBestCandidate(IList candidates, out string selectedIpAddress)
+        {
+            selectedIpAddress = null;
+
+            MethodInfo method = typeof(LanLocalAddressResolver).GetMethod(
+                "TrySelectBestCandidate",
+                BindingFlags.NonPublic | BindingFlags.Static);
+
+            Assert.That(method, Is.Not.Null,
+                "No se encontro el metodo interno TrySelectBestCandidate.");
+
+            object[] arguments = { candidates, null };
+            bool selected = (bool)method.Invoke(null, arguments);
+
+            object selectedCandidate = arguments[1];
+            if (selectedCandidate != null)
+            {
+                PropertyInfo ipAddressProperty = InterfaceCandidateType.GetProperty("IpAddress");
+                selectedIpAddress = ipAddressProperty.GetValue(selectedCandidate) as string;
+            }
+
+            return selected;
+        }
 
         private LanNetworkSessionManager CreateManager(ILanTransport transport, Func<double> clock, string name)
         {

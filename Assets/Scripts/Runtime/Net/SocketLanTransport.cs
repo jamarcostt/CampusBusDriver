@@ -38,6 +38,7 @@ namespace CampusBusDriver.Runtime.Net
         private NetworkStream _tcpStream;
         private UdpClient _udpClient;
         private UdpClient _discoveryClient;
+        private IPAddress _discoveryBroadcastTarget = IPAddress.Broadcast;
         private IPEndPoint _udpRemote;
         private volatile bool _isRunning;
         private bool _disposed;
@@ -291,15 +292,28 @@ namespace CampusBusDriver.Runtime.Net
                 return;
             }
 
-            var target = new IPEndPoint(IPAddress.Broadcast, discoveryPort);
+            IPAddress subnetTarget = _discoveryBroadcastTarget;
+            var primaryTarget = new IPEndPoint(subnetTarget ?? IPAddress.Broadcast, discoveryPort);
             lock (_udpSendLock)
             {
                 try
                 {
-                    udp.Send(payload, payload.Length, target);
+                    udp.Send(payload, payload.Length, primaryTarget);
                 }
                 catch (Exception)
                 {
+                }
+
+                if (subnetTarget != null && !subnetTarget.Equals(IPAddress.Broadcast))
+                {
+                    var fallbackTarget = new IPEndPoint(IPAddress.Broadcast, discoveryPort);
+                    try
+                    {
+                        udp.Send(payload, payload.Length, fallbackTarget);
+                    }
+                    catch (Exception)
+                    {
+                    }
                 }
             }
         }
@@ -576,13 +590,58 @@ namespace CampusBusDriver.Runtime.Net
             }
         }
 
-        private static UdpClient CreateBroadcastClient()
+        private UdpClient CreateBroadcastClient()
         {
-            var udp = new UdpClient();
-            udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-            DisableUdpConnectionReset(udp);
-            udp.EnableBroadcast = true;
-            udp.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
+            bool boundToInterface = false;
+            UdpClient udp = null;
+
+            if (LanLocalAddressResolver.TryGetPreferredLanEndpoints(
+                    out IPAddress localIp,
+                    out IPAddress subnetBroadcast) &&
+                localIp != null &&
+                !IPAddress.IsLoopback(localIp))
+            {
+                UdpClient candidate = null;
+                try
+                {
+                    candidate = new UdpClient();
+                    candidate.Client.SetSocketOption(
+                        SocketOptionLevel.Socket,
+                        SocketOptionName.ReuseAddress,
+                        true);
+                    DisableUdpConnectionReset(candidate);
+                    candidate.EnableBroadcast = true;
+                    candidate.Client.Bind(new IPEndPoint(localIp, 0));
+
+                    udp = candidate;
+                    _discoveryBroadcastTarget = subnetBroadcast ?? IPAddress.Broadcast;
+                    boundToInterface = true;
+                }
+                catch (Exception)
+                {
+                    if (candidate != null)
+                    {
+                        try
+                        {
+                            candidate.Dispose();
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
+                }
+            }
+
+            if (!boundToInterface)
+            {
+                udp = new UdpClient();
+                udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                DisableUdpConnectionReset(udp);
+                udp.EnableBroadcast = true;
+                udp.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
+                _discoveryBroadcastTarget = IPAddress.Broadcast;
+            }
+
             return udp;
         }
 
@@ -691,6 +750,7 @@ namespace CampusBusDriver.Runtime.Net
                 }
             }
 
+            _discoveryBroadcastTarget = IPAddress.Broadcast;
             _udpRemote = null;
             LocalTcpPort = 0;
             LocalUdpPort = 0;
