@@ -4924,13 +4924,19 @@ namespace CampusBusDriver.Runtime.UI
                         else if (def.RequiredPassengers > 0)
                         {
                             int shown = Mathf.Min(totalPassengers, def.RequiredPassengers);
-                            progressTmp.text = $"{shown} / {def.RequiredPassengers} pasajeros";
+                            progressTmp.text = $"{shown}/{def.RequiredPassengers}";
                             progressTmp.color = theme.InkMuted;
                         }
                         else if (def.RequiredGoodStops > 0)
                         {
                             int shown = Mathf.Min(totalGoodStops, def.RequiredGoodStops);
                             progressTmp.text = $"{shown} / {def.RequiredGoodStops} paradas";
+                            progressTmp.color = theme.InkMuted;
+                        }
+                        else if (def.RequiredTotalStars > 0)
+                        {
+                            int shown = Mathf.Min(career.TotalStars, def.RequiredTotalStars);
+                            progressTmp.text = $"{shown}/{def.RequiredTotalStars}";
                             progressTmp.color = theme.InkMuted;
                         }
                         else
