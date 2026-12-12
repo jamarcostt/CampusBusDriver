@@ -604,6 +604,11 @@ namespace CampusBusDriver.Runtime.Camera
         public void SnapToTarget()
         {
             _hasSmoothedPivotY = false;
+            _isRecentering = false;
+            if (_target != null)
+            {
+                _yaw = _target.eulerAngles.y;
+            }
             UpdateTransform(0f);
         }
     }

@@ -196,6 +196,18 @@ namespace CampusBusDriver.Runtime.Session
         private SpeedLimitComplianceTracker _speedLimitTracker;
         private float _currentBaseRoadSpeedLimitKmh;
         private Vector3 _lastSpeedLimitResolvePos;
+        private const float WarningPlayAreaBusLengths = 3f;
+        private const float MaxPlayAreaBusLengths = 5f;
+        private const float DefaultBusLengthMeters = 12f;
+        private const float OutOfBoundsCheckIntervalSeconds = 0.25f;
+        private const float OutOfBoundsCooldownSeconds = 1.0f;
+
+        [SerializeField] private TrafficNetworkSceneAnchor _trafficAnchor;
+        private readonly TrafficGpsRoutePlanner _repositionGpsPlanner = new TrafficGpsRoutePlanner();
+        private TrafficNetworkGraph _cachedTrafficGraph;
+        private float _outOfBoundsCheckTimer;
+        private float _outOfBoundsCooldown;
+        private float _cachedBusLengthMeters;
         private float _lastSpeedLimitResolveTime = float.NegativeInfinity;
         private bool _hasResolvedSpeedLimitOnce;
         private double _cachedLiveReputationDelta;
@@ -558,6 +570,12 @@ namespace CampusBusDriver.Runtime.Session
 
         /// <summary>Evento emitido justo antes de teletransportar el autobús a la última parada o inicio.</summary>
         public event Action<Vector3, RepositionTarget> OnBusRepositioned;
+
+        /// <summary>Se dispara cuando el autobús supera la distancia máxima permitida y es devuelto automáticamente a la zona de juego.</summary>
+        public event Action OnBusReturnedToPlayArea;
+
+        /// <summary>Indica si el autobús se encuentra entre 3 y 5 longitudes de autobús de la trayectoria principal.</summary>
+        public bool IsApproachingPlayAreaBoundary { get; private set; }
 
         private void Awake()
         {
@@ -1330,6 +1348,7 @@ namespace CampusBusDriver.Runtime.Session
 
             if (!IsShiftActive)
             {
+                IsApproachingPlayAreaBoundary = false;
                 if (!IsShiftFinished)
                 {
                     ResolveCurrentRoadSpeedLimit();
@@ -1349,6 +1368,7 @@ namespace CampusBusDriver.Runtime.Session
             }
 
             UpdatePassengerExchange(Time.deltaTime);
+            UpdatePlayAreaBoundaryGuard(Time.deltaTime);
 
             if (IsBusInAnyStopZone)
             {
@@ -1454,6 +1474,11 @@ namespace CampusBusDriver.Runtime.Session
 
         private void HandleBusEntered(StopZoneTrigger trigger, BusController bus)
         {
+            if (trigger == null || trigger.StopIndex != NextExpectedStopIndex)
+            {
+                return;
+            }
+
             _activeStopTrigger = trigger;
             _isNearCurb = trigger.EvaluateNearCurb(bus != null ? bus.transform : null);
 
@@ -1485,7 +1510,12 @@ namespace CampusBusDriver.Runtime.Session
 
         private void HandleBusStay(StopZoneTrigger trigger, BusController bus, bool nearCurb)
         {
-            if (trigger != null && trigger.StopIndex >= OutboundEndStopIndex)
+            if (trigger == null || trigger != _activeStopTrigger || trigger.StopIndex != NextExpectedStopIndex)
+            {
+                return;
+            }
+
+            if (trigger.StopIndex >= OutboundEndStopIndex)
             {
                 _hasReachedReturnLeg = true;
             }
@@ -1501,12 +1531,22 @@ namespace CampusBusDriver.Runtime.Session
 
         private void HandleBusExited(StopZoneTrigger trigger, BusController bus)
         {
+            if (trigger == null || trigger != _activeStopTrigger || trigger.StopIndex != NextExpectedStopIndex)
+            {
+                if (trigger != null && _activeStopTrigger == trigger)
+                {
+                    _activeStopTrigger = null;
+                    _isNearCurb = false;
+                }
+                return;
+            }
+
             _alightingTimer = 0f;
             _boardingTimer = 0f;
             _returnClosureAwaitingFinish = false;
             _returnClosureDwellSeconds = 0f;
 
-            if (trigger != null && trigger.StopIndex >= OutboundEndStopIndex)
+            if (trigger.StopIndex >= OutboundEndStopIndex)
             {
                 _hasReachedReturnLeg = true;
             }
@@ -1529,12 +1569,9 @@ namespace CampusBusDriver.Runtime.Session
                 OnStopVisitCompleted?.Invoke(visitResult);
             }
 
-            if (trigger != null)
-            {
-                _lastPassedStopIndex = trigger.StopIndex;
-                _lastPassedStopTransform = trigger.transform;
-                _lastPassedStopTrigger = trigger;
-            }
+            _lastPassedStopIndex = trigger.StopIndex;
+            _lastPassedStopTransform = trigger.transform;
+            _lastPassedStopTrigger = trigger;
 
             if (_activeStopTrigger == trigger)
             {
@@ -1968,7 +2005,20 @@ namespace CampusBusDriver.Runtime.Session
             Vector3 targetPos;
             Quaternion targetRot;
 
-            if (_lastPassedStopIndex >= 0 && _lastPassedStopTransform != null)
+            if (TryResolveClosestGpsRoadPose(out Vector3 gpsRoadPos, out Quaternion gpsRoadRot))
+            {
+                float targetY = _hasInitialSpawnPose ? _initialSpawnPosition.y : gpsRoadPos.y + 0.49f;
+                Vector3 rayOrigin = new Vector3(gpsRoadPos.x, gpsRoadPos.y + 5f, gpsRoadPos.z);
+                if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit hit, 20f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                {
+                    targetY = hit.point.y + 0.49f;
+                }
+
+                targetPos = new Vector3(gpsRoadPos.x, targetY, gpsRoadPos.z);
+                targetRot = gpsRoadRot;
+                target = new RepositionTarget(_lastPassedStopIndex, isInitialSpawn: false);
+            }
+            else if (_lastPassedStopIndex >= 0 && _lastPassedStopTransform != null)
             {
                 Vector3 basePos = _lastPassedStopTransform.position;
                 if (_lastPassedStopTrigger != null && _lastPassedStopTrigger.CurbMarker != null)
@@ -2019,6 +2069,173 @@ namespace CampusBusDriver.Runtime.Session
             }
 
             return target;
+        }
+
+        private void UpdatePlayAreaBoundaryGuard(float deltaTime)
+        {
+            if (_busController == null || !IsShiftActive)
+            {
+                IsApproachingPlayAreaBoundary = false;
+                return;
+            }
+
+            if (_outOfBoundsCooldown > 0f)
+            {
+                IsApproachingPlayAreaBoundary = false;
+                _outOfBoundsCooldown = Mathf.Max(0f, _outOfBoundsCooldown - deltaTime);
+                return;
+            }
+
+            _outOfBoundsCheckTimer += deltaTime;
+            if (_outOfBoundsCheckTimer < OutOfBoundsCheckIntervalSeconds)
+            {
+                return;
+            }
+
+            _outOfBoundsCheckTimer = 0f;
+
+            if (!TryGetSceneTrafficGraph(out TrafficNetworkGraph graph))
+            {
+                IsApproachingPlayAreaBoundary = false;
+                return;
+            }
+
+            float busLength = ResolveBusLengthMeters();
+            float warningDistanceMeters = WarningPlayAreaBusLengths * busLength;
+            float maxDistanceMeters = MaxPlayAreaBusLengths * busLength;
+
+            Vector3 busPos = _busController.transform.position;
+            float distToCorridor = _repositionGpsPlanner.GetMinDistanceToMainCorridorXZ(
+                graph,
+                new TrafficPoint3(busPos.x, busPos.y, busPos.z));
+
+            if (distToCorridor < float.MaxValue * 0.5f && distToCorridor > maxDistanceMeters)
+            {
+                IsApproachingPlayAreaBoundary = false;
+                RepositionBusToLastStop();
+                _outOfBoundsCooldown = OutOfBoundsCooldownSeconds;
+                OnBusReturnedToPlayArea?.Invoke();
+                return;
+            }
+
+            IsApproachingPlayAreaBoundary = distToCorridor < float.MaxValue * 0.5f &&
+                                            distToCorridor >= warningDistanceMeters;
+        }
+
+        private float ResolveBusLengthMeters()
+        {
+            if (_cachedBusLengthMeters > 0f)
+            {
+                return _cachedBusLengthMeters;
+            }
+
+            if (_busController != null)
+            {
+                BoxCollider box = _busController.GetComponent<BoxCollider>();
+                if (box != null && box.size.z > 0.1f)
+                {
+                    float scaledLength = box.size.z * Mathf.Abs(_busController.transform.lossyScale.z);
+                    if (scaledLength >= 6f && scaledLength <= 18f)
+                    {
+                        _cachedBusLengthMeters = scaledLength;
+                        return _cachedBusLengthMeters;
+                    }
+                }
+            }
+
+            _cachedBusLengthMeters = DefaultBusLengthMeters;
+            return _cachedBusLengthMeters;
+        }
+
+        private bool TryGetSceneTrafficGraph(out TrafficNetworkGraph graph)
+        {
+            graph = null;
+            if (_trafficAnchor == null)
+            {
+                TrafficNetworkSceneAnchor candidate = FindAnyObjectByType<TrafficNetworkSceneAnchor>();
+                if (candidate != null && candidate.gameObject.scene == gameObject.scene)
+                {
+                    _trafficAnchor = candidate;
+                }
+            }
+
+            if (_trafficAnchor == null || _trafficAnchor.gameObject.scene != gameObject.scene)
+            {
+                return false;
+            }
+
+            if (_cachedTrafficGraph == null)
+            {
+                _cachedTrafficGraph = _trafficAnchor.GetOrBuildGraph();
+            }
+
+            if (_cachedTrafficGraph == null || _cachedTrafficGraph.Lanes == null || _cachedTrafficGraph.Lanes.Count == 0)
+            {
+                return false;
+            }
+
+            graph = _cachedTrafficGraph;
+            return true;
+        }
+
+        private bool TryResolveClosestGpsRoadPose(out Vector3 roadPos, out Quaternion roadRot)
+        {
+            roadPos = default;
+            roadRot = Quaternion.identity;
+
+            if (_busController == null || !TryGetSceneTrafficGraph(out TrafficNetworkGraph graph))
+            {
+                return false;
+            }
+
+            if (!TryResolveNextStopWorldPosition(out Vector3 nextStopPos))
+            {
+                return false;
+            }
+
+            Vector3 busPos = _busController.transform.position;
+            if (!_repositionGpsPlanner.TryGetClosestRoadPoseAlongRoute(
+                    graph,
+                    new TrafficPoint3(busPos.x, busPos.y, busPos.z),
+                    new TrafficPoint3(nextStopPos.x, nextStopPos.y, nextStopPos.z),
+                    IsReturnLegActive,
+                    out TrafficPoint3 closestRoad,
+                    out TrafficPoint3 roadForward))
+            {
+                return false;
+            }
+
+            Vector3 forwardVec = new Vector3(roadForward.X, 0f, roadForward.Z);
+            if (forwardVec.sqrMagnitude < 0.001f)
+            {
+                return false;
+            }
+
+            roadPos = new Vector3(closestRoad.X, closestRoad.Y, closestRoad.Z);
+            roadRot = Quaternion.LookRotation(forwardVec.normalized, Vector3.up);
+            return true;
+        }
+
+        private bool TryResolveNextStopWorldPosition(out Vector3 stopPos)
+        {
+            stopPos = default;
+            if (_registeredTriggers.Count == 0)
+            {
+                RegisterAllStopTriggers();
+            }
+
+            int nextStopIndex = NextExpectedStopIndex;
+            for (int i = 0; i < _registeredTriggers.Count; i++)
+            {
+                StopZoneTrigger trigger = _registeredTriggers[i];
+                if (trigger != null && trigger.StopIndex == nextStopIndex)
+                {
+                    stopPos = trigger.transform.position;
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void HandleObstacleCollision(string details) => RecordCollision(details);
