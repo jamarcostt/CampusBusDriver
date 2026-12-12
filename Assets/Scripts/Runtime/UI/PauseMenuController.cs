@@ -5,8 +5,11 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.InputSystem.Utilities;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Persistence;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Input;
@@ -87,6 +90,22 @@ namespace CampusBusDriver.Runtime.UI
         private bool _isSettingsOpen;
         private bool _isSyncingSettingsUi;
         private readonly List<Selectable> _navigationBuffer = new List<Selectable>(8);
+
+        private bool _isCoopActive;
+        private CoopInputAssignmentPlan _coopPlan;
+        private CameraFollow _secondaryCameraFollow;
+        private BusInputReader _secondaryInputReader;
+        private Func<IReadOnlyList<Gamepad>> _gamepadsProvider;
+        private InputSystemUIInputModule _uiInputModule;
+        private InputDevice[] _previousUiDevices;
+        private bool _hasSavedUiDevices;
+        private bool _coopOwnerInputReleased;
+
+        /// <summary>Dueno exclusivo de la pausa cooperativa activa.</summary>
+        public CoopPlayerSlot? ActivePauseOwner { get; private set; }
+
+        /// <summary>Indica si la pausa cooperativa con dueno exclusivo esta habilitada.</summary>
+        public bool IsCoopPauseActive => _isCoopActive;
 
         /// <summary>Tema visual resuelto para el menú de pausa.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -195,6 +214,7 @@ namespace CampusBusDriver.Runtime.UI
         {
             InputDeviceModeTracker.OnModeChanged -= HandleInputDeviceModeChanged;
             UnbindButtons();
+            RestoreUiInputDevices();
 
             if (IsPaused)
             {
@@ -216,6 +236,12 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_startPromptUI != null && !_startPromptUI.HasStarted)
             {
+                return;
+            }
+
+            if (_isCoopActive)
+            {
+                UpdateCoopInput();
                 return;
             }
 
@@ -262,6 +288,83 @@ namespace CampusBusDriver.Runtime.UI
                         : (_pausePanel != null ? _pausePanel.transform : transform));
 
                 GamepadUiNavigationHelper.HandleDpadNavigationAssist(activeRoot, SelectDefaultPauseControl);
+            }
+        }
+
+        private void UpdateCoopInput()
+        {
+            Gamepad player1Gamepad = GetGamepadForSlot(CoopPlayerSlot.Player1);
+            Gamepad player2Gamepad = GetGamepadForSlot(CoopPlayerSlot.Player2);
+
+            if (IsPaused)
+            {
+                if (ActivePauseOwner.HasValue && !IsOwnerDeviceAvailable())
+                {
+                    ReleaseOwnerRestriction();
+                }
+
+                CoopPlayerInputAssignment ownerAssignment = GetOwnerAssignment();
+                bool ownerAllowKeyboard = _coopOwnerInputReleased || ownerAssignment.AllowKeyboardMouse;
+                Gamepad ownerGamepad = _coopOwnerInputReleased
+                    ? (Gamepad.current ?? player1Gamepad ?? player2Gamepad)
+                    : (ActivePauseOwner.HasValue
+                        ? GetGamepadForSlot(ActivePauseOwner.Value)
+                        : player1Gamepad);
+
+                bool ownerEscape = ownerAllowKeyboard &&
+                                   Keyboard.current != null &&
+                                   Keyboard.current.escapeKey.wasPressedThisFrame;
+                bool ownerPauseKey = ownerAllowKeyboard &&
+                                     Keyboard.current != null &&
+                                     Keyboard.current.pKey.wasPressedThisFrame;
+                bool ownerStart = GamepadUiNavigationHelper.WasStartPressedThisFrame(ownerGamepad);
+                bool ownerCancel = GamepadUiNavigationHelper.WasCancelPressedThisFrame(ownerGamepad) || ownerEscape;
+
+                if (ownerCancel)
+                {
+                    if (_isSettingsOpen)
+                    {
+                        CloseSettings();
+                    }
+                    else
+                    {
+                        Resume();
+                    }
+
+                    return;
+                }
+
+                if (ownerStart || ownerPauseKey)
+                {
+                    TogglePause();
+                    return;
+                }
+
+                Transform activeRoot = _isSettingsOpen
+                    ? (_settingsPanel != null ? _settingsPanel.transform : transform)
+                    : (_pauseCardRoot != null
+                        ? _pauseCardRoot.transform
+                        : (_pausePanel != null ? _pausePanel.transform : transform));
+
+                GamepadUiNavigationHelper.HandleDpadNavigationAssist(activeRoot, SelectDefaultPauseControl, ownerGamepad);
+                return;
+            }
+
+            bool pauseRequestedByPlayer1 = _coopPlan.Player1.AllowKeyboardMouse &&
+                                           Keyboard.current != null &&
+                                           (Keyboard.current.escapeKey.wasPressedThisFrame ||
+                                            Keyboard.current.pKey.wasPressedThisFrame);
+            pauseRequestedByPlayer1 |= GamepadUiNavigationHelper.WasStartPressedThisFrame(player1Gamepad);
+
+            if (pauseRequestedByPlayer1)
+            {
+                PauseForOwner(CoopPlayerSlot.Player1);
+                return;
+            }
+
+            if (GamepadUiNavigationHelper.WasStartPressedThisFrame(player2Gamepad))
+            {
+                PauseForOwner(CoopPlayerSlot.Player2);
             }
         }
 
@@ -329,6 +432,204 @@ namespace CampusBusDriver.Runtime.UI
             }
 
             BindButtons();
+        }
+
+        /// <summary>
+        /// Configura los participantes cooperativos para la pausa con dueno exclusivo.
+        /// </summary>
+        public void ConfigureCoopParticipants(
+            CoopInputAssignmentPlan plan,
+            CameraFollow secondaryCameraFollow,
+            BusInputReader secondaryInputReader)
+        {
+            _isCoopActive = plan.IsCoopAvailable;
+            _coopPlan = plan;
+            _secondaryCameraFollow = secondaryCameraFollow;
+            _secondaryInputReader = secondaryInputReader;
+            _coopOwnerInputReleased = false;
+            ActivePauseOwner = null;
+            RestoreUiInputDevices();
+        }
+
+        /// <summary>
+        /// Elimina los participantes cooperativos y restaura los dispositivos de UI.
+        /// </summary>
+        public void ClearCoopParticipants()
+        {
+            _isCoopActive = false;
+            _coopPlan = default;
+            _secondaryCameraFollow = null;
+            _secondaryInputReader = null;
+            _gamepadsProvider = null;
+            _coopOwnerInputReleased = false;
+            ActivePauseOwner = null;
+            RestoreUiInputDevices();
+        }
+
+        /// <summary>Permite inyectar un proveedor de mandos en pruebas sin depender del hardware real.</summary>
+        public void SetGamepadsProviderForTest(Func<IReadOnlyList<Gamepad>> provider)
+        {
+            _gamepadsProvider = provider;
+        }
+
+        /// <summary>
+        /// Abre la pausa asignando el dueno exclusivo del menu.
+        /// </summary>
+        public void PauseForOwner(CoopPlayerSlot owner)
+        {
+            if (!_isCoopActive)
+            {
+                Pause();
+                return;
+            }
+
+            ActivePauseOwner = owner;
+            _coopOwnerInputReleased = false;
+            Pause();
+            ApplyOwnerUiRestriction();
+
+            if (owner == CoopPlayerSlot.Player2)
+            {
+                Cursor.visible = false;
+                Cursor.lockState = CursorLockMode.None;
+                GamepadUiNavigationHelper.SelectFirstInteractable(_resumeButton);
+            }
+        }
+
+        /// <summary>
+        /// Restaura los dispositivos del modulo de UI a todos los dispositivos disponibles.
+        /// </summary>
+        public void RestoreUiInputDevices()
+        {
+            if (_uiInputModule == null)
+            {
+                _uiInputModule = ResolveUiInputModule();
+            }
+
+            if (_uiInputModule != null && _uiInputModule.actionsAsset != null)
+            {
+                _uiInputModule.actionsAsset.devices = null;
+            }
+
+            _hasSavedUiDevices = false;
+            _previousUiDevices = null;
+        }
+
+        private InputSystemUIInputModule ResolveUiInputModule()
+        {
+            EventSystem eventSystem = EventSystem.current;
+            return eventSystem != null ? eventSystem.currentInputModule as InputSystemUIInputModule : null;
+        }
+
+        private CoopPlayerInputAssignment GetOwnerAssignment()
+        {
+            return ActivePauseOwner == CoopPlayerSlot.Player2
+                ? _coopPlan.Player2
+                : _coopPlan.Player1;
+        }
+
+        private Gamepad GetGamepadForSlot(CoopPlayerSlot slot)
+        {
+            CoopPlayerInputAssignment assignment = slot == CoopPlayerSlot.Player2
+                ? _coopPlan.Player2
+                : _coopPlan.Player1;
+
+            if (assignment.GamepadIndex < 0)
+            {
+                return null;
+            }
+
+            IReadOnlyList<Gamepad> provided = _gamepadsProvider?.Invoke();
+            if (provided != null && assignment.GamepadIndex < provided.Count)
+            {
+                return provided[assignment.GamepadIndex];
+            }
+
+            if (assignment.GamepadIndex < Gamepad.all.Count)
+            {
+                return Gamepad.all[assignment.GamepadIndex];
+            }
+
+            return null;
+        }
+
+        private void ApplyOwnerUiRestriction()
+        {
+            if (!ActivePauseOwner.HasValue)
+            {
+                return;
+            }
+
+            InputSystemUIInputModule module = ResolveUiInputModule();
+            if (module == null)
+            {
+                return;
+            }
+
+            _uiInputModule = module;
+
+            InputActionAsset actionsAsset = module.actionsAsset;
+            if (actionsAsset == null)
+            {
+                return;
+            }
+
+            if (!_hasSavedUiDevices)
+            {
+                ReadOnlyArray<InputDevice>? currentDevices = actionsAsset.devices;
+                _previousUiDevices = currentDevices.HasValue
+                    ? currentDevices.Value.ToArray()
+                    : Array.Empty<InputDevice>();
+                _hasSavedUiDevices = true;
+            }
+
+            CoopPlayerInputAssignment assignment = GetOwnerAssignment();
+            var ownerDevices = new List<InputDevice>(4);
+
+            if (assignment.AllowKeyboardMouse)
+            {
+                if (Keyboard.current != null)
+                {
+                    ownerDevices.Add(Keyboard.current);
+                }
+
+                if (Mouse.current != null)
+                {
+                    ownerDevices.Add(Mouse.current);
+                }
+            }
+
+            Gamepad ownerGamepad = GetGamepadForSlot(ActivePauseOwner.Value);
+            if (ownerGamepad != null)
+            {
+                ownerDevices.Add(ownerGamepad);
+            }
+
+            actionsAsset.devices = new ReadOnlyArray<InputDevice>(ownerDevices.ToArray());
+        }
+
+        private bool IsOwnerDeviceAvailable()
+        {
+            if (!ActivePauseOwner.HasValue)
+            {
+                return true;
+            }
+
+            CoopPlayerInputAssignment assignment = GetOwnerAssignment();
+            if (assignment.AllowKeyboardMouse && Keyboard.current != null)
+            {
+                return true;
+            }
+
+            return assignment.HasGamepad && GetGamepadForSlot(ActivePauseOwner.Value) != null;
+        }
+
+        private void ReleaseOwnerRestriction()
+        {
+            _coopOwnerInputReleased = true;
+            RestoreUiInputDevices();
+            Cursor.visible = true;
+            Cursor.lockState = CursorLockMode.None;
         }
 
         /// <summary>
@@ -400,6 +701,12 @@ namespace CampusBusDriver.Runtime.UI
                 _cameraFollow.RecenterSmooth();
             }
 
+            if (_secondaryCameraFollow != null)
+            {
+                _secondaryCameraFollow.IsMenuOpen = true;
+                _secondaryCameraFollow.RecenterSmooth();
+            }
+
             if (InputDeviceModeTracker.IsGamepadActive)
             {
                 GamepadUiNavigationHelper.SelectFirstInteractable(
@@ -428,6 +735,18 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
+            if (_isCoopActive && ActivePauseOwner.HasValue)
+            {
+                CoopPlayerInputAssignment assignment = GetOwnerAssignment();
+                _helpPanelController.SetCoopOwnerFilter(
+                    assignment.AllowKeyboardMouse,
+                    GetGamepadForSlot(ActivePauseOwner.Value));
+            }
+            else
+            {
+                _helpPanelController.ClearCoopOwnerFilter();
+            }
+
             if (_pausePanel != null)
             {
                 _pausePanel.SetActive(false);
@@ -441,9 +760,25 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void ReturnFromHelp()
         {
+            if (_helpPanelController != null)
+            {
+                _helpPanelController.ClearCoopOwnerFilter();
+            }
+
             if (IsPaused && _pausePanel != null)
             {
                 _pausePanel.SetActive(true);
+
+                if (_isCoopActive && ActivePauseOwner.HasValue)
+                {
+                    ApplyOwnerUiRestriction();
+                    if (ActivePauseOwner.Value == CoopPlayerSlot.Player2)
+                    {
+                        GamepadUiNavigationHelper.SelectFirstInteractable(_resumeButton);
+                        return;
+                    }
+                }
+
                 if (InputDeviceModeTracker.IsGamepadActive)
                 {
                     GamepadUiNavigationHelper.SelectFirstInteractable(_helpButton, _resumeButton);
@@ -459,6 +794,7 @@ namespace CampusBusDriver.Runtime.UI
             if (_helpPanelController != null)
             {
                 _helpPanelController.ForceCloseSilently();
+                _helpPanelController.ClearCoopOwnerFilter();
             }
 
             _isSettingsOpen = false;
@@ -474,6 +810,15 @@ namespace CampusBusDriver.Runtime.UI
 
             ClosedFrame = Time.frameCount;
             IsPaused = false;
+            RestoreUiInputDevices();
+            ActivePauseOwner = null;
+            _coopOwnerInputReleased = false;
+
+            if (_isCoopActive)
+            {
+                Cursor.visible = true;
+                Cursor.lockState = CursorLockMode.None;
+            }
 
             if (_pausePanel != null)
             {
@@ -485,6 +830,11 @@ namespace CampusBusDriver.Runtime.UI
             if (_cameraFollow != null)
             {
                 _cameraFollow.IsMenuOpen = false;
+            }
+
+            if (_secondaryCameraFollow != null)
+            {
+                _secondaryCameraFollow.IsMenuOpen = false;
             }
         }
 
@@ -501,10 +851,18 @@ namespace CampusBusDriver.Runtime.UI
             Time.timeScale = 1f;
             ClosedFrame = Time.frameCount;
             IsPaused = false;
+            RestoreUiInputDevices();
+            ActivePauseOwner = null;
+            _coopOwnerInputReleased = false;
 
             if (_cameraFollow != null)
             {
                 _cameraFollow.IsMenuOpen = false;
+            }
+
+            if (_secondaryCameraFollow != null)
+            {
+                _secondaryCameraFollow.IsMenuOpen = false;
             }
 
             Scene activeScene = SceneManager.GetActiveScene();
@@ -527,6 +885,9 @@ namespace CampusBusDriver.Runtime.UI
             Time.timeScale = 1f;
             ClosedFrame = Time.frameCount;
             IsPaused = false;
+            RestoreUiInputDevices();
+            ActivePauseOwner = null;
+            _coopOwnerInputReleased = false;
 
             if (_pausePanel != null)
             {
@@ -537,6 +898,12 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _cameraFollow.IsMenuOpen = true;
                 _cameraFollow.RecenterSmooth();
+            }
+
+            if (_secondaryCameraFollow != null)
+            {
+                _secondaryCameraFollow.IsMenuOpen = true;
+                _secondaryCameraFollow.RecenterSmooth();
             }
 
             if (_sessionController != null)
@@ -608,6 +975,11 @@ namespace CampusBusDriver.Runtime.UI
         private void HandleInputDeviceModeChanged(InputDeviceMode mode)
         {
             if (!IsPaused || (_helpPanelController != null && _helpPanelController.IsVisible))
+            {
+                return;
+            }
+
+            if (_isCoopActive)
             {
                 return;
             }
@@ -799,6 +1171,12 @@ namespace CampusBusDriver.Runtime.UI
                 _cameraFollow.ApplyGamepadSensitivityMultiplier(baseSettings.GamepadCameraSensitivity);
             }
 
+            if (_secondaryCameraFollow != null)
+            {
+                _secondaryCameraFollow.ApplySensitivityMultiplier(baseSettings.CameraSensitivity);
+                _secondaryCameraFollow.ApplyGamepadSensitivityMultiplier(baseSettings.GamepadCameraSensitivity);
+            }
+
             if (_busInputReader == null)
             {
                 _busInputReader = FindAnyObjectByType<BusInputReader>();
@@ -807,6 +1185,11 @@ namespace CampusBusDriver.Runtime.UI
             if (_busInputReader != null)
             {
                 _busInputReader.InvertSteering = baseSettings.InverseSteering;
+            }
+
+            if (_secondaryInputReader != null)
+            {
+                _secondaryInputReader.InvertSteering = baseSettings.InverseSteering;
             }
         }
 

@@ -51,6 +51,9 @@ namespace CampusBusDriver.Runtime.UI
         private ISaveGameRepository _fallbackRepository;
         private int _closedFrame = -1;
         private bool _isBound;
+        private bool _hasCoopOwnerFilter;
+        private bool _coopAllowKeyboard;
+        private Gamepad _coopAllowedGamepad;
 
         public event Action OnClosedToPauseMenu;
         public event Action OnClosedToStartShift;
@@ -60,6 +63,26 @@ namespace CampusBusDriver.Runtime.UI
         public static void ResetClosedFrameForTest()
         {
             LastClosedFrame = -1;
+        }
+
+        /// <summary>
+        /// Restringe la ayuda al dueno exclusivo de la pausa cooperativa.
+        /// </summary>
+        public void SetCoopOwnerFilter(bool allowKeyboard, Gamepad allowedGamepad)
+        {
+            _hasCoopOwnerFilter = true;
+            _coopAllowKeyboard = allowKeyboard;
+            _coopAllowedGamepad = allowedGamepad;
+        }
+
+        /// <summary>
+        /// Elimina la restriccion de dueno y restaura el comportamiento de ayuda individual.
+        /// </summary>
+        public void ClearCoopOwnerFilter()
+        {
+            _hasCoopOwnerFilter = false;
+            _coopAllowKeyboard = false;
+            _coopAllowedGamepad = null;
         }
 
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -104,6 +127,12 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
+            if (_hasCoopOwnerFilter)
+            {
+                UpdateWithCoopOwnerFilter();
+                return;
+            }
+
             if ((Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) ||
                 GamepadUiNavigationHelper.WasCancelPressedThisFrame())
             {
@@ -130,6 +159,37 @@ namespace CampusBusDriver.Runtime.UI
                         ? GamepadUiNavigationHelper.SelectFirstInteractable(_startShiftButton, _dontShowAgainToggle)
                         : GamepadUiNavigationHelper.SelectFirstInteractable(ResolvePauseFocusTarget(), _startShiftButton));
             }
+        }
+
+        private void UpdateWithCoopOwnerFilter()
+        {
+            bool escapePressed = _coopAllowKeyboard &&
+                                 Keyboard.current != null &&
+                                 Keyboard.current.escapeKey.wasPressedThisFrame;
+            bool cancelPressed = GamepadUiNavigationHelper.WasCancelPressedThisFrame(_coopAllowedGamepad);
+            if (escapePressed || cancelPressed)
+            {
+                CloseHelp();
+                return;
+            }
+
+            if (_scrollRect != null && _coopAllowedGamepad != null)
+            {
+                float rightStickY = _coopAllowedGamepad.rightStick.y.ReadValue();
+                if (Mathf.Abs(rightStickY) > 0.15f)
+                {
+                    _scrollRect.verticalNormalizedPosition = Mathf.Clamp01(
+                        _scrollRect.verticalNormalizedPosition + (rightStickY * 1.15f * Time.unscaledDeltaTime));
+                }
+            }
+
+            Transform activeRoot = _helpPanel != null ? _helpPanel.transform : transform;
+            GamepadUiNavigationHelper.HandleDpadNavigationAssist(
+                activeRoot,
+                () => CurrentSnapshot.Mode == HelpPanelMode.ShiftStart
+                    ? GamepadUiNavigationHelper.SelectFirstInteractable(_startShiftButton, _dontShowAgainToggle)
+                    : GamepadUiNavigationHelper.SelectFirstInteractable(ResolvePauseFocusTarget(), _startShiftButton),
+                _coopAllowedGamepad);
         }
 
         public void SetReferences(

@@ -59,6 +59,8 @@ namespace CampusBusDriver.Runtime.Bus
         private AudioSource _doorAudioSource;
         private AudioSource _doorLatchAudioSource;
         private bool _closeLatchPlayed;
+        private float _audioStereoPan;
+        private bool _useNonSpatialCoopAudio;
 
         private bool _isOpening;
 
@@ -80,6 +82,42 @@ namespace CampusBusDriver.Runtime.Bus
 
         public BusController BusController => _busController;
         public BusInputReader InputReader => _inputReader;
+
+        /// <summary>Pan estéreo aplicado al audio de las puertas en cooperativo.</summary>
+        public float AudioStereoPan => _audioStereoPan;
+
+        /// <summary>Indica si el audio cooperativo se reproduce sin espacialización.</summary>
+        public bool UseNonSpatialCoopAudio => _useNonSpatialCoopAudio;
+
+        /// <summary>
+        /// Configura el audio cooperativo de puertas con pan estéreo y mezcla sin espacialización.
+        /// </summary>
+        public void ConfigureCoopAudio(float stereoPan, bool useNonSpatialCoopMix)
+        {
+            _audioStereoPan = Mathf.Clamp(stereoPan, -1f, 1f);
+            _useNonSpatialCoopAudio = useNonSpatialCoopMix;
+            ApplyAudioSettings(_doorAudioSource);
+            ApplyAudioSettings(_doorLatchAudioSource);
+        }
+
+        private void ApplyAudioSettings(AudioSource source)
+        {
+            if (source == null)
+            {
+                return;
+            }
+
+            source.panStereo = _audioStereoPan;
+            source.spatialBlend = _useNonSpatialCoopAudio ? 0f : 0.35f;
+        }
+
+        /// <summary>
+        /// Enlaza el controlador del autobús sin alterar las suscripciones de entrada existentes.
+        /// </summary>
+        public void SetBusController(BusController controller)
+        {
+            _busController = controller;
+        }
 
         /// <summary>Evento emitido cuando el estado final de las puertas cambia (true = abierta, false = cerrada).</summary>
         public event Action<bool> OnDoorsStateChanged;
@@ -352,7 +390,7 @@ namespace CampusBusDriver.Runtime.Bus
                 _doorAudioSource = gameObject.AddComponent<AudioSource>();
                 _doorAudioSource.playOnAwake = false;
                 _doorAudioSource.loop = false;
-                _doorAudioSource.spatialBlend = 0.35f;
+                ApplyAudioSettings(_doorAudioSource);
             }
 
             float targetWindow = isClosing && _doorCloseLatchClip != null
@@ -376,7 +414,7 @@ namespace CampusBusDriver.Runtime.Bus
                 _doorLatchAudioSource = gameObject.AddComponent<AudioSource>();
                 _doorLatchAudioSource.playOnAwake = false;
                 _doorLatchAudioSource.loop = false;
-                _doorLatchAudioSource.spatialBlend = 0.35f;
+                ApplyAudioSettings(_doorLatchAudioSource);
             }
 
             _doorLatchAudioSource.pitch = 1f;

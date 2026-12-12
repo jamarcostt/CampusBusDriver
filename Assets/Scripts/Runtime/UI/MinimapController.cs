@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Traffic;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Session;
@@ -35,6 +37,12 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField, Min(0f)] private float _minPositionDeltaMeters = 0.20f;
         [SerializeField, Min(0f)] private float _minYawDeltaDegrees = 0.75f;
         [SerializeField] private bool _useOnDemandRendering = true;
+
+        [Header("Cooperative Split-Screen")]
+        [SerializeField] private bool _isCoopMode;
+        [SerializeField] private CoopPlayerSlot _coopSlot;
+        [SerializeField] private int _renderFrameParity = -1;
+        [SerializeField] private bool _ownsRuntimeRenderTexture;
 
         [Header("GPS")]
         [SerializeField] private ShiftSessionController _sessionController;
@@ -78,6 +86,96 @@ namespace CampusBusDriver.Runtime.UI
         public float RenderFrequencyHz => _renderFrequencyHz;
         public bool UseOnDemandRendering => _useOnDemandRendering;
         public int ManualRenderCount { get; private set; }
+
+        /// <summary>Indica si el minimapa esta configurado para un jugador cooperativo.</summary>
+        public bool IsCoopMode => _isCoopMode;
+
+        /// <summary>Franja de jugador cooperativo asociada al minimapa.</summary>
+        public CoopPlayerSlot CoopSlot => _coopSlot;
+
+        /// <summary>Paridad de frame exigida para renderizar (-1 desactivada).</summary>
+        public int RenderFrameParity => _renderFrameParity;
+
+        /// <summary>Transform seguido por la camara del minimapa.</summary>
+        public Transform TargetTransform => _target;
+
+        /// <summary>Camara ortografica del minimapa.</summary>
+        public UnityEngine.Camera MinimapCamera => _minimapCamera;
+
+        /// <summary>
+        /// Reconfigura el minimapa para seguir a un jugador cooperativo alternando su render con el otro jugador.
+        /// </summary>
+        public void ConfigureForCoopPlayer(
+            CoopPlayerSlot slot,
+            Transform target,
+            UnityEngine.Camera minimapCamera,
+            RenderTexture renderTexture,
+            float renderFrequencyHz = 14f,
+            int renderFrameParity = -1,
+            bool ownsRenderTexture = false)
+        {
+            _isCoopMode = true;
+            _coopSlot = slot;
+            _target = target;
+            _minimapCamera = minimapCamera;
+            _renderFrequencyHz = Mathf.Max(1f, renderFrequencyHz);
+            _renderFrameParity = renderFrameParity;
+            _ownsRuntimeRenderTexture = ownsRenderTexture;
+            _useOnDemandRendering = true;
+
+            if (renderTexture != null)
+            {
+                _renderTexture = renderTexture;
+                if (!_renderTexture.IsCreated())
+                {
+                    _renderTexture.Create();
+                }
+
+                if (_minimapCamera != null)
+                {
+                    _minimapCamera.targetTexture = _renderTexture;
+                }
+
+                if (_mapImage != null)
+                {
+                    _mapImage.texture = _renderTexture;
+                }
+            }
+
+            _hasRenderedOnce = false;
+            _lastGpsStopIndex = int.MinValue;
+            _hasGpsRoute = false;
+            _hasGpsUiPoints = false;
+            _hasUpdatedBlipsOnce = false;
+            _renderTimer = 0f;
+            _lastRenderTargetPos = Vector3.positiveInfinity;
+            _lastRenderTargetYaw = float.PositiveInfinity;
+            _lastGpsComputePos = Vector3.positiveInfinity;
+            _lastGpsUiPos = Vector3.positiveInfinity;
+            _lastGpsUiYaw = float.PositiveInfinity;
+            _lastBlipsPos = Vector3.positiveInfinity;
+            _lastBlipsYaw = float.PositiveInfinity;
+
+            if (_renderTexture != null && _mapImage != null)
+            {
+                _mapImage.texture = _renderTexture;
+            }
+
+            ConfigureMinimapCamera();
+            EnsureGpsLineGraphic();
+
+            if (_target != null)
+            {
+                UpdateCameraAndPlayerTransform(_target.position, _target.eulerAngles.y);
+                RenderMinimapNow();
+            }
+        }
+
+        /// <summary>Reconstruye los blips de parada eliminando cualquier duplicado previo.</summary>
+        public void RebuildStopBlips()
+        {
+            BuildStopBlips();
+        }
 
         public void RenderMinimapNow()
         {
@@ -150,12 +248,18 @@ namespace CampusBusDriver.Runtime.UI
                 float minInterval = 1f / Mathf.Max(1f, _renderFrequencyHz);
                 if (_renderTimer >= minInterval)
                 {
-                    float minPosSq = _minPositionDeltaMeters * _minPositionDeltaMeters;
-                    bool posChanged = (targetPos - _lastRenderTargetPos).sqrMagnitude >= minPosSq;
-                    bool yawChanged = Mathf.Abs(Mathf.DeltaAngle(_lastRenderTargetYaw, targetYaw)) >= _minYawDeltaDegrees;
-                    if (!_hasRenderedOnce || posChanged || yawChanged || _renderTimer >= 0.5f)
+                    bool parityMismatch = _hasRenderedOnce &&
+                                          _renderFrameParity >= 0 &&
+                                          (Time.frameCount & 1) != (_renderFrameParity & 1);
+                    if (!parityMismatch)
                     {
-                        RenderMinimapNow();
+                        float minPosSq = _minPositionDeltaMeters * _minPositionDeltaMeters;
+                        bool posChanged = (targetPos - _lastRenderTargetPos).sqrMagnitude >= minPosSq;
+                        bool yawChanged = Mathf.Abs(Mathf.DeltaAngle(_lastRenderTargetYaw, targetYaw)) >= _minYawDeltaDegrees;
+                        if (!_hasRenderedOnce || posChanged || yawChanged || _renderTimer >= 0.5f)
+                        {
+                            RenderMinimapNow();
+                        }
                     }
                 }
             }
@@ -189,13 +293,20 @@ namespace CampusBusDriver.Runtime.UI
             if (_arrowTexture != null) Destroy(_arrowTexture);
             if (_blipSprite != null) Destroy(_blipSprite);
             if (_blipTexture != null) Destroy(_blipTexture);
+
+            if (_ownsRuntimeRenderTexture && _renderTexture != null)
+            {
+                _renderTexture.Release();
+                Destroy(_renderTexture);
+                _renderTexture = null;
+            }
         }
 
         private void ResolveReferences()
         {
             if (_target == null)
             {
-                BusController bus = FindFirstObjectByType<BusController>();
+                BusController bus = FindAnyObjectByType<BusController>();
                 if (bus != null)
                 {
                     _target = bus.transform;
@@ -204,12 +315,12 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_sessionController == null)
             {
-                _sessionController = FindFirstObjectByType<ShiftSessionController>();
+                _sessionController = FindAnyObjectByType<ShiftSessionController>();
             }
 
             if (_trafficAnchor == null)
             {
-                _trafficAnchor = FindFirstObjectByType<TrafficNetworkSceneAnchor>();
+                _trafficAnchor = FindAnyObjectByType<TrafficNetworkSceneAnchor>();
             }
 
             if (_minimapCamera != null)
@@ -327,6 +438,29 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
+            for (int i = _markersContainer.childCount - 1; i >= 0; i--)
+            {
+                Transform child = _markersContainer.GetChild(i);
+                if (child != null && child.name.StartsWith("StopBlip_", StringComparison.Ordinal))
+                {
+                    Destroy(child.gameObject);
+                }
+            }
+
+            _stopBlips.Clear();
+            _stopTriggersByIndex.Clear();
+            if (_blipSprite != null)
+            {
+                Destroy(_blipSprite);
+                _blipSprite = null;
+            }
+
+            if (_blipTexture != null)
+            {
+                Destroy(_blipTexture);
+                _blipTexture = null;
+            }
+
             _blipTexture = new Texture2D(16, 16, TextureFormat.RGBA32, false);
             for (int y = 0; y < 16; y++)
             {
@@ -339,7 +473,7 @@ namespace CampusBusDriver.Runtime.UI
             _blipTexture.Apply();
             _blipSprite = Sprite.Create(_blipTexture, new Rect(0, 0, 16, 16), new Vector2(0.5f, 0.5f));
 
-            StopZoneTrigger[] triggers = FindObjectsByType<StopZoneTrigger>(FindObjectsSortMode.None);
+            StopZoneTrigger[] triggers = FindObjectsByType<StopZoneTrigger>();
             for (int i = 0; i < triggers.Length; i++)
             {
                 GameObject blipGo = new GameObject($"StopBlip_{triggers[i].StopId}");
@@ -421,7 +555,9 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
-            int nextStopIndex = _sessionController.NextExpectedStopIndex;
+            int nextStopIndex = _isCoopMode
+                ? _sessionController.GetPlayerNextExpectedStopIndex(_coopSlot)
+                : _sessionController.NextExpectedStopIndex;
             if (!_stopTriggersByIndex.TryGetValue(nextStopIndex, out StopZoneTrigger stopTrigger) || stopTrigger == null)
             {
                 if (_hasGpsUiPoints)
@@ -436,7 +572,10 @@ namespace CampusBusDriver.Runtime.UI
             float dxStop = stopPos.x - targetPos.x;
             float dzStop = stopPos.z - targetPos.z;
             float distSqToStop = dxStop * dxStop + dzStop * dzStop;
-            bool inTargetStopZone = _sessionController.IsBusInAnyStopZone && _sessionController.CurrentStopIndex == nextStopIndex;
+            bool inTargetStopZone = _isCoopMode
+                ? _sessionController.IsPlayerInAnyStopZone(_coopSlot) &&
+                  _sessionController.GetPlayerCurrentStopIndex(_coopSlot) == nextStopIndex
+                : _sessionController.IsBusInAnyStopZone && _sessionController.CurrentStopIndex == nextStopIndex;
             if (inTargetStopZone || distSqToStop <= _gpsArrivalClearDistanceMeters * _gpsArrivalClearDistanceMeters)
             {
                 _lastGpsStopIndex = nextStopIndex;

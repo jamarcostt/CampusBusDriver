@@ -43,11 +43,17 @@ namespace CampusBusDriver.Runtime.Stops
         [Tooltip("Velocidad de salida en km/h por encima de la cual se considera partida definitiva inmediata.")]
         [SerializeField] private float _immediateExitSpeedKmh = 15.0f;
 
+        /// <summary>Estado de ocupacion independiente por autobus.</summary>
+        private sealed class BusOccupancyEntry
+        {
+            public BusController Bus;
+            public int OccupyingColliders;
+            public bool IsExitPending;
+            public float ExitGraceTimer;
+        }
+
         private BoxCollider _boxCollider;
-        private BusController _currentBus;
-        private readonly HashSet<Collider> _occupyingColliders = new HashSet<Collider>();
-        private bool _isExitPending;
-        private float _exitGraceTimer;
+        private readonly List<BusOccupancyEntry> _entries = new List<BusOccupancyEntry>();
 
         /// <summary>Índice secuencial de la parada en la línea.</summary>
         public int StopIndex => _stopIndex;
@@ -92,17 +98,51 @@ namespace CampusBusDriver.Runtime.Stops
             set => _immediateExitSpeedKmh = Mathf.Max(0f, value);
         }
 
-        /// <summary>Indica si el trigger se encuentra en periodo de gracia de salida (histéresis).</summary>
-        public bool IsExitPending => _isExitPending;
+        /// <summary>Indica si algun autobus se encuentra en periodo de gracia de salida (histeresis).</summary>
+        public bool IsExitPending
+        {
+            get
+            {
+                for (int i = 0; i < _entries.Count; i++)
+                {
+                    if (_entries[i].IsExitPending)
+                    {
+                        return true;
+                    }
+                }
 
-        /// <summary>Tiempo restante de gracia de salida en segundos.</summary>
-        public float ExitGraceTimer => _exitGraceTimer;
+                return false;
+            }
+        }
 
-        /// <summary>Indica si el autobús se encuentra dentro del volumen del trigger o en margen de gracia activo.</summary>
-        public bool IsBusInside { get; private set; }
+        /// <summary>Tiempo restante de gracia de salida del primer autobus pendiente, en segundos.</summary>
+        public float ExitGraceTimer
+        {
+            get
+            {
+                for (int i = 0; i < _entries.Count; i++)
+                {
+                    if (_entries[i].IsExitPending)
+                    {
+                        return _entries[i].ExitGraceTimer;
+                    }
+                }
 
-        /// <summary>Referencia al controlador del autobús actualmente dentro de la zona.</summary>
-        public BusController CurrentBus => _currentBus;
+                return 0f;
+            }
+        }
+
+        /// <summary>Indica si algun autobus se encuentra dentro del volumen del trigger.</summary>
+        public bool IsBusInside => _entries.Count > 0;
+
+        /// <summary>Numero de autobuses actualmente dentro del trigger.</summary>
+        public int ActiveBusCount => _entries.Count;
+
+        /// <summary>Primer controlador de autobus actualmente dentro de la zona.</summary>
+        public BusController CurrentBus => _entries.Count > 0 ? _entries[0].Bus : null;
+
+        /// <summary>Indica si el autobus indicado se encuentra actualmente dentro de la zona.</summary>
+        public bool IsBusCurrentlyInside(BusController bus) => FindEntry(bus) != null;
 
         /// <summary>Se dispara cuando el autobús entra en la zona de parada.</summary>
         public event Action<StopZoneTrigger, BusController> OnBusEntered;
@@ -134,74 +174,77 @@ namespace CampusBusDriver.Runtime.Stops
 
         private void OnDisable()
         {
-            _isExitPending = false;
-            _exitGraceTimer = 0f;
-            _occupyingColliders.Clear();
-            if (IsBusInside)
+            for (int i = _entries.Count - 1; i >= 0; i--)
             {
-                IsBusInside = false;
-                BusController exited = _currentBus;
-                _currentBus = null;
-                OnBusExited?.Invoke(this, exited);
+                BusOccupancyEntry entry = _entries[i];
+                _entries.RemoveAt(i);
+                entry.IsExitPending = false;
+                entry.ExitGraceTimer = 0f;
+                OnBusExited?.Invoke(this, entry.Bus);
             }
         }
 
         private void Update()
         {
-            if (_isExitPending)
+            for (int i = 0; i < _entries.Count; i++)
             {
-                UpdateExitGrace(Time.deltaTime);
+                if (_entries[i].IsExitPending)
+                {
+                    UpdateExitGrace(Time.deltaTime);
+                    return;
+                }
             }
         }
 
         /// <summary>
-        /// Avanza el temporizador de gracia de salida.
-        /// Si el autobús acelera alejándose a velocidad de partida (> 15 km/h) o expira el tiempo,
-        /// se confirma formalmente la salida de la parada.
+        /// Avanza los temporizadores de gracia de salida de todos los autobuses pendientes.
+        /// Si un autobus acelera alejandose a velocidad de partida (> 15 km/h) o expira su tiempo,
+        /// se confirma formalmente su salida de la parada.
         /// </summary>
         public void UpdateExitGrace(float deltaTime)
         {
-            if (!_isExitPending)
+            for (int i = _entries.Count - 1; i >= 0; i--)
             {
-                return;
-            }
+                BusOccupancyEntry entry = _entries[i];
+                if (!entry.IsExitPending)
+                {
+                    continue;
+                }
 
-            if (_currentBus != null && _currentBus.CurrentSpeedKmh > _immediateExitSpeedKmh)
-            {
-                ConfirmExit();
-                return;
-            }
+                if (entry.Bus != null && entry.Bus.CurrentSpeedKmh > _immediateExitSpeedKmh)
+                {
+                    ConfirmExitFor(entry);
+                    continue;
+                }
 
-            _exitGraceTimer -= deltaTime;
-            if (_exitGraceTimer <= 0f)
-            {
-                ConfirmExit();
+                entry.ExitGraceTimer -= deltaTime;
+                if (entry.ExitGraceTimer <= 0f)
+                {
+                    ConfirmExitFor(entry);
+                }
             }
         }
 
         /// <summary>
-        /// Cancela el temporizador de gracia de salida manteniendo la visita activa.
+        /// Cancela todos los temporizadores de gracia de salida manteniendo las visitas activas.
         /// </summary>
         public void CancelExitGrace()
         {
-            _isExitPending = false;
-            _exitGraceTimer = 0f;
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                _entries[i].IsExitPending = false;
+                _entries[i].ExitGraceTimer = 0f;
+            }
         }
 
         /// <summary>
-        /// Confirma formalmente la salida del autobús de la parada tras agotar el margen de gracia.
+        /// Confirma formalmente la salida de todos los autobuses de la parada tras agotar el margen de gracia.
         /// </summary>
         public void ConfirmExit()
         {
-            _isExitPending = false;
-            _exitGraceTimer = 0f;
-
-            if (IsBusInside)
+            for (int i = _entries.Count - 1; i >= 0; i--)
             {
-                IsBusInside = false;
-                BusController exited = _currentBus;
-                _currentBus = null;
-                OnBusExited?.Invoke(this, exited);
+                ConfirmExitFor(_entries[i]);
             }
         }
 
@@ -282,6 +325,53 @@ namespace CampusBusDriver.Runtime.Stops
             return EvaluateNearCurb(bus != null ? bus.transform : null);
         }
 
+        private BusOccupancyEntry FindEntry(BusController bus)
+        {
+            if (bus == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                if (ReferenceEquals(_entries[i].Bus, bus))
+                {
+                    return _entries[i];
+                }
+            }
+
+            return null;
+        }
+
+        private BusOccupancyEntry GetOrCreateEntry(BusController bus)
+        {
+            BusOccupancyEntry entry = FindEntry(bus);
+            if (entry == null)
+            {
+                entry = new BusOccupancyEntry { Bus = bus };
+                _entries.Add(entry);
+            }
+
+            return entry;
+        }
+
+        private void ConfirmExitFor(BusOccupancyEntry entry)
+        {
+            if (entry == null)
+            {
+                return;
+            }
+
+            entry.IsExitPending = false;
+            entry.ExitGraceTimer = 0f;
+            entry.OccupyingColliders = 0;
+
+            if (_entries.Remove(entry))
+            {
+                OnBusExited?.Invoke(this, entry.Bus);
+            }
+        }
+
         private void OnTriggerEnter(Collider other)
         {
             BusController bus = other.GetComponent<BusController>() ?? other.GetComponentInParent<BusController>();
@@ -290,65 +380,71 @@ namespace CampusBusDriver.Runtime.Stops
                 return;
             }
 
-            _occupyingColliders.Add(other);
+            BusOccupancyEntry entry = FindEntry(bus);
+            bool isNewOccupant = entry == null;
+            entry = GetOrCreateEntry(bus);
+            entry.OccupyingColliders++;
+            entry.IsExitPending = false;
+            entry.ExitGraceTimer = 0f;
 
-            // Si había una salida en periodo de gracia pendiente, se cancela: el autobús sigue en la parada
-            if (_isExitPending)
+            if (isNewOccupant)
             {
-                _isExitPending = false;
-                _exitGraceTimer = 0f;
-            }
-
-            if (!IsBusInside)
-            {
-                _currentBus = bus;
-                IsBusInside = true;
                 OnBusEntered?.Invoke(this, bus);
             }
         }
 
         private void OnTriggerStay(Collider other)
         {
-            if (_currentBus == null)
+            BusController bus = other.GetComponent<BusController>() ?? other.GetComponentInParent<BusController>();
+            if (bus == null)
             {
                 return;
             }
 
-            bool isFromBus = other.transform == _currentBus.transform || other.transform.IsChildOf(_currentBus.transform);
-            if (isFromBus)
+            BusOccupancyEntry entry = FindEntry(bus);
+            if (entry == null)
             {
-                // Si el autobús está activo dentro del trigger, aseguramos que la gracia de salida esté inactiva
-                if (_isExitPending)
-                {
-                    _isExitPending = false;
-                    _exitGraceTimer = 0f;
-                }
-
-                bool nearCurb = EvaluateNearCurb(_currentBus.transform);
-                OnBusStay?.Invoke(this, _currentBus, nearCurb);
+                return;
             }
+
+            entry.IsExitPending = false;
+            entry.ExitGraceTimer = 0f;
+
+            bool nearCurb = EvaluateNearCurb(bus.transform);
+            OnBusStay?.Invoke(this, bus, nearCurb);
         }
 
         private void OnTriggerExit(Collider other)
         {
-            if (_occupyingColliders.Remove(other))
+            BusController bus = other.GetComponent<BusController>() ?? other.GetComponentInParent<BusController>();
+            if (bus == null)
             {
-                _occupyingColliders.RemoveWhere(c => c == null || !c.enabled || !c.gameObject.activeInHierarchy);
-                if (_occupyingColliders.Count == 0 && IsBusInside)
-                {
-                    // Si el autobús ya acelera alejándose a velocidad de partida (> 15 km/h) o la gracia es 0, salimos de inmediato
-                    bool isSpeedingAway = _currentBus != null && _currentBus.CurrentSpeedKmh > _immediateExitSpeedKmh;
-                    if (_exitGraceSeconds <= 0.001f || isSpeedingAway)
-                    {
-                        ConfirmExit();
-                    }
-                    else
-                    {
-                        // Inicia periodo de gracia (histéresis de salida) para absorber correcciones de maniobra
-                        _isExitPending = true;
-                        _exitGraceTimer = _exitGraceSeconds;
-                    }
-                }
+                return;
+            }
+
+            BusOccupancyEntry entry = FindEntry(bus);
+            if (entry == null)
+            {
+                return;
+            }
+
+            entry.OccupyingColliders = Mathf.Max(0, entry.OccupyingColliders - 1);
+            if (entry.OccupyingColliders > 0)
+            {
+                return;
+            }
+
+            // Si el autobus ya acelera alejandose a velocidad de partida (> 15 km/h) o la gracia es 0, salimos de inmediato.
+            bool isSpeedingAway = entry.Bus != null && entry.Bus.CurrentSpeedKmh > _immediateExitSpeedKmh;
+            if (_exitGraceSeconds <= 0.001f || isSpeedingAway)
+            {
+                ConfirmExitFor(entry);
+            }
+            else
+            {
+                // Inicia periodo de gracia (histeresis de salida) por autobus para absorber correcciones de maniobra.
+                entry.IsExitPending = true;
+                entry.ExitGraceTimer = _exitGraceSeconds;
             }
         }
 
@@ -357,10 +453,26 @@ namespace CampusBusDriver.Runtime.Stops
         /// </summary>
         public void SimulateEnter(BusController bus)
         {
-            _isExitPending = false;
-            _exitGraceTimer = 0f;
-            _currentBus = bus;
-            IsBusInside = true;
+            if (bus == null)
+            {
+                return;
+            }
+
+            BusOccupancyEntry entry = FindEntry(bus);
+            if (entry != null)
+            {
+                entry.OccupyingColliders = Mathf.Max(1, entry.OccupyingColliders);
+                entry.IsExitPending = false;
+                entry.ExitGraceTimer = 0f;
+                return;
+            }
+
+            entry = new BusOccupancyEntry
+            {
+                Bus = bus,
+                OccupyingColliders = 1
+            };
+            _entries.Add(entry);
             OnBusEntered?.Invoke(this, bus);
         }
 
@@ -373,31 +485,38 @@ namespace CampusBusDriver.Runtime.Stops
         }
 
         /// <summary>
-        /// Permite simular la pérdida de contacto con los colliders iniciando el periodo de gracia.
+        /// Permite simular la pérdida de contacto con los colliders iniciando el periodo de gracia del autobús indicado.
         /// </summary>
         public void SimulateStartExitGrace(BusController bus)
         {
-            _occupyingColliders.Clear();
-            if (IsBusInside)
+            BusOccupancyEntry entry = FindEntry(bus);
+            if (entry == null)
             {
-                if (bus != null && bus.CurrentSpeedKmh > _immediateExitSpeedKmh)
-                {
-                    ConfirmExit();
-                }
-                else
-                {
-                    _isExitPending = true;
-                    _exitGraceTimer = _exitGraceSeconds;
-                }
+                return;
+            }
+
+            entry.OccupyingColliders = 0;
+            if (entry.Bus != null && entry.Bus.CurrentSpeedKmh > _immediateExitSpeedKmh)
+            {
+                ConfirmExitFor(entry);
+            }
+            else
+            {
+                entry.IsExitPending = true;
+                entry.ExitGraceTimer = _exitGraceSeconds;
             }
         }
 
         /// <summary>
-        /// Permite simular la salida inmediata y definitiva del autobús (útil en tests EditMode).
+        /// Permite simular la salida inmediata y definitiva del autobús indicado (útil en tests EditMode).
         /// </summary>
         public void SimulateExit(BusController bus)
         {
-            ConfirmExit();
+            BusOccupancyEntry entry = FindEntry(bus);
+            if (entry != null)
+            {
+                ConfirmExitFor(entry);
+            }
         }
     }
 }

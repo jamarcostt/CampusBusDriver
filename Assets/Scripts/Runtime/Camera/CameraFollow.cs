@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Input;
 using CampusBusDriver.Runtime.Traffic;
 using UnityEngine;
@@ -97,6 +99,104 @@ namespace CampusBusDriver.Runtime.Camera
         private float _sensitivityMultiplier = 1f;
         private float _gamepadSensitivityMultiplier = 1.0f;
         private int _currentGamepadZoomTick;
+
+        private bool _useExplicitAssignment;
+        private bool _allowKeyboardMouse = true;
+        private int _assignedGamepadIndex = -1;
+        private Func<IReadOnlyList<Gamepad>> _gamepadsProvider;
+
+        /// <summary>Indica si la asignación explícita de cooperativo está activa.</summary>
+        public bool HasExplicitAssignment => _useExplicitAssignment;
+
+        /// <summary>Indica si esta cámara puede usar teclado y ratón.</summary>
+        public bool AllowKeyboardMouse => _allowKeyboardMouse;
+
+        /// <summary>Índice de mando asignado, o -1 si no tiene mando.</summary>
+        public int AssignedGamepadIndex => _assignedGamepadIndex;
+
+        /// <summary>
+        /// Aplica una asignación explícita de dispositivos para un jugador cooperativo.
+        /// </summary>
+        public void ApplyCoopAssignment(CoopPlayerInputAssignment assignment)
+        {
+            _useExplicitAssignment = true;
+            _allowKeyboardMouse = assignment.AllowKeyboardMouse;
+            _assignedGamepadIndex = assignment.GamepadIndex;
+        }
+
+        /// <summary>
+        /// Limpia la asignación explícita y restaura el comportamiento individual previo.
+        /// </summary>
+        public void ClearCoopAssignment()
+        {
+            _useExplicitAssignment = false;
+            _allowKeyboardMouse = true;
+            _assignedGamepadIndex = -1;
+        }
+
+        /// <summary>Permite inyectar un proveedor de mandos en pruebas sin depender del hardware real.</summary>
+        public void SetGamepadsProviderForTest(Func<IReadOnlyList<Gamepad>> provider)
+        {
+            _gamepadsProvider = provider;
+        }
+
+        /// <summary>
+        /// Resuelve el mando asignado a esta cámara según el modo actual.
+        /// </summary>
+        public Gamepad ResolveAssignedGamepad()
+        {
+            if (!_useExplicitAssignment)
+            {
+                return Gamepad.current;
+            }
+
+            if (_assignedGamepadIndex < 0)
+            {
+                return null;
+            }
+
+            IReadOnlyList<Gamepad> provided = _gamepadsProvider?.Invoke();
+            if (provided != null && _assignedGamepadIndex < provided.Count)
+            {
+                return provided[_assignedGamepadIndex];
+            }
+
+            if (_assignedGamepadIndex < Gamepad.all.Count)
+            {
+                return Gamepad.all[_assignedGamepadIndex];
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Aplica un viewport de pantalla dividida y, opcionalmente, desactiva el AudioListener
+        /// y la etiqueta MainCamera de la cámara para evitar duplicados en el segundo canal.
+        /// </summary>
+        public void ConfigureSplitScreenViewport(Rect viewportRect, bool disableAudioListener)
+        {
+            UnityEngine.Camera targetCamera = GetComponent<UnityEngine.Camera>();
+            if (targetCamera != null)
+            {
+                targetCamera.rect = viewportRect;
+            }
+
+            if (!disableAudioListener)
+            {
+                return;
+            }
+
+            AudioListener[] listeners = GetComponentsInChildren<AudioListener>(true);
+            for (int i = 0; i < listeners.Length; i++)
+            {
+                if (listeners[i] != null)
+                {
+                    listeners[i].enabled = false;
+                }
+            }
+
+            gameObject.tag = "Untagged";
+        }
 
         /// <summary>Indica si un menú o panel de interfaz se encuentra actualmente abierto.</summary>
         public bool IsMenuOpen
@@ -413,7 +513,8 @@ namespace CampusBusDriver.Runtime.Camera
                 return;
             }
 
-            Mouse mouse = Mouse.current;
+            bool mouseAllowed = !_useExplicitAssignment || _allowKeyboardMouse;
+            Mouse mouse = mouseAllowed ? Mouse.current : null;
             if (mouse != null)
             {
                 Vector2 delta = mouse.delta.ReadValue();
@@ -451,7 +552,7 @@ namespace CampusBusDriver.Runtime.Camera
                 }
             }
 
-            Gamepad gamepad = Gamepad.current;
+            Gamepad gamepad = ResolveAssignedGamepad();
             if (gamepad != null)
             {
                 Vector2 rightStick = gamepad.rightStick.ReadValue();

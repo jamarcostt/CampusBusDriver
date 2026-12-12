@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Passengers;
@@ -61,6 +62,9 @@ namespace CampusBusDriver.Runtime.UI
 
         [Tooltip("Texto opcional con la semana y jornada actual del calendario de carrera (JUG-05).")]
         [SerializeField] private TMP_Text _calendarText;
+
+        [Tooltip("Texto opcional con el desglose cooperativo P1/P2 de la jornada.")]
+        [SerializeField] private TMP_Text _coopBreakdownText;
 
         [Header("Visual Summary Layout (Fase 4b)")]
         [Tooltip("Etiqueta del sello girado de estado (COMPLETADA / ABANDONADA).")]
@@ -163,6 +167,9 @@ namespace CampusBusDriver.Runtime.UI
         /// <summary>Texto opcional del calendario de carrera.</summary>
         public TMP_Text CalendarText => _calendarText;
 
+        /// <summary>Texto del desglose cooperativo P1/P2.</summary>
+        public TMP_Text CoopBreakdownText => _coopBreakdownText;
+
         /// <summary>Etiqueta del sello de estado del ticket.</summary>
         public TMP_Text StatusStampText => _statusStampText;
 
@@ -226,6 +233,8 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _continueButton.onClick.AddListener(OnContinueClicked);
             }
+
+            UpdateCoopBreakdownDisplay();
         }
 
         private void OnEnable()
@@ -380,6 +389,15 @@ namespace CampusBusDriver.Runtime.UI
                 _cameraFollow.RecenterSmooth();
             }
 
+            CameraFollow player2Camera = _sessionController != null && _sessionController.CoopRig != null
+                ? _sessionController.CoopRig.Player2Camera
+                : null;
+            if (player2Camera != null)
+            {
+                player2Camera.IsMenuOpen = true;
+                player2Camera.RecenterSmooth();
+            }
+
             if (_titleText != null)
             {
                 _titleText.text = abandoned ? "JORNADA ABANDONADA" : "RESUMEN DE JORNADA";
@@ -460,8 +478,8 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_stressSummaryText != null)
             {
-                double finalStress = _sessionController != null ? _sessionController.CurrentStress : 0.0;
-                double redZoneSeconds = _sessionController != null ? _sessionController.RedZoneStressSeconds : 0.0;
+                double finalStress = _sessionController != null ? _sessionController.GetEffectiveFinalStress() : 0.0;
+                double redZoneSeconds = _sessionController != null ? _sessionController.GetEffectiveRedZoneStressSeconds() : 0.0;
                 _stressSummaryText.text = string.Format(
                     CultureInfo.InvariantCulture,
                     "Estrés final: {0:F1} / 100 (Zona roja: {1:F1} s)",
@@ -484,6 +502,7 @@ namespace CampusBusDriver.Runtime.UI
 
             UpdateEarningsDisplay(evaluation, passengerSummary, abandoned);
             UpdateVisualSummary(evaluation, passengerSummary, tally, abandoned);
+            UpdateCoopBreakdownDisplay();
         }
 
         private void UpdateVisualSummary(
@@ -559,7 +578,7 @@ namespace CampusBusDriver.Runtime.UI
                 _reputationVariationText.text = variationText;
             }
 
-            double finalStress = _sessionController != null ? _sessionController.CurrentStress : 0.0;
+            double finalStress = _sessionController != null ? _sessionController.GetEffectiveFinalStress() : 0.0;
             if (_stressValueText != null)
             {
                 _stressValueText.text = string.Format(
@@ -568,7 +587,7 @@ namespace CampusBusDriver.Runtime.UI
                     finalStress);
             }
 
-            double redZoneSeconds = _sessionController != null ? _sessionController.RedZoneStressSeconds : 0.0;
+            double redZoneSeconds = _sessionController != null ? _sessionController.GetEffectiveRedZoneStressSeconds() : 0.0;
             if (_redZoneValueText != null)
             {
                 int totalSeconds = Mathf.Max(0, (int)Math.Floor(redZoneSeconds));
@@ -583,6 +602,111 @@ namespace CampusBusDriver.Runtime.UI
 
             UpdateEarningsValue(evaluation, passengerSummary, abandoned, resolvedTheme);
             UpdateNextShiftDisplay();
+            UpdateCoopBreakdownDisplay();
+        }
+
+        /// <summary>
+        /// Refresca el desglose cooperativo P1/P2 del ticket o lo oculta en individual.
+        /// </summary>
+        public void UpdateCoopBreakdownDisplay()
+        {
+            bool isCoop = _sessionController != null &&
+                          _sessionController.HasCoopBreakdown &&
+                          _sessionController.LastCoopBreakdown.IsCooperative;
+
+            if (!isCoop)
+            {
+                if (_coopBreakdownText != null)
+                {
+                    _coopBreakdownText.gameObject.SetActive(false);
+                }
+
+                return;
+            }
+
+            CoopShiftBreakdown breakdown = _sessionController.LastCoopBreakdown;
+            string line =
+                FormatCoopLine("P1", breakdown.Player1) +
+                "\n" +
+                FormatCoopLine("P2", breakdown.Player2);
+
+            TMP_Text label = EnsureCoopBreakdownText();
+            if (label == null)
+            {
+                return;
+            }
+
+            label.gameObject.SetActive(true);
+            label.color = Theme.InkDark;
+            label.text = line;
+
+            if (_passengersText != null && !_passengersText.text.Contains("P1:"))
+            {
+                _passengersText.text += "\n" + line;
+            }
+        }
+
+        private TMP_Text EnsureCoopBreakdownText()
+        {
+            if (_coopBreakdownText != null)
+            {
+                return _coopBreakdownText;
+            }
+
+            if (_summaryPanel == null)
+            {
+                return null;
+            }
+
+            Transform ticket = _summaryPanel.transform.Find("Card_ShiftSummaryTicket");
+            Transform parent = ticket != null ? ticket : _summaryPanel.transform;
+
+            GameObject labelGo = new GameObject("Text_CoopBreakdown", typeof(RectTransform));
+            labelGo.transform.SetParent(parent, false);
+
+            RectTransform rect = labelGo.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0f, 0f);
+            rect.anchorMax = new Vector2(0f, 0f);
+            rect.pivot = new Vector2(0f, 0f);
+            rect.anchoredPosition = new Vector2(520f, 114f);
+            rect.sizeDelta = new Vector2(432f, 58f);
+
+            TextMeshProUGUI label = labelGo.AddComponent<TextMeshProUGUI>();
+            CampusUiThemeAsset theme = Theme;
+            TMP_FontAsset font = theme.HeadingBoldFont;
+            if (font == null && _passengersText != null)
+            {
+                font = _passengersText.font;
+            }
+
+            if (font != null)
+            {
+                label.font = font;
+            }
+
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 14f;
+            label.fontSizeMax = 18f;
+            label.fontStyle = FontStyles.Bold;
+            label.color = theme.InkDark;
+            label.alignment = TextAlignmentOptions.MidlineLeft;
+            label.textWrappingMode = TextWrappingModes.Normal;
+            label.overflowMode = TextOverflowModes.Overflow;
+            label.raycastTarget = false;
+
+            _coopBreakdownText = label;
+            return _coopBreakdownText;
+        }
+
+        private static string FormatCoopLine(string tag, CoopPlayerShiftStats stats)
+        {
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "{0}: {1} pas. (+{2} extra) \u00B7 {3} inc.",
+                tag,
+                stats.TransportedPassengers,
+                stats.ExtraTimePassengers,
+                stats.IncidentsCount);
         }
 
         private void UpdateSubtitleDisplay(bool abandoned)
@@ -830,10 +954,7 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_sessionController != null)
             {
-                if (_sessionController.Passengers != null)
-                {
-                    passSummary = _sessionController.Passengers.GetSummary();
-                }
+                passSummary = _sessionController.GetActivePassengerSummary();
 
                 if (_sessionController.Incidents != null)
                 {
@@ -885,8 +1006,8 @@ namespace CampusBusDriver.Runtime.UI
 
         private void HandleShiftFinished(ReputationEvaluation evaluation)
         {
-            ShiftPassengerSummary passSummary = _sessionController != null && _sessionController.Passengers != null
-                ? _sessionController.Passengers.GetSummary()
+            ShiftPassengerSummary passSummary = _sessionController != null
+                ? _sessionController.GetActivePassengerSummary()
                 : default;
 
             IncidentTally tally = _sessionController != null && _sessionController.Incidents != null
@@ -903,6 +1024,14 @@ namespace CampusBusDriver.Runtime.UI
             if (_cameraFollow != null)
             {
                 _cameraFollow.IsMenuOpen = false;
+            }
+
+            CameraFollow player2Camera = _sessionController != null && _sessionController.CoopRig != null
+                ? _sessionController.CoopRig.Player2Camera
+                : null;
+            if (player2Camera != null)
+            {
+                player2Camera.IsMenuOpen = false;
             }
 
             if (!string.IsNullOrWhiteSpace(_continueSceneName))

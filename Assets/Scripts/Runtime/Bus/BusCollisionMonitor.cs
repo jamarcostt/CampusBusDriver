@@ -47,6 +47,35 @@ namespace CampusBusDriver.Runtime.Bus
 
         private float _lastCollisionTime = float.NegativeInfinity;
         private AudioSource _crashAudioSource;
+        private float _audioStereoPan;
+        private bool _useNonSpatialCoopAudio;
+
+        /// <summary>Pan estéreo aplicado al audio de colisiones en cooperativo.</summary>
+        public float AudioStereoPan => _audioStereoPan;
+
+        /// <summary>Indica si el audio cooperativo se reproduce sin espacialización.</summary>
+        public bool UseNonSpatialCoopAudio => _useNonSpatialCoopAudio;
+
+        /// <summary>
+        /// Configura el audio cooperativo de colisiones con pan estéreo y mezcla sin espacialización.
+        /// </summary>
+        public void ConfigureCoopAudio(float stereoPan, bool useNonSpatialCoopMix)
+        {
+            _audioStereoPan = Mathf.Clamp(stereoPan, -1f, 1f);
+            _useNonSpatialCoopAudio = useNonSpatialCoopMix;
+            ApplyAudioSettings(_crashAudioSource);
+        }
+
+        private void ApplyAudioSettings(AudioSource source)
+        {
+            if (source == null)
+            {
+                return;
+            }
+
+            source.panStereo = _audioStereoPan;
+            source.spatialBlend = _useNonSpatialCoopAudio ? 0f : 0.35f;
+        }
 
         /// <summary>Velocidad relativa mínima de impacto en m/s.</summary>
         public float MinImpactSpeedMs
@@ -118,7 +147,7 @@ namespace CampusBusDriver.Runtime.Bus
                 _crashAudioSource = gameObject.AddComponent<AudioSource>();
                 _crashAudioSource.playOnAwake = false;
                 _crashAudioSource.loop = false;
-                _crashAudioSource.spatialBlend = 0.35f;
+                ApplyAudioSettings(_crashAudioSource);
             }
 
             float baseVol = isFast ? _crashVolume : _crashSlowVolume;

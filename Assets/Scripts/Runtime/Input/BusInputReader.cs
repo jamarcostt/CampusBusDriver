@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Input;
 using CampusBusDriver.Runtime.UI;
 using UnityEngine;
@@ -37,8 +39,104 @@ namespace CampusBusDriver.Runtime.Input
 
         private bool _lockedHoldHandbrake;
 
+        private bool _useExplicitAssignment;
+        private bool _allowKeyboardMouse = true;
+        private int _assignedGamepadIndex = -1;
+        private CoopPlayerSlot _playerSlot = CoopPlayerSlot.Player1;
+        private Func<IReadOnlyList<Gamepad>> _gamepadsProvider;
+
         /// <summary>Indica si el último dispositivo de entrada con actividad real fue un gamepad.</summary>
         public static bool LastInputWasGamepad => InputDeviceModeTracker.IsGamepadActive;
+
+        /// <summary>Indica si la asignación explícita de cooperativo está activa.</summary>
+        public bool HasExplicitAssignment => _useExplicitAssignment;
+
+        /// <summary>Franja de jugador asignada a este lector.</summary>
+        public CoopPlayerSlot PlayerSlot => _playerSlot;
+
+        /// <summary>Indica si este lector puede usar teclado y ratón.</summary>
+        public bool AllowKeyboardMouse => _allowKeyboardMouse;
+
+        /// <summary>Índice de mando asignado, o -1 si no tiene mando.</summary>
+        public int AssignedGamepadIndex => _assignedGamepadIndex;
+
+        /// <summary>Último modo de entrada con actividad real para este jugador.</summary>
+        public InputDeviceMode LastActiveInputMode { get; private set; } = InputDeviceMode.KeyboardMouse;
+
+        /// <summary>Evento emitido al cambiar el modo de entrada activo del jugador.</summary>
+        public event Action<InputDeviceMode> OnPlayerInputModeChanged;
+
+        /// <summary>
+        /// Aplica una asignación explícita de dispositivos para un jugador cooperativo.
+        /// </summary>
+        public void ApplyCoopAssignment(CoopPlayerInputAssignment assignment)
+        {
+            _useExplicitAssignment = true;
+            _playerSlot = assignment.Slot;
+            _allowKeyboardMouse = assignment.AllowKeyboardMouse;
+            _assignedGamepadIndex = assignment.GamepadIndex;
+            LastActiveInputMode = assignment.AllowKeyboardMouse
+                ? InputDeviceMode.KeyboardMouse
+                : InputDeviceMode.Gamepad;
+        }
+
+        /// <summary>
+        /// Limpia la asignación explícita y restaura el comportamiento individual previo.
+        /// </summary>
+        public void ClearCoopAssignment()
+        {
+            _useExplicitAssignment = false;
+            _allowKeyboardMouse = true;
+            _assignedGamepadIndex = -1;
+            _playerSlot = CoopPlayerSlot.Player1;
+            LastActiveInputMode = InputDeviceMode.KeyboardMouse;
+        }
+
+        /// <summary>Permite inyectar un proveedor de mandos en pruebas sin depender del hardware real.</summary>
+        public void SetGamepadsProviderForTest(Func<IReadOnlyList<Gamepad>> provider)
+        {
+            _gamepadsProvider = provider;
+        }
+
+        /// <summary>
+        /// Resuelve el mando asignado al jugador según el modo actual.
+        /// </summary>
+        public Gamepad ResolveAssignedGamepad()
+        {
+            if (!_useExplicitAssignment)
+            {
+                return Gamepad.current;
+            }
+
+            if (_assignedGamepadIndex < 0)
+            {
+                return null;
+            }
+
+            IReadOnlyList<Gamepad> provided = _gamepadsProvider?.Invoke();
+            if (provided != null && _assignedGamepadIndex < provided.Count)
+            {
+                return provided[_assignedGamepadIndex];
+            }
+
+            if (_assignedGamepadIndex < Gamepad.all.Count)
+            {
+                return Gamepad.all[_assignedGamepadIndex];
+            }
+
+            return null;
+        }
+
+        private void SetLastActiveInputMode(InputDeviceMode mode)
+        {
+            if (LastActiveInputMode == mode)
+            {
+                return;
+            }
+
+            LastActiveInputMode = mode;
+            OnPlayerInputModeChanged?.Invoke(mode);
+        }
 
         /// <summary>Indica si la entrada del jugador está bloqueada (por ejemplo, durante el conteo regresivo inicial).</summary>
         public bool IsInputLocked { get; private set; }
@@ -168,8 +266,11 @@ namespace CampusBusDriver.Runtime.Input
             bool hornPressed = false;
             bool repositionPressed = false;
             bool toggleSpeedLimiter = false;
+            bool keyboardActivity = false;
+            bool gamepadActivity = false;
 
-            Keyboard keyboard = Keyboard.current;
+            bool keyboardAllowed = !_useExplicitAssignment || _allowKeyboardMouse;
+            Keyboard keyboard = keyboardAllowed ? Keyboard.current : null;
             if (keyboard != null)
             {
                 // Aceleración (W o Flecha Arriba)
@@ -223,9 +324,20 @@ namespace CampusBusDriver.Runtime.Input
                 {
                     toggleSpeedLimiter = true;
                 }
+
+                keyboardActivity =
+                    keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed ||
+                    keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed ||
+                    keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed ||
+                    keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ||
+                    keyboard.spaceKey.isPressed || (_handbrakeKey != Key.None && keyboard[_handbrakeKey].isPressed) ||
+                    keyboard.eKey.wasPressedThisFrame || (_doorKey != Key.None && keyboard[_doorKey].wasPressedThisFrame) ||
+                    keyboard.hKey.wasPressedThisFrame || (_hornKey != Key.None && keyboard[_hornKey].wasPressedThisFrame) ||
+                    keyboard.rKey.wasPressedThisFrame || (_repositionKey != Key.None && keyboard[_repositionKey].wasPressedThisFrame) ||
+                    (_speedLimiterKey != Key.None && keyboard[_speedLimiterKey].wasPressedThisFrame);
             }
 
-            Gamepad gamepad = Gamepad.current;
+            Gamepad gamepad = ResolveAssignedGamepad();
             if (gamepad != null)
             {
                 bool suppressUiSharedButtons =
@@ -276,6 +388,15 @@ namespace CampusBusDriver.Runtime.Input
                 {
                     repositionPressed = true;
                 }
+
+                gamepadActivity =
+                    padThrottle > 0.05f || padBrake > 0.05f ||
+                    Mathf.Abs(gpSteer) > 0.01f ||
+                    gamepad.buttonEast.isPressed ||
+                    gamepad.buttonSouth.wasPressedThisFrame ||
+                    gamepad.buttonWest.wasPressedThisFrame ||
+                    gamepad.buttonNorth.wasPressedThisFrame ||
+                    gamepad.dpad.up.wasPressedThisFrame;
             }
 
             float steer = Mathf.Clamp(kbSteer + gpSteer, -1f, 1f);
@@ -307,6 +428,15 @@ namespace CampusBusDriver.Runtime.Input
             if (toggleSpeedLimiter)
             {
                 TriggerToggleSpeedLimiter();
+            }
+
+            if (keyboardActivity)
+            {
+                SetLastActiveInputMode(InputDeviceMode.KeyboardMouse);
+            }
+            else if (gamepadActivity)
+            {
+                SetLastActiveInputMode(InputDeviceMode.Gamepad);
             }
         }
 

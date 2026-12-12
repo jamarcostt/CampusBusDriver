@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using CampusBusDriver.Core.Achievements;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Horn;
@@ -11,14 +12,15 @@ using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Core.Route;
 using CampusBusDriver.Core.Shift;
-using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Stops;
 using CampusBusDriver.Core.Stress;
 using CampusBusDriver.Core.Traffic;
 using CampusBusDriver.Core.Tuning;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
+using CampusBusDriver.Runtime.Coop;
 using CampusBusDriver.Runtime.Input;
+using CampusBusDriver.Runtime.Passengers;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Stops;
 using CampusBusDriver.Runtime.Traffic;
@@ -206,6 +208,13 @@ namespace CampusBusDriver.Runtime.Session
         private float _lastRepRedZoneEvalTime = float.NegativeInfinity;
         private CameraFollow _cameraFollow;
 
+        private CoopRouteCoordinator _coopRouteCoordinator;
+        private CoopPassengerCoordinator _coopPassengers;
+        private CoopShiftBreakdown _lastCoopBreakdown;
+        private bool _hasCoopBreakdown;
+        private CoopPlayerRuntimeState _player1State;
+        private CoopPlayerRuntimeState _player2State;
+
         /// <summary>Reloj de la jornada (horario configurable según turno).</summary>
         public ShiftClock Clock => _shiftClock;
 
@@ -340,6 +349,35 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Controlador de autobús enlazado.</summary>
         public BusController BusController => _busController;
 
+        /// <summary>Rig cooperativo de la jornada, si se ha construido.</summary>
+        public CoopRuntimeRig CoopRig { get; private set; }
+
+        /// <summary>Modo de juego efectivo de la jornada activa.</summary>
+        public SessionPlayMode ActivePlayMode { get; private set; } = SessionPlayMode.SinglePlayer;
+
+        /// <summary>Indica si la jornada activa se encuentra en modo cooperativo.</summary>
+        public bool IsCooperativeMode => ActivePlayMode == SessionPlayMode.Cooperative && _coopRouteCoordinator != null;
+
+        /// <summary>Coordinador de progreso ciclico de ambos jugadores cooperativos.</summary>
+        public CoopRouteCoordinator CoopRoute => _coopRouteCoordinator;
+
+        /// <summary>Coordinador de pasajeros compartidos de la jornada cooperativa.</summary>
+        public CoopPassengerCoordinator CoopPassengers => _coopPassengers;
+
+        /// <summary>Ultimo desglose cooperativo calculado al finalizar o abandonar la jornada.</summary>
+        public CoopShiftBreakdown LastCoopBreakdown => _lastCoopBreakdown;
+
+        /// <summary>Indica si ya se ha calculado un desglose cooperativo para la sesion.</summary>
+        public bool HasCoopBreakdown => _hasCoopBreakdown;
+
+        /// <summary>Etiqueta de paradas restantes (cooperativo por jugador, individual por ruta).</summary>
+        public string RemainingStopsDisplayText => IsCooperativeMode
+            ? (_coopRouteCoordinator != null ? _coopRouteCoordinator.FormatRemainingStopsLabel() : "P1: 0 | P2: 0")
+            : RemainingStopsCount.ToString();
+
+        /// <summary>Cámara orbital enlazada a la sesión.</summary>
+        public CameraFollow CameraFollow => _cameraFollow;
+
         /// <summary>Índice de la última parada superada por el autobús (-1 si aún no ha pasado ninguna).</summary>
         public int LastPassedStopIndex => _lastPassedStopIndex;
 
@@ -382,10 +420,25 @@ namespace CampusBusDriver.Runtime.Session
         public bool IsReturnClosureAwaitingFinish => _returnClosureAwaitingFinish;
 
         /// <summary>Total de pasajeros transportados en la jornada actual.</summary>
-        public int TotalPassengersTransported => _passengerLedger?.TotalTransported ?? 0;
+        public int TotalPassengersTransported => IsCooperativeMode && _coopPassengers != null
+            ? _coopPassengers.GetTransportedFor(CoopPlayerSlot.Player1) + _coopPassengers.GetTransportedFor(CoopPlayerSlot.Player2)
+            : (_passengerLedger?.TotalTransported ?? 0);
 
         /// <summary>Objetivo de pasajeros de la jornada actual.</summary>
-        public int PassengerObjective => _passengerLedger?.Objective ?? 0;
+        public int PassengerObjective => IsCooperativeMode && _coopPassengers != null
+            ? _coopPassengers.Objective
+            : (_passengerLedger?.Objective ?? 0);
+
+        /// <summary>Pasajeros en espera en la parada indicada segun el modo activo.</summary>
+        public int GetWaitingCountAt(int stopIndex)
+        {
+            if (IsCooperativeMode && _coopPassengers != null)
+            {
+                return _coopPassengers.WaitingCountAt(stopIndex);
+            }
+
+            return _passengerLedger != null ? _passengerLedger.WaitingCountAt(stopIndex) : 0;
+        }
 
         /// <summary>Número total de paradas configuradas en la ruta activa.</summary>
         public int TotalRouteStopsCount => _route != null && _route.Stops != null ? _route.Stops.Count : 0;
@@ -424,6 +477,11 @@ namespace CampusBusDriver.Runtime.Session
                 if (_gameplayTuning == null)
                 {
                     return 0.0;
+                }
+
+                if (IsCooperativeMode)
+                {
+                    return EvaluateCooperativeLiveReputationDelta();
                 }
 
                 IncidentTally incidents = _incidentLog != null ? _incidentLog.Tally : default;
@@ -472,6 +530,33 @@ namespace CampusBusDriver.Runtime.Session
             }
         }
 
+        private double EvaluateCooperativeLiveReputationDelta()
+        {
+            IncidentTally incidents = _incidentLog != null ? _incidentLog.Tally : default;
+            double redZoneSeconds = 0.0;
+            if (_player1State?.StressMeter != null)
+            {
+                redZoneSeconds += _player1State.StressMeter.RedZoneSeconds;
+            }
+
+            if (_player2State?.StressMeter != null)
+            {
+                redZoneSeconds += _player2State.StressMeter.RedZoneSeconds;
+            }
+
+            var inputs = new ReputationInputs(
+                TotalPassengersTransported,
+                PassengerObjective,
+                incidents,
+                redZoneSeconds,
+                ActiveDailyEvent.ReputationDelta,
+                routeCompleted: _coopRouteCoordinator != null && _coopRouteCoordinator.BothCyclesCompleted,
+                remainingGameMinutes: _shiftClock != null ? _shiftClock.RemainingGameMinutes : 0.0,
+                totalShiftGameMinutes: _shiftClock != null ? _shiftClock.Schedule.DurationGameMinutes : 0.0);
+
+            return ReputationEngine.EvaluateInProgressDelta(inputs, _gameplayTuning);
+        }
+
         /// <summary>Indica si hay pasajeros a bordo que deban bajar en la siguiente parada esperada.</summary>
         public bool HasPassengersAlightingAtNextStop() =>
             _passengerLedger != null &&
@@ -501,6 +586,12 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Alterna el estado del limitador de velocidad y lo sincroniza con el autobús.</summary>
         public void ToggleSpeedLimiter()
         {
+            if (IsCooperativeMode)
+            {
+                ToggleSpeedLimiter(CoopPlayerSlot.Player1);
+                return;
+            }
+
             IsSpeedLimiterEnabled = !IsSpeedLimiterEnabled;
             if (_busController != null)
             {
@@ -559,6 +650,27 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Evento emitido justo antes de teletransportar el autobús a la última parada o inicio.</summary>
         public event Action<Vector3, RepositionTarget> OnBusRepositioned;
 
+        /// <summary>Evento cooperativo emitido al subir pasajeros en el autobus del jugador indicado.</summary>
+        public event Action<CoopPlayerSlot, int, BoardingResult> OnPlayerPassengersBoarded;
+
+        /// <summary>Evento cooperativo emitido al bajar pasajeros en el autobus del jugador indicado.</summary>
+        public event Action<CoopPlayerSlot, int, AlightingResult> OnPlayerPassengersAlighted;
+
+        /// <summary>Evento cooperativo emitido cuando cambia el estres de un jugador.</summary>
+        public event Action<CoopPlayerSlot, StressSnapshot> OnPlayerStressChanged;
+
+        /// <summary>Evento cooperativo emitido cuando cambia el enfriamiento del claxon de un jugador.</summary>
+        public event Action<CoopPlayerSlot, HornSnapshot> OnPlayerHornStateChanged;
+
+        /// <summary>Evento cooperativo emitido cuando un jugador acciona el claxon con exito.</summary>
+        public event Action<CoopPlayerSlot, BusController> OnPlayerHornTriggered;
+
+        /// <summary>Evento cooperativo emitido justo antes de recolocar el autobus de un jugador.</summary>
+        public event Action<CoopPlayerSlot, Vector3, RepositionTarget> OnPlayerBusRepositioned;
+
+        /// <summary>Evento cooperativo emitido cuando una parada repone su oleada de pasajeros.</summary>
+        public event Action<CoopStopReplenishEvent> OnCoopStopWaveReplenished;
+
         private void Awake()
         {
             if (!_isInitialized)
@@ -578,6 +690,29 @@ namespace CampusBusDriver.Runtime.Session
 
             RegisterAllStopTriggers();
 
+            SessionPlayMode pendingMode = _careerManager != null
+                ? _careerManager.PendingPlayMode
+                : SessionPlayMode.SinglePlayer;
+
+            if (pendingMode == SessionPlayMode.Cooperative)
+            {
+                CoopRig = GetComponent<CoopRuntimeRig>();
+                if (CoopRig == null)
+                {
+                    CoopRig = gameObject.AddComponent<CoopRuntimeRig>();
+                }
+
+                if (CoopRig.InitializeForSession(this, SessionPlayMode.Cooperative))
+                {
+                    ActivePlayMode = SessionPlayMode.Cooperative;
+                    InitializeCooperativeMode(CoopRig);
+                }
+            }
+            else
+            {
+                ActivePlayMode = SessionPlayMode.SinglePlayer;
+            }
+
             if (_autoStartShift && !IsShiftActive && !IsShiftFinished)
             {
                 StartShift();
@@ -586,6 +721,7 @@ namespace CampusBusDriver.Runtime.Session
 
         private void OnDestroy()
         {
+            UnsubscribeCooperativeMode();
             UnsubscribeSubsystemEvents();
 
             for (int i = 0; i < _registeredTriggers.Count; i++)
@@ -598,6 +734,1137 @@ namespace CampusBusDriver.Runtime.Session
                 }
             }
             _registeredTriggers.Clear();
+        }
+
+        /// <summary>Estado de runtime independiente de un jugador cooperativo.</summary>
+        private sealed class CoopPlayerRuntimeState
+        {
+            public CoopPlayerSlot Slot;
+            public BusController Bus;
+            public BusDoorController DoorController;
+            public BusInputReader InputReader;
+            public BusCollisionMonitor CollisionMonitor;
+            public BusOccupancyDynamics OccupancyDynamics;
+            public StressMeter StressMeter;
+            public HornCooldown HornCooldown;
+            public StopEvaluationService StopEvaluation;
+            public SpeedLimitComplianceTracker SpeedLimitTracker;
+            public StopZoneTrigger ActiveStopTrigger;
+            public bool IsNearCurb;
+            public float AlightingTimer;
+            public float BoardingTimer;
+            public float ExtraClosureDwell;
+            public float SecondsSinceLeftStop;
+            public float SpeedingTimer;
+            public bool IsCurrentlySpeeding;
+            public bool SpeedLimiterEnabled = true;
+            public float CurrentBaseRoadSpeedLimitKmh;
+            public float CurrentRoadSpeedLimitKmh;
+            public Vector3 LastSpeedLimitResolvePos;
+            public float LastSpeedLimitResolveTime = float.NegativeInfinity;
+            public bool HasResolvedSpeedLimitOnce;
+            public int LastPassedStopIndex = -1;
+            public Transform LastPassedStopTransform;
+            public StopZoneTrigger LastPassedStopTrigger;
+            public Vector3 InitialSpawnPosition;
+            public Quaternion InitialSpawnRotation = Quaternion.identity;
+            public bool HasInitialSpawnPose;
+            public int IncidentsCount;
+        }
+
+        /// <summary>
+        /// Activa el modo cooperativo desde tests EditMode usando el rig construido por el llamador.
+        /// </summary>
+        public void ActivateCooperativeModeForTest(CoopRuntimeRig rig)
+        {
+            CoopRig = rig;
+            ActivePlayMode = SessionPlayMode.Cooperative;
+            InitializeCooperativeMode(rig);
+        }
+
+        private void InitializeCooperativeMode(CoopRuntimeRig rig)
+        {
+            if (!_isInitialized)
+            {
+                Initialize();
+            }
+
+            UnsubscribeCooperativeMode();
+
+            _coopRouteCoordinator = new CoopRouteCoordinator(StopCount, OutboundEndStopIndex);
+            _coopPassengers = new CoopPassengerCoordinator(
+                _route,
+                _gameplayTuning.Passengers,
+                _daySeed,
+                ActiveDailyEvent.PassengerDemandMultiplier * ActiveScheduleModifiers.PassengerDemandMultiplier,
+                OutboundEndStopIndex);
+            _coopPassengers.StopWaveReplenished += HandleCoopStopWaveReplenished;
+            _hasCoopBreakdown = false;
+            _lastCoopBreakdown = default;
+
+            _player1State = new CoopPlayerRuntimeState
+            {
+                Slot = CoopPlayerSlot.Player1,
+                Bus = _busController,
+                DoorController = _doorController,
+                InputReader = _inputReader,
+                CollisionMonitor = _collisionMonitor,
+                OccupancyDynamics = _occupancyDynamics,
+                StressMeter = _stressMeter ?? new StressMeter(_gameplayTuning.Stress, _activeUpgradeModifiers.ComfortLevel),
+                HornCooldown = _hornCooldown ?? new HornCooldown(_gameplayTuning.Horn, _activeUpgradeModifiers.HornLevel),
+                StopEvaluation = _stopEvaluationService ?? new StopEvaluationService(_gameplayTuning.Stops),
+                SpeedLimitTracker = _speedLimitTracker ?? new SpeedLimitComplianceTracker(),
+                SpeedLimiterEnabled = true,
+                CurrentBaseRoadSpeedLimitKmh = _currentBaseRoadSpeedLimitKmh,
+                CurrentRoadSpeedLimitKmh = CurrentRoadSpeedLimitKmh,
+                InitialSpawnPosition = _hasInitialSpawnPose ? _initialSpawnPosition : (_busController != null ? _busController.transform.position : Vector3.zero),
+                InitialSpawnRotation = _hasInitialSpawnPose ? _initialSpawnRotation : (_busController != null ? _busController.transform.rotation : Quaternion.identity),
+                HasInitialSpawnPose = _hasInitialSpawnPose || _busController != null
+            };
+
+            BusController player2Bus = rig != null ? rig.Player2Bus : null;
+            if (player2Bus != null)
+            {
+                _player2State = new CoopPlayerRuntimeState
+                {
+                    Slot = CoopPlayerSlot.Player2,
+                    Bus = player2Bus,
+                    DoorController = rig.Player2DoorController,
+                    InputReader = rig.Player2Input,
+                    CollisionMonitor = rig.Player2CollisionMonitor,
+                    OccupancyDynamics = rig.Player2OccupancyDynamics,
+                    StressMeter = new StressMeter(_gameplayTuning.Stress, _activeUpgradeModifiers.ComfortLevel),
+                    HornCooldown = new HornCooldown(_gameplayTuning.Horn, _activeUpgradeModifiers.HornLevel),
+                    StopEvaluation = new StopEvaluationService(_gameplayTuning.Stops),
+                    SpeedLimitTracker = new SpeedLimitComplianceTracker(),
+                    SpeedLimiterEnabled = true,
+                    CurrentBaseRoadSpeedLimitKmh = _currentBaseRoadSpeedLimitKmh,
+                    CurrentRoadSpeedLimitKmh = CurrentRoadSpeedLimitKmh,
+                    InitialSpawnPosition = player2Bus.transform.position,
+                    InitialSpawnRotation = player2Bus.transform.rotation,
+                    HasInitialSpawnPose = true
+                };
+            }
+            else
+            {
+                _player2State = null;
+            }
+
+            if (_player1State.Bus != null)
+            {
+                _player1State.Bus.SpeedLimiterEnabled = true;
+                _player1State.Bus.SpeedLimiterTargetKmh = _player1State.CurrentRoadSpeedLimitKmh;
+            }
+
+            if (_player2State != null && _player2State.Bus != null)
+            {
+                _player2State.Bus.SpeedLimiterEnabled = true;
+                _player2State.Bus.SpeedLimiterTargetKmh = _player2State.CurrentRoadSpeedLimitKmh;
+            }
+
+            SubscribeCooperativePlayers();
+            RefreshStopPassengerVisualizersForCoop();
+        }
+
+        private void SubscribeCooperativePlayers()
+        {
+            if (_player1State != null)
+            {
+                if (_player1State.StressMeter != null)
+                {
+                    _player1State.StressMeter.StressChanged += HandlePlayer1StressChanged;
+                }
+
+                if (_player1State.HornCooldown != null)
+                {
+                    _player1State.HornCooldown.StateChanged += HandlePlayer1HornStateChanged;
+                }
+
+                if (_player1State.DoorController != null)
+                {
+                    _player1State.DoorController.OnDoorsStateChanged -= HandleDoorStateChanged;
+                    _player1State.DoorController.OnDoorsStateChanged += HandlePlayer1DoorStateChanged;
+                }
+            }
+
+            if (_player2State == null)
+            {
+                return;
+            }
+
+            _player2State.StressMeter.StressChanged += HandlePlayer2StressChanged;
+            _player2State.HornCooldown.StateChanged += HandlePlayer2HornStateChanged;
+
+            if (_player2State.InputReader != null)
+            {
+                _player2State.InputReader.OnHornTriggered += HandlePlayer2InputHornTriggered;
+                _player2State.InputReader.OnRepositionTriggered += HandlePlayer2InputRepositionTriggered;
+                _player2State.InputReader.OnToggleSpeedLimiterTriggered += HandlePlayer2InputToggleSpeedLimiter;
+            }
+
+            if (_player2State.CollisionMonitor != null)
+            {
+                _player2State.CollisionMonitor.OnObstacleCollision += HandlePlayer2ObstacleCollision;
+            }
+
+            if (_player2State.DoorController != null)
+            {
+                _player2State.DoorController.OnDoorsStateChanged += HandlePlayer2DoorStateChanged;
+            }
+        }
+
+        private void UnsubscribeCooperativeMode()
+        {
+            if (_coopPassengers != null)
+            {
+                _coopPassengers.StopWaveReplenished -= HandleCoopStopWaveReplenished;
+            }
+
+            if (_player1State != null)
+            {
+                if (_player1State.StressMeter != null)
+                {
+                    _player1State.StressMeter.StressChanged -= HandlePlayer1StressChanged;
+                }
+
+                if (_player1State.HornCooldown != null)
+                {
+                    _player1State.HornCooldown.StateChanged -= HandlePlayer1HornStateChanged;
+                }
+
+                if (_player1State.DoorController != null)
+                {
+                    _player1State.DoorController.OnDoorsStateChanged -= HandlePlayer1DoorStateChanged;
+                }
+            }
+
+            if (_player2State != null)
+            {
+                if (_player2State.StressMeter != null)
+                {
+                    _player2State.StressMeter.StressChanged -= HandlePlayer2StressChanged;
+                }
+
+                if (_player2State.HornCooldown != null)
+                {
+                    _player2State.HornCooldown.StateChanged -= HandlePlayer2HornStateChanged;
+                }
+
+                if (_player2State.InputReader != null)
+                {
+                    _player2State.InputReader.OnHornTriggered -= HandlePlayer2InputHornTriggered;
+                    _player2State.InputReader.OnRepositionTriggered -= HandlePlayer2InputRepositionTriggered;
+                    _player2State.InputReader.OnToggleSpeedLimiterTriggered -= HandlePlayer2InputToggleSpeedLimiter;
+                }
+
+                if (_player2State.CollisionMonitor != null)
+                {
+                    _player2State.CollisionMonitor.OnObstacleCollision -= HandlePlayer2ObstacleCollision;
+                }
+
+                if (_player2State.DoorController != null)
+                {
+                    _player2State.DoorController.OnDoorsStateChanged -= HandlePlayer2DoorStateChanged;
+                }
+            }
+
+            _coopRouteCoordinator = null;
+            _coopPassengers = null;
+            _player1State = null;
+            _player2State = null;
+        }
+
+        private void RefreshStopPassengerVisualizersForCoop()
+        {
+            StopPassengerVisualizer[] visualizers = FindObjectsByType<StopPassengerVisualizer>();
+            for (int i = 0; i < visualizers.Length; i++)
+            {
+                visualizers[i]?.RefreshForCooperativeSession();
+            }
+        }
+
+        private CoopPlayerRuntimeState GetCoopState(CoopPlayerSlot slot) =>
+            slot == CoopPlayerSlot.Player1 ? _player1State : _player2State;
+
+        private CoopPlayerRuntimeState GetCoopStateForBus(BusController bus)
+        {
+            if (bus == null)
+            {
+                return null;
+            }
+
+            if (_player2State != null && ReferenceEquals(_player2State.Bus, bus))
+            {
+                return _player2State;
+            }
+
+            if (_player1State != null && ReferenceEquals(_player1State.Bus, bus))
+            {
+                return _player1State;
+            }
+
+            return null;
+        }
+
+        /// <summary>Devuelve el autobus del jugador indicado.</summary>
+        public BusController GetPlayerBus(CoopPlayerSlot slot) => GetCoopState(slot)?.Bus;
+
+        /// <summary>Devuelve el controlador de puertas del jugador indicado.</summary>
+        public BusDoorController GetPlayerDoorController(CoopPlayerSlot slot) => GetCoopState(slot)?.DoorController;
+
+        /// <summary>Devuelve el lector de entrada del jugador indicado.</summary>
+        public BusInputReader GetPlayerInputReader(CoopPlayerSlot slot) => GetCoopState(slot)?.InputReader;
+
+        /// <summary>Devuelve el nivel de estres del jugador indicado.</summary>
+        public double GetPlayerStress(CoopPlayerSlot slot) => GetCoopState(slot)?.StressMeter?.Value ?? 0.0;
+
+        /// <summary>Devuelve la zona de estres del jugador indicado.</summary>
+        public StressThresholdZone GetPlayerStressZone(CoopPlayerSlot slot) =>
+            GetCoopState(slot)?.StressMeter?.Zone ?? StressThresholdZone.Green;
+
+        /// <summary>Devuelve el control de claxon del jugador indicado.</summary>
+        public IHornCooldown GetPlayerHorn(CoopPlayerSlot slot) => GetCoopState(slot)?.HornCooldown;
+
+        /// <summary>Devuelve los pasajeros a bordo del jugador indicado.</summary>
+        public int GetPlayerOnBoardCount(CoopPlayerSlot slot) =>
+            _coopPassengers != null ? _coopPassengers.OnBoardCountFor(slot) : 0;
+
+        /// <summary>Devuelve la siguiente parada esperada del jugador indicado.</summary>
+        public int GetPlayerNextExpectedStopIndex(CoopPlayerSlot slot) =>
+            _coopRouteCoordinator != null ? _coopRouteCoordinator.GetProgress(slot).NextStopIndex : 0;
+
+        /// <summary>Indica si la siguiente parada del jugador cierra su ciclo primario.</summary>
+        public bool IsPlayerNextStopCycleClosure(CoopPlayerSlot slot)
+        {
+            ICoopBusRouteProgress progress = _coopRouteCoordinator?.GetProgress(slot);
+            return progress != null &&
+                   !progress.HasCompletedPrimaryCycle &&
+                   progress.StopsCompletedInPrimaryCycle >= StopCount - 1 &&
+                   progress.NextStopIndex == progress.StartStopIndex;
+        }
+
+        /// <summary>Indica si el piloto de parada solicitada debe mostrarse activo para el jugador.</summary>
+        public bool IsPlayerStopRequestedActive(CoopPlayerSlot slot)
+        {
+            CoopPlayerRuntimeState state = GetCoopState(slot);
+            if (state == null || state.ActiveStopTrigger != null || state.SecondsSinceLeftStop < 2.0f)
+            {
+                return false;
+            }
+
+            return HasPassengersAlightingAtNextStopFor(slot);
+        }
+
+        private bool HasPassengersAlightingAtNextStopFor(CoopPlayerSlot slot)
+        {
+            ICoopBusRouteProgress progress = _coopRouteCoordinator?.GetProgress(slot);
+            if (progress == null || _coopPassengers == null)
+            {
+                return false;
+            }
+
+            return _coopPassengers.HasPendingAlighting(
+                slot,
+                progress.NextStopIndex,
+                includeOverdue: true,
+                isCycleClosure: IsPlayerNextStopCycleClosure(slot));
+        }
+
+        /// <summary>Devuelve el limite de velocidad de la via para el jugador indicado.</summary>
+        public float GetPlayerRoadSpeedLimitKmh(CoopPlayerSlot slot) =>
+            GetCoopState(slot)?.CurrentRoadSpeedLimitKmh ?? 0f;
+
+        /// <summary>Indica si el limitador electronico del jugador esta activo.</summary>
+        public bool IsPlayerSpeedLimiterEnabled(CoopPlayerSlot slot) =>
+            GetCoopState(slot)?.SpeedLimiterEnabled ?? false;
+
+        /// <summary>Indica si el autobus del jugador excede el limite actual.</summary>
+        public bool IsPlayerCurrentlySpeeding(CoopPlayerSlot slot) =>
+            GetCoopState(slot)?.IsCurrentlySpeeding ?? false;
+
+        /// <summary>Indica si el jugador se encuentra en tiempo extra.</summary>
+        public bool IsPlayerInExtraTime(CoopPlayerSlot slot) =>
+            _coopRouteCoordinator != null && _coopRouteCoordinator.GetProgress(slot).IsInExtraTime;
+
+        /// <summary>Indica si el jugador ha completado su ciclo primario.</summary>
+        public bool HasPlayerCompletedPrimaryCycle(CoopPlayerSlot slot) =>
+            _coopRouteCoordinator != null && _coopRouteCoordinator.GetProgress(slot).HasCompletedPrimaryCycle;
+
+        /// <summary>Devuelve las paradas pendientes del ciclo primario del jugador.</summary>
+        public int GetPlayerRemainingStops(CoopPlayerSlot slot) =>
+            _coopRouteCoordinator != null ? _coopRouteCoordinator.GetProgress(slot).RemainingStops : 0;
+
+        /// <summary>Devuelve la instantanea de estres del jugador indicado.</summary>
+        public StressSnapshot GetPlayerStressSnapshot(CoopPlayerSlot slot)
+        {
+            CoopPlayerRuntimeState state = GetCoopState(slot);
+            return state != null && state.StressMeter != null
+                ? state.StressMeter.Snapshot
+                : new StressSnapshot(0.0, 0.0, StressThresholdZone.Green, 0.0);
+        }
+
+        /// <summary>Devuelve la parada activa del jugador indicado o -1 si no esta en ninguna.</summary>
+        public int GetPlayerCurrentStopIndex(CoopPlayerSlot slot)
+        {
+            CoopPlayerRuntimeState state = GetCoopState(slot);
+            return state != null && state.ActiveStopTrigger != null ? state.ActiveStopTrigger.StopIndex : -1;
+        }
+
+        /// <summary>Indica si el autobus del jugador se encuentra dentro de una zona de parada.</summary>
+        public bool IsPlayerInAnyStopZone(CoopPlayerSlot slot)
+        {
+            CoopPlayerRuntimeState state = GetCoopState(slot);
+            return state != null && state.ActiveStopTrigger != null;
+        }
+
+        /// <summary>Devuelve el resumen de pasajeros del modo de juego activo.</summary>
+        public ShiftPassengerSummary GetActivePassengerSummary()
+        {
+            if (IsCooperativeMode && _coopPassengers != null)
+            {
+                return _coopPassengers.GetCombinedSummary();
+            }
+
+            if (!IsCooperativeMode && _passengerLedger != null)
+            {
+                return _passengerLedger.GetSummary();
+            }
+
+            return default;
+        }
+
+        /// <summary>Devuelve el estres final efectivo (maximo cooperativo o individual).</summary>
+        public double GetEffectiveFinalStress()
+        {
+            if (IsCooperativeMode)
+            {
+                return Math.Max(
+                    GetPlayerStress(CoopPlayerSlot.Player1),
+                    GetPlayerStress(CoopPlayerSlot.Player2));
+            }
+
+            return CurrentStress;
+        }
+
+        /// <summary>Devuelve los segundos en zona roja efectivos (suma cooperativa o individual).</summary>
+        public double GetEffectiveRedZoneStressSeconds()
+        {
+            if (IsCooperativeMode)
+            {
+                return GetCombinedRedZoneStressSeconds();
+            }
+
+            return RedZoneStressSeconds;
+        }
+
+        /// <summary>Resuelve la franja del jugador propietario del autobus indicado.</summary>
+        public CoopPlayerSlot ResolvePlayerSlot(BusController bus)
+        {
+            if (bus != null && _player2State != null && ReferenceEquals(_player2State.Bus, bus))
+            {
+                return CoopPlayerSlot.Player2;
+            }
+
+            return CoopPlayerSlot.Player1;
+        }
+
+        /// <summary>Alterna el limitador de velocidad del jugador indicado.</summary>
+        public void ToggleSpeedLimiter(CoopPlayerSlot slot)
+        {
+            CoopPlayerRuntimeState state = GetCoopState(slot);
+            if (state == null)
+            {
+                return;
+            }
+
+            state.SpeedLimiterEnabled = !state.SpeedLimiterEnabled;
+            if (state.Bus != null)
+            {
+                state.Bus.SpeedLimiterEnabled = state.SpeedLimiterEnabled;
+            }
+        }
+
+        /// <summary>Intenta accionar el claxon del jugador indicado aplicando su cooldown y estres.</summary>
+        public bool TryTriggerHorn(CoopPlayerSlot slot)
+        {
+            if (!IsShiftActive)
+            {
+                return false;
+            }
+
+            CoopPlayerRuntimeState state = GetCoopState(slot);
+            if (state?.HornCooldown == null)
+            {
+                return false;
+            }
+
+            if (!state.HornCooldown.TryHonk())
+            {
+                return false;
+            }
+
+            state.StressMeter?.ApplyHorn();
+
+            if (slot == CoopPlayerSlot.Player1)
+            {
+                OnHornTriggered?.Invoke();
+            }
+            else
+            {
+                state.Bus?.PlayHornAudio();
+            }
+
+            OnPlayerHornTriggered?.Invoke(slot, state.Bus);
+            return true;
+        }
+
+        /// <summary>Registra una colision vehicular atribuida al jugador indicado.</summary>
+        public void RecordCollisionForPlayer(CoopPlayerSlot slot, string details = "Colision vehicular")
+        {
+            if (!IsShiftActive)
+            {
+                return;
+            }
+
+            CoopPlayerRuntimeState state = GetCoopState(slot);
+            if (state == null)
+            {
+                return;
+            }
+
+            int stopIndex = state.ActiveStopTrigger != null ? state.ActiveStopTrigger.StopIndex : -1;
+            _incidentLog?.Record(IncidentKind.Collision, stopIndex, details);
+            state.StressMeter?.ApplyCollision();
+            state.IncidentsCount++;
+        }
+
+        /// <summary>
+        /// Registra un atropello atribuyendo el incidente al jugador correcto. En individual delega en el flujo clasico.
+        /// </summary>
+        public void RecordPedestrianRunOverForBus(BusController bus, string details = "Atropello de peaton")
+        {
+            if (!IsCooperativeMode)
+            {
+                RecordPedestrianRunOver(details);
+                return;
+            }
+
+            if (!IsShiftActive)
+            {
+                return;
+            }
+
+            CoopPlayerRuntimeState state = GetCoopStateForBus(bus);
+            if (state == null)
+            {
+                return;
+            }
+
+            int stopIndex = state.ActiveStopTrigger != null ? state.ActiveStopTrigger.StopIndex : -1;
+            _incidentLog?.Record(IncidentKind.PedestrianRunOver, stopIndex, details);
+            state.StressMeter?.ApplyPedestrianRunOver();
+            state.IncidentsCount++;
+            PlayRunOverAudio();
+        }
+
+        /// <summary>
+        /// Recoloca el autobus del jugador indicado junto a su ultima parada superada o en su spawn inicial.
+        /// </summary>
+        public RepositionTarget RepositionBusToLastStop(CoopPlayerSlot slot)
+        {
+            CoopPlayerRuntimeState state = GetCoopState(slot);
+            if (state?.Bus == null)
+            {
+                return default;
+            }
+
+            if (state.DoorController != null && (state.DoorController.AreDoorsOpen || state.DoorController.IsTransitioning))
+            {
+                state.DoorController.CloseDoors();
+            }
+
+            state.AlightingTimer = 0f;
+            state.BoardingTimer = 0f;
+            state.ExtraClosureDwell = 0f;
+
+            if (state.StopEvaluation != null && state.StopEvaluation.IsTracking)
+            {
+                state.StopEvaluation.ExitStop();
+            }
+
+            state.ActiveStopTrigger = null;
+            state.IsNearCurb = false;
+
+            RepositionTarget target;
+            Vector3 targetPos;
+            Quaternion targetRot;
+
+            if (state.LastPassedStopIndex >= 0 && state.LastPassedStopTransform != null)
+            {
+                Vector3 basePos = state.LastPassedStopTransform.position;
+                if (state.LastPassedStopTrigger != null && state.LastPassedStopTrigger.CurbMarker != null)
+                {
+                    Vector3 curbPos = state.LastPassedStopTrigger.CurbMarker.position;
+                    basePos = new Vector3(curbPos.x, basePos.y, curbPos.z) - (state.LastPassedStopTransform.right * 2.5f);
+                }
+
+                float targetY = state.HasInitialSpawnPose ? state.InitialSpawnPosition.y : basePos.y + 0.49f;
+                Vector3 rayOrigin = new Vector3(basePos.x, basePos.y + 5f, basePos.z);
+                if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit hit, 20f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                {
+                    targetY = hit.point.y + 0.49f;
+                }
+
+                targetPos = new Vector3(basePos.x, targetY, basePos.z);
+                targetRot = state.LastPassedStopTransform.rotation;
+                target = new RepositionTarget(state.LastPassedStopIndex, isInitialSpawn: false);
+            }
+            else
+            {
+                if (!state.HasInitialSpawnPose)
+                {
+                    state.InitialSpawnPosition = state.Bus.transform.position;
+                    state.InitialSpawnRotation = state.Bus.transform.rotation;
+                    state.HasInitialSpawnPose = true;
+                }
+
+                targetPos = state.InitialSpawnPosition;
+                targetRot = state.InitialSpawnRotation;
+                target = new RepositionTarget(-1, isInitialSpawn: true);
+            }
+
+            OnPlayerBusRepositioned?.Invoke(slot, targetPos, target);
+            state.Bus.TeleportAndResetPhysics(targetPos, targetRot);
+            SnapCameraForSlot(slot);
+            return target;
+        }
+
+        private void SnapCameraForSlot(CoopPlayerSlot slot)
+        {
+            CameraFollow camera = slot == CoopPlayerSlot.Player2
+                ? (CoopRig != null ? CoopRig.Player2Camera : null)
+                : _cameraFollow;
+            if (camera == null)
+            {
+                camera = FindAnyObjectByType<CameraFollow>();
+            }
+
+            camera?.SnapToTarget();
+        }
+
+        private void HandlePlayer1StressChanged(StressSnapshot snapshot) =>
+            OnPlayerStressChanged?.Invoke(CoopPlayerSlot.Player1, snapshot);
+
+        private void HandlePlayer2StressChanged(StressSnapshot snapshot) =>
+            OnPlayerStressChanged?.Invoke(CoopPlayerSlot.Player2, snapshot);
+
+        private void HandlePlayer1HornStateChanged(HornSnapshot snapshot) =>
+            OnPlayerHornStateChanged?.Invoke(CoopPlayerSlot.Player1, snapshot);
+
+        private void HandlePlayer2HornStateChanged(HornSnapshot snapshot) =>
+            OnPlayerHornStateChanged?.Invoke(CoopPlayerSlot.Player2, snapshot);
+
+        private void HandlePlayer1DoorStateChanged(bool areDoorsOpen) =>
+            HandleCoopDoorStateChanged(_player1State, areDoorsOpen);
+
+        private void HandlePlayer2DoorStateChanged(bool areDoorsOpen) =>
+            HandleCoopDoorStateChanged(_player2State, areDoorsOpen);
+
+        private void HandleCoopDoorStateChanged(CoopPlayerRuntimeState state, bool areDoorsOpen)
+        {
+            if (state == null)
+            {
+                return;
+            }
+
+            if (areDoorsOpen)
+            {
+                if (state.ActiveStopTrigger == null)
+                {
+                    state.StopEvaluation?.DoorsOpened(insideZone: false, nearCurb: false);
+                    _incidentLog?.Record(
+                        IncidentKind.MispositionedStop,
+                        state.ActiveStopTrigger != null ? state.ActiveStopTrigger.StopIndex : -1,
+                        "Apertura de puertas fuera de parada.");
+                }
+                else
+                {
+                    Transform busTransform = state.Bus != null ? state.Bus.transform : null;
+                    bool nearCurb = state.ActiveStopTrigger.EvaluateNearCurb(busTransform);
+                    state.IsNearCurb = nearCurb;
+                    double speedKmh = state.Bus != null ? state.Bus.CurrentSpeedKmh : 0.0;
+                    state.StopEvaluation?.UpdateInsideZone(speedKmh, nearCurb, doorsOpen: true, passengersAlighting: false);
+                    state.StopEvaluation?.DoorsOpened(insideZone: true, nearCurb: nearCurb);
+                }
+            }
+            else
+            {
+                state.AlightingTimer = 0f;
+                state.BoardingTimer = 0f;
+            }
+        }
+
+        private void HandlePlayer2InputHornTriggered() => TryTriggerHorn(CoopPlayerSlot.Player2);
+
+        private void HandlePlayer2InputRepositionTriggered()
+        {
+            CoopPlayerRuntimeState state = _player2State;
+            if (state?.Bus == null || !state.Bus.IsStuck)
+            {
+                return;
+            }
+
+            RepositionBusToLastStop(CoopPlayerSlot.Player2);
+        }
+
+        private void HandlePlayer2InputToggleSpeedLimiter() => ToggleSpeedLimiter(CoopPlayerSlot.Player2);
+
+        private void HandlePlayer2ObstacleCollision(string details) =>
+            RecordCollisionForPlayer(CoopPlayerSlot.Player2, details);
+
+        private void HandleCoopStopWaveReplenished(CoopStopReplenishEvent replenishEvent) =>
+            OnCoopStopWaveReplenished?.Invoke(replenishEvent);
+
+        private void UpdateCooperativeShift(float deltaTime)
+        {
+            _shiftClock.Advance(deltaTime);
+            if (!IsShiftActive)
+            {
+                return;
+            }
+
+            UpdateCoopPlayer(_player1State, deltaTime);
+            if (!IsShiftActive)
+            {
+                return;
+            }
+
+            UpdateCoopPlayer(_player2State, deltaTime);
+        }
+
+        private void UpdateCoopPlayer(CoopPlayerRuntimeState state, float deltaTime)
+        {
+            if (state == null)
+            {
+                return;
+            }
+
+            state.HornCooldown?.Advance(deltaTime);
+
+            if (state.ActiveStopTrigger != null && state.StopEvaluation != null && state.StopEvaluation.IsTracking)
+            {
+                double currentSpeed = state.Bus != null ? state.Bus.CurrentSpeedKmh : 0.0;
+                bool areDoorsOpen = state.DoorController != null && state.DoorController.AreDoorsOpen;
+                state.StopEvaluation.UpdateInsideZone(currentSpeed, state.IsNearCurb, areDoorsOpen, passengersAlighting: false);
+            }
+
+            UpdateCoopPassengerExchange(state, deltaTime);
+
+            if (state.ActiveStopTrigger != null)
+            {
+                state.SecondsSinceLeftStop = 0f;
+            }
+            else
+            {
+                state.SecondsSinceLeftStop += deltaTime;
+            }
+
+            state.IsCurrentlySpeeding = false;
+            if (state.Bus != null && _gameplayTuning != null)
+            {
+                ResolveCoopRoadSpeedLimit(state);
+
+                double speedKmh = state.Bus.CurrentSpeedKmh;
+                bool isSpeeding = state.SpeedLimitTracker != null
+                    ? state.SpeedLimitTracker.Evaluate(speedKmh, state.CurrentRoadSpeedLimitKmh, deltaTime)
+                    : speedKmh > EffectiveSpeedingLimitKmh;
+
+                state.IsCurrentlySpeeding = isSpeeding;
+                if (isSpeeding)
+                {
+                    state.SpeedingTimer += deltaTime;
+                    if (state.SpeedingTimer >= _gameplayTuning.Shift.SpeedingEpisodeSeconds)
+                    {
+                        int stopIndex = state.ActiveStopTrigger != null ? state.ActiveStopTrigger.StopIndex : -1;
+                        _incidentLog.Record(IncidentKind.SpeedingEpisode, stopIndex, "Velocidad excesiva continua");
+                        state.IncidentsCount++;
+                        state.SpeedingTimer = 0f;
+                    }
+                }
+                else
+                {
+                    state.SpeedingTimer = 0f;
+                }
+            }
+
+            state.StressMeter?.Advance(deltaTime, state.IsCurrentlySpeeding);
+            TryCompleteCoopPlayerCycle(state, deltaTime);
+        }
+
+        private void UpdateCoopPassengerExchange(CoopPlayerRuntimeState state, float deltaTime)
+        {
+            if (!CanExchangePassengersFor(state))
+            {
+                state.AlightingTimer = 0f;
+                state.BoardingTimer = 0f;
+                state.ExtraClosureDwell = 0f;
+                return;
+            }
+
+            int stopIndex = state.ActiveStopTrigger.StopIndex;
+            bool isCycleClosure = ResolveCoopCycleClosure(state, stopIndex);
+            float doorFlowMultiplier = _isInitialized && _activeUpgradeModifiers.DoorFlowDurationMultiplier > 0.0
+                ? (float)_activeUpgradeModifiers.DoorFlowDurationMultiplier
+                : 1f;
+
+            float alightingInterval = (float)(_gameplayTuning != null && _gameplayTuning.Passengers.AlightingSecondsPerPassenger > 0.0
+                ? _gameplayTuning.Passengers.AlightingSecondsPerPassenger
+                : 0.8f) * doorFlowMultiplier;
+
+            float boardingInterval = (float)(_gameplayTuning != null && _gameplayTuning.Passengers.BoardingSecondsPerPassenger > 0.0
+                ? _gameplayTuning.Passengers.BoardingSecondsPerPassenger
+                : 1.0f) * doorFlowMultiplier;
+
+            if (_coopPassengers.CountAlightingAt(state.Slot, stopIndex, includeOverdue: true, isCycleClosure) > 0)
+            {
+                state.AlightingTimer += deltaTime;
+                if (state.AlightingTimer >= alightingInterval)
+                {
+                    state.AlightingTimer = 0f;
+                    if (_coopPassengers.AlightOne(state.Slot, stopIndex, includeOverdue: true, isCycleClosure))
+                    {
+                        int onBoard = _coopPassengers.OnBoardCountFor(state.Slot);
+                        var alightResult = new AlightingResult(1, onBoard);
+                        OnPlayerPassengersAlighted?.Invoke(state.Slot, stopIndex, alightResult);
+                        state.OccupancyDynamics?.SetPassengerCount(onBoard);
+                    }
+                }
+            }
+            else
+            {
+                state.AlightingTimer = 0f;
+            }
+
+            if (!isCycleClosure &&
+                _coopPassengers.WaitingCountAt(stopIndex) > 0 &&
+                _coopPassengers.OnBoardCountFor(state.Slot) < _coopPassengers.Capacity)
+            {
+                state.BoardingTimer += deltaTime;
+                if (state.BoardingTimer >= boardingInterval)
+                {
+                    state.BoardingTimer = 0f;
+                    if (_coopPassengers.BoardOne(state.Slot, stopIndex, doorsOpen: true))
+                    {
+                        int remainingWaiting = _coopPassengers.WaitingCountAt(stopIndex);
+                        BoardingOutcome outcome = remainingWaiting == 0
+                            ? BoardingOutcome.Boarded
+                            : BoardingOutcome.PartiallyBoarded;
+                        var boardResult = new BoardingResult(outcome, 1, remainingWaiting);
+                        OnPlayerPassengersBoarded?.Invoke(state.Slot, stopIndex, boardResult);
+                        state.OccupancyDynamics?.SetPassengerCount(_coopPassengers.OnBoardCountFor(state.Slot));
+                    }
+                }
+            }
+            else
+            {
+                state.BoardingTimer = 0f;
+            }
+        }
+
+        private bool CanExchangePassengersFor(CoopPlayerRuntimeState state)
+        {
+            if (state?.Bus == null || state.DoorController == null || state.ActiveStopTrigger == null || _coopPassengers == null)
+            {
+                return false;
+            }
+
+            if (!state.DoorController.AreDoorsOpen)
+            {
+                return false;
+            }
+
+            double threshold = _gameplayTuning != null
+                ? _gameplayTuning.Stops.StoppedSpeedThresholdKmh
+                : 1.0;
+
+            return state.Bus.CurrentSpeedKmh <= Math.Max(threshold, 1.0);
+        }
+
+        private bool ResolveCoopCycleClosure(CoopPlayerRuntimeState state, int stopIndex)
+        {
+            ICoopBusRouteProgress progress = _coopRouteCoordinator?.GetProgress(state.Slot);
+            return progress != null &&
+                   !progress.HasCompletedPrimaryCycle &&
+                   progress.StopsCompletedInPrimaryCycle >= StopCount - 1 &&
+                   stopIndex == progress.StartStopIndex;
+        }
+
+        private void TryCompleteCoopPlayerCycle(CoopPlayerRuntimeState state, float deltaTime)
+        {
+            ICoopBusRouteProgress progress = _coopRouteCoordinator?.GetProgress(state.Slot);
+            if (progress == null || _coopPassengers == null || progress.HasCompletedPrimaryCycle || state.ActiveStopTrigger == null)
+            {
+                return;
+            }
+
+            int stopIndex = state.ActiveStopTrigger.StopIndex;
+            if (stopIndex != progress.StartStopIndex ||
+                progress.StopsCompletedInPrimaryCycle < StopCount - 1 ||
+                _coopPassengers.OnBoardCountFor(state.Slot) != 0)
+            {
+                state.ExtraClosureDwell = 0f;
+                return;
+            }
+
+            bool doorsOpen = state.DoorController != null && state.DoorController.AreDoorsOpen;
+            double threshold = _gameplayTuning != null
+                ? _gameplayTuning.Stops.StoppedSpeedThresholdKmh
+                : 1.0;
+            bool stopped = state.Bus != null && state.Bus.CurrentSpeedKmh <= Math.Max(threshold, 1.0);
+
+            if (doorsOpen && stopped)
+            {
+                state.ExtraClosureDwell += deltaTime;
+                if (state.ExtraClosureDwell < 1.0f)
+                {
+                    return;
+                }
+            }
+            else if (doorsOpen)
+            {
+                state.ExtraClosureDwell = 0f;
+                return;
+            }
+
+            CompleteCoopPlayerCycle(state);
+        }
+
+        private void CompleteCoopPlayerCycle(CoopPlayerRuntimeState state)
+        {
+            if (state.StopEvaluation != null && state.StopEvaluation.IsTracking)
+            {
+                StopVisitResult visitResult = state.StopEvaluation.ExitStop();
+                _incidentLog?.RecordStopVisit(visitResult);
+                if (visitResult.IsGood)
+                {
+                    GoodStopsCount++;
+                    state.StressMeter?.ApplyGoodStop();
+                }
+
+                OnStopVisitCompleted?.Invoke(visitResult);
+            }
+
+            ICoopBusRouteProgress progress = _coopRouteCoordinator?.GetProgress(state.Slot);
+            if (progress != null)
+            {
+                progress.AdvanceToStop(progress.StartStopIndex);
+            }
+
+            state.ExtraClosureDwell = 0f;
+
+            if (!_completedRouteEarly &&
+                _coopRouteCoordinator != null &&
+                _coopRouteCoordinator.BothCyclesCompleted)
+            {
+                _completedRouteEarly = true;
+                _shiftClock?.CompleteEarly();
+            }
+        }
+
+        private void ResolveCoopRoadSpeedLimit(CoopPlayerRuntimeState state)
+        {
+            if (state.Bus == null || _roadSpeedLimitResolver == null)
+            {
+                return;
+            }
+
+            Vector3 busPos = state.Bus.transform.position;
+            float now = Time.unscaledTime;
+            if (state.HasResolvedSpeedLimitOnce)
+            {
+                Vector3 delta = busPos - state.LastSpeedLimitResolvePos;
+                if (delta.sqrMagnitude < 2.25f && (now - state.LastSpeedLimitResolveTime) < 0.15f)
+                {
+                    return;
+                }
+            }
+
+            state.LastSpeedLimitResolvePos = busPos;
+            state.LastSpeedLimitResolveTime = now;
+            state.HasResolvedSpeedLimitOnce = true;
+
+            Vector3 busFwd = state.Bus.transform.forward;
+            RoadSpeedLimitSample limitSample = _roadSpeedLimitResolver.Resolve(
+                busPos.x,
+                busPos.z,
+                busFwd.x,
+                busFwd.z,
+                (float)ActiveDailyEvent.SpeedLimitOffsetKmh,
+                state.CurrentBaseRoadSpeedLimitKmh);
+            state.CurrentBaseRoadSpeedLimitKmh = limitSample.BaseLimitKmh;
+            state.CurrentRoadSpeedLimitKmh = limitSample.EffectiveLimitKmh;
+            state.Bus.SpeedLimiterTargetKmh = state.CurrentRoadSpeedLimitKmh;
+        }
+
+        private void AbandonCooperativeShift()
+        {
+            if (_reputationEngine != null)
+            {
+                CurrentReputation = _reputationEngine.ApplyAbandonPenalty(CurrentReputation);
+            }
+
+            ShiftPassengerSummary summary = _coopPassengers.GetCombinedSummary();
+
+            if (_economyProfile != null && _shiftClock != null)
+            {
+                ShiftEarningsInputs earningsInputs = ShiftEarningsInputs.FromScheduleAndSummary(
+                    _shiftClock.Schedule,
+                    CurrentReputation,
+                    summary,
+                    isAbandoned: true);
+                LastEarningsResult = _economyProfile.ApplyShiftEarnings(earningsInputs);
+                _hasEarningsResult = true;
+                OnShiftEarningsCalculated?.Invoke(LastEarningsResult);
+            }
+
+            BuildCoopBreakdown(summary);
+
+            if (_boundCareer != null)
+            {
+                _boundCareer.RecordAbandonedShift(
+                    CurrentReputation,
+                    ActiveDailyEvent,
+                    summary.Transported,
+                    summary.Objective,
+                    _incidentLog != null ? _incidentLog.Tally.TotalIncidents : 0);
+
+                if (_careerManager != null && ReferenceEquals(_careerManager.ActiveCareer, _boundCareer))
+                {
+                    _careerManager.SaveActiveCareer();
+                }
+            }
+        }
+
+        private void HandleCooperativeClockFinished()
+        {
+            ShiftPassengerSummary summary = _coopPassengers.GetCombinedSummary();
+            bool routeCompleted = _coopRouteCoordinator != null && _coopRouteCoordinator.BothCyclesCompleted;
+            double redZoneSeconds = GetCombinedRedZoneStressSeconds();
+
+            var inputs = new ReputationInputs(
+                summary.Transported,
+                summary.Objective,
+                _incidentLog.Tally,
+                redZoneSeconds,
+                ActiveDailyEvent.ReputationDelta,
+                routeCompleted: routeCompleted,
+                remainingGameMinutes: _shiftClock.RemainingGameMinutes,
+                totalShiftGameMinutes: _shiftClock.Schedule.DurationGameMinutes);
+
+            LastShiftStarsEarned = ShiftStarRatingCalculator.CalculateStars(
+                routeCompleted,
+                _shiftClock.RemainingGameMinutes,
+                _shiftClock.Schedule.DurationGameMinutes);
+
+            FinalEvaluation = _reputationEngine.Evaluate(CurrentReputation, inputs);
+            CurrentReputation = FinalEvaluation.NewReputation;
+
+            if (_economyProfile != null && _shiftClock != null)
+            {
+                ShiftEarningsInputs earningsInputs = ShiftEarningsInputs.FromScheduleAndSummary(
+                    _shiftClock.Schedule,
+                    CurrentReputation,
+                    summary,
+                    isAbandoned: false);
+                LastEarningsResult = _economyProfile.ApplyShiftEarnings(earningsInputs);
+                _hasEarningsResult = true;
+                OnShiftEarningsCalculated?.Invoke(LastEarningsResult);
+            }
+
+            BuildCoopBreakdown(summary);
+
+            if (_boundCareer != null)
+            {
+                var achievementCtx = new AchievementShiftContext(
+                    routeCompleted: routeCompleted,
+                    collisions: _incidentLog.Tally.Collisions,
+                    pedestrianRunOvers: _incidentLog.Tally.PedestrianRunOvers,
+                    anyStressIncrease: HasAnyCoopStressIncrease(),
+                    goodStopsInShift: GoodStopsCount,
+                    shiftCompleted: true);
+
+                _boundCareer.RecordCompletedShift(
+                    FinalEvaluation,
+                    LastEarningsResult,
+                    ActiveDailyEvent,
+                    summary.Transported,
+                    summary.Objective,
+                    _incidentLog.Tally.TotalIncidents,
+                    applyEarningsToWallet: !ReferenceEquals(_boundCareer.Economy, _economyProfile),
+                    achievementContext: achievementCtx,
+                    starsEarned: LastShiftStarsEarned);
+
+                if (_careerManager != null && ReferenceEquals(_careerManager.ActiveCareer, _boundCareer))
+                {
+                    _careerManager.SaveActiveCareer();
+                }
+            }
+
+            StopShiftMusic();
+            OnShiftFinished?.Invoke(FinalEvaluation);
+        }
+
+        private void BuildCoopBreakdown(ShiftPassengerSummary summary)
+        {
+            if (_coopPassengers == null)
+            {
+                return;
+            }
+
+            ICoopBusRouteProgress player1Progress = _coopRouteCoordinator?.GetProgress(CoopPlayerSlot.Player1);
+            ICoopBusRouteProgress player2Progress = _coopRouteCoordinator?.GetProgress(CoopPlayerSlot.Player2);
+
+            var player1Stats = new CoopPlayerShiftStats(
+                CoopPlayerSlot.Player1,
+                _coopPassengers.GetTransportedFor(CoopPlayerSlot.Player1),
+                _coopPassengers.GetExtraTimeTransportedFor(CoopPlayerSlot.Player1),
+                _player1State != null ? _player1State.IncidentsCount : 0,
+                player1Progress != null && player1Progress.HasCompletedPrimaryCycle,
+                player1Progress != null ? player1Progress.RemainingStops : 0);
+
+            var player2Stats = new CoopPlayerShiftStats(
+                CoopPlayerSlot.Player2,
+                _coopPassengers.GetTransportedFor(CoopPlayerSlot.Player2),
+                _coopPassengers.GetExtraTimeTransportedFor(CoopPlayerSlot.Player2),
+                _player2State != null ? _player2State.IncidentsCount : 0,
+                player2Progress != null && player2Progress.HasCompletedPrimaryCycle,
+                player2Progress != null ? player2Progress.RemainingStops : 0);
+
+            _lastCoopBreakdown = new CoopShiftBreakdown(true, player1Stats, player2Stats, summary.Objective);
+            _hasCoopBreakdown = true;
+        }
+
+        private double GetCombinedRedZoneStressSeconds()
+        {
+            double total = 0.0;
+            if (_player1State?.StressMeter != null)
+            {
+                total += _player1State.StressMeter.RedZoneSeconds;
+            }
+
+            if (_player2State?.StressMeter != null)
+            {
+                total += _player2State.StressMeter.RedZoneSeconds;
+            }
+
+            return total;
+        }
+
+        private bool HasAnyCoopStressIncrease()
+        {
+            bool player1Increase = _player1State?.StressMeter != null && _player1State.StressMeter.HasAnyStressIncrease;
+            bool player2Increase = _player2State?.StressMeter != null && _player2State.StressMeter.HasAnyStressIncrease;
+            return player1Increase || player2Increase;
         }
 
         /// <summary>
@@ -970,6 +2237,12 @@ namespace CampusBusDriver.Runtime.Session
         /// </summary>
         public void AbandonShift()
         {
+            if (IsCooperativeMode)
+            {
+                AbandonCooperativeShift();
+                return;
+            }
+
             if (_reputationEngine != null)
             {
                 CurrentReputation = _reputationEngine.ApplyAbandonPenalty(CurrentReputation);
@@ -1338,6 +2611,12 @@ namespace CampusBusDriver.Runtime.Session
                 return;
             }
 
+            if (IsCooperativeMode)
+            {
+                UpdateCooperativeShift(Time.deltaTime);
+                return;
+            }
+
             _shiftClock.Advance(Time.deltaTime);
             _hornCooldown?.Advance(Time.deltaTime);
 
@@ -1390,6 +2669,11 @@ namespace CampusBusDriver.Runtime.Session
 
         private void HandleDoorStateChanged(bool areDoorsOpen)
         {
+            if (IsCooperativeMode)
+            {
+                return;
+            }
+
             if (areDoorsOpen)
             {
                 if (_activeStopTrigger == null)
@@ -1454,6 +2738,12 @@ namespace CampusBusDriver.Runtime.Session
 
         private void HandleBusEntered(StopZoneTrigger trigger, BusController bus)
         {
+            if (IsCooperativeMode)
+            {
+                HandleCoopBusEntered(trigger, bus);
+                return;
+            }
+
             _activeStopTrigger = trigger;
             _isNearCurb = trigger.EvaluateNearCurb(bus != null ? bus.transform : null);
 
@@ -1485,6 +2775,12 @@ namespace CampusBusDriver.Runtime.Session
 
         private void HandleBusStay(StopZoneTrigger trigger, BusController bus, bool nearCurb)
         {
+            if (IsCooperativeMode)
+            {
+                HandleCoopBusStay(trigger, bus, nearCurb);
+                return;
+            }
+
             if (trigger != null && trigger.StopIndex >= OutboundEndStopIndex)
             {
                 _hasReachedReturnLeg = true;
@@ -1501,6 +2797,12 @@ namespace CampusBusDriver.Runtime.Session
 
         private void HandleBusExited(StopZoneTrigger trigger, BusController bus)
         {
+            if (IsCooperativeMode)
+            {
+                HandleCoopBusExited(trigger, bus);
+                return;
+            }
+
             _alightingTimer = 0f;
             _boardingTimer = 0f;
             _returnClosureAwaitingFinish = false;
@@ -1543,6 +2845,122 @@ namespace CampusBusDriver.Runtime.Session
             }
         }
 
+        private void HandleCoopBusEntered(StopZoneTrigger trigger, BusController bus)
+        {
+            CoopPlayerRuntimeState state = GetCoopStateForBus(bus);
+            if (state == null || trigger == null)
+            {
+                return;
+            }
+
+            state.ActiveStopTrigger = trigger;
+            state.ExtraClosureDwell = 0f;
+            state.IsNearCurb = trigger.EvaluateNearCurb(bus != null ? bus.transform : null);
+
+            int stopIndex = trigger.StopIndex;
+            bool isCycleClosure = ResolveCoopCycleClosure(state, stopIndex);
+            bool waiting = !isCycleClosure && _coopPassengers.WaitingCountAt(stopIndex) > 0;
+            bool forStop = _coopPassengers.CountAlightingAt(
+                state.Slot,
+                stopIndex,
+                includeOverdue: true,
+                isCycleClosure) > 0;
+
+            if (state.StopEvaluation != null && !state.StopEvaluation.IsTracking)
+            {
+                state.StopEvaluation.EnterStop(stopIndex, waiting, forStop);
+            }
+
+            if (state.DoorController != null && state.DoorController.AreDoorsOpen)
+            {
+                bool nearCurb = trigger.EvaluateNearCurb(bus != null ? bus.transform : null);
+                state.IsNearCurb = nearCurb;
+                double speedKmh = bus != null ? bus.CurrentSpeedKmh : 0.0;
+                state.StopEvaluation?.UpdateInsideZone(speedKmh, nearCurb, doorsOpen: true, passengersAlighting: false);
+                state.StopEvaluation?.DoorsOpened(insideZone: true, nearCurb: nearCurb);
+            }
+        }
+
+        private void HandleCoopBusStay(StopZoneTrigger trigger, BusController bus, bool nearCurb)
+        {
+            CoopPlayerRuntimeState state = GetCoopStateForBus(bus);
+            if (state == null)
+            {
+                return;
+            }
+
+            state.IsNearCurb = nearCurb;
+            if (state.StopEvaluation != null && state.StopEvaluation.IsTracking)
+            {
+                double speedKmh = bus != null ? bus.CurrentSpeedKmh : 0.0;
+                bool doorsOpen = state.DoorController != null && state.DoorController.AreDoorsOpen;
+                state.StopEvaluation.UpdateInsideZone(speedKmh, nearCurb, doorsOpen, passengersAlighting: false);
+            }
+        }
+
+        private void HandleCoopBusExited(StopZoneTrigger trigger, BusController bus)
+        {
+            CoopPlayerRuntimeState state = GetCoopStateForBus(bus);
+            if (state == null || trigger == null)
+            {
+                return;
+            }
+
+            state.AlightingTimer = 0f;
+            state.BoardingTimer = 0f;
+            state.ExtraClosureDwell = 0f;
+
+            int stopIndex = trigger.StopIndex;
+
+            if (state.StopEvaluation != null && state.StopEvaluation.IsTracking)
+            {
+                bool doorsOpen = state.DoorController != null && state.DoorController.AreDoorsOpen;
+                if (doorsOpen)
+                {
+                    state.StopEvaluation.Departure(doorsOpen: true, passengersAlighting: false);
+                }
+
+                StopVisitResult visitResult = state.StopEvaluation.ExitStop();
+                _incidentLog?.RecordStopVisit(visitResult);
+                if (visitResult.IsGood)
+                {
+                    GoodStopsCount++;
+                    state.StressMeter?.ApplyGoodStop();
+                }
+
+                OnStopVisitCompleted?.Invoke(visitResult);
+            }
+
+            ICoopBusRouteProgress progress = _coopRouteCoordinator?.GetProgress(state.Slot);
+            if (progress != null)
+            {
+                progress.AdvanceToStop(stopIndex);
+
+                if (!_completedRouteEarly && _coopRouteCoordinator.BothCyclesCompleted)
+                {
+                    _completedRouteEarly = true;
+                    _shiftClock?.CompleteEarly();
+                }
+            }
+
+            state.LastPassedStopIndex = stopIndex;
+            state.LastPassedStopTransform = trigger.transform;
+            state.LastPassedStopTrigger = trigger;
+
+            if (ReferenceEquals(state.ActiveStopTrigger, trigger))
+            {
+                state.ActiveStopTrigger = null;
+                state.IsNearCurb = false;
+            }
+
+            if (!trigger.IsBusInside && _coopPassengers != null)
+            {
+                bool anyPlayerInExtraTime = IsPlayerInExtraTime(CoopPlayerSlot.Player1) ||
+                                            (_player2State != null && IsPlayerInExtraTime(CoopPlayerSlot.Player2));
+                _coopPassengers.TryReplenishStopAfterDeparture(stopIndex, allowExtraTimeWave: anyPlayerInExtraTime);
+            }
+        }
+
         private void HandleClockUpdated(ShiftClockSnapshot snapshot)
         {
             OnShiftClockUpdated?.Invoke(snapshot);
@@ -1550,6 +2968,12 @@ namespace CampusBusDriver.Runtime.Session
 
         private void HandleClockFinished(ShiftClockSnapshot snapshot)
         {
+            if (IsCooperativeMode)
+            {
+                HandleCooperativeClockFinished();
+                return;
+            }
+
             var inputs = new ReputationInputs(
                 _passengerLedger.TotalTransported,
                 _passengerLedger.Objective,
@@ -1688,13 +3112,26 @@ namespace CampusBusDriver.Runtime.Session
             if (_doorController != null)
             {
                 _doorController.OnDoorsStateChanged -= HandleDoorStateChanged;
+                _doorController.OnDoorsStateChanged -= HandlePlayer1DoorStateChanged;
             }
 
             _doorController = doorController;
 
+            if (_player1State != null)
+            {
+                _player1State.DoorController = doorController;
+            }
+
             if (_doorController != null)
             {
-                _doorController.OnDoorsStateChanged += HandleDoorStateChanged;
+                if (IsCooperativeMode)
+                {
+                    _doorController.OnDoorsStateChanged += HandlePlayer1DoorStateChanged;
+                }
+                else
+                {
+                    _doorController.OnDoorsStateChanged += HandleDoorStateChanged;
+                }
             }
         }
 
@@ -1930,10 +3367,30 @@ namespace CampusBusDriver.Runtime.Session
 
         private void HandleHornStateChanged(HornSnapshot snapshot) => OnHornStateChanged?.Invoke(snapshot);
 
-        private void HandleInputHornTriggered() => TryTriggerHorn();
+        private void HandleInputHornTriggered()
+        {
+            if (IsCooperativeMode)
+            {
+                TryTriggerHorn(CoopPlayerSlot.Player1);
+                return;
+            }
+
+            TryTriggerHorn();
+        }
 
         private void HandleInputRepositionTriggered()
         {
+            if (IsCooperativeMode)
+            {
+                if (_busController == null || !_busController.IsStuck)
+                {
+                    return;
+                }
+
+                RepositionBusToLastStop(CoopPlayerSlot.Player1);
+                return;
+            }
+
             if (_busController == null || !_busController.IsStuck)
             {
                 return;
@@ -2021,7 +3478,16 @@ namespace CampusBusDriver.Runtime.Session
             return target;
         }
 
-        private void HandleObstacleCollision(string details) => RecordCollision(details);
+        private void HandleObstacleCollision(string details)
+        {
+            if (IsCooperativeMode)
+            {
+                RecordCollisionForPlayer(CoopPlayerSlot.Player1, details);
+                return;
+            }
+
+            RecordCollision(details);
+        }
 
         /// <summary>
         /// Permite enlazar el CareerManager manualmente.

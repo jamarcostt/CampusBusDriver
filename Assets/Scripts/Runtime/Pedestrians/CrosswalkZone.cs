@@ -235,20 +235,65 @@ namespace CampusBusDriver.Runtime.Pedestrians
 
             if (_waveActivationDistanceMeters > 0f && ActivePedestrianCount == 0)
             {
-                Transform distanceRef = ResolveDistanceReferenceTransform();
-                if (distanceRef != null)
+                if (!IsAnyBusWithinWaveActivationDistance())
                 {
-                    Vector3 delta = transform.position - distanceRef.position;
-                    delta.y = 0f;
-                    float maxDistSq = _waveActivationDistanceMeters * _waveActivationDistanceMeters;
-                    if (delta.sqrMagnitude > maxDistSq)
-                    {
-                        return;
-                    }
+                    return;
                 }
             }
 
             AdvanceWaveStep(Time.deltaTime);
+        }
+
+        private bool IsAnyBusWithinWaveActivationDistance()
+        {
+            if (_waveActivationDistanceMeters <= 0f)
+            {
+                return true;
+            }
+
+            BusController player1Bus = _sessionController != null ? _sessionController.BusController : null;
+            BusController player2Bus = _sessionController != null && _sessionController.CoopRig != null
+                ? _sessionController.CoopRig.Player2Bus
+                : null;
+
+            if (player1Bus == null && player2Bus == null)
+            {
+                Transform fallback = ResolveDistanceReferenceTransform();
+                if (fallback == null)
+                {
+                    return true;
+                }
+
+                Vector3 fallbackDelta = transform.position - fallback.position;
+                fallbackDelta.y = 0f;
+                float fallbackThresholdSq = _waveActivationDistanceMeters * _waveActivationDistanceMeters;
+                return fallbackDelta.sqrMagnitude <= fallbackThresholdSq;
+            }
+
+            Vector3 zonePos = transform.position;
+            float maxDistSq = _waveActivationDistanceMeters * _waveActivationDistanceMeters;
+
+            if (player1Bus != null)
+            {
+                Vector3 delta1 = zonePos - player1Bus.transform.position;
+                delta1.y = 0f;
+                if (delta1.sqrMagnitude <= maxDistSq)
+                {
+                    return true;
+                }
+            }
+
+            if (player2Bus != null)
+            {
+                Vector3 delta2 = zonePos - player2Bus.transform.position;
+                delta2.y = 0f;
+                if (delta2.sqrMagnitude <= maxDistSq)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private Transform ResolveDistanceReferenceTransform()

@@ -218,17 +218,32 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         public static bool WasCancelPressedThisFrame()
         {
-            return Gamepad.current != null && Gamepad.current.buttonEast.wasPressedThisFrame;
+            return WasCancelPressedThisFrame(Gamepad.current);
+        }
+
+        public static bool WasCancelPressedThisFrame(Gamepad specificGamepad)
+        {
+            return specificGamepad != null && specificGamepad.buttonEast.wasPressedThisFrame;
         }
 
         public static bool WasStartPressedThisFrame()
         {
-            return Gamepad.current != null && Gamepad.current.startButton.wasPressedThisFrame;
+            return WasStartPressedThisFrame(Gamepad.current);
+        }
+
+        public static bool WasStartPressedThisFrame(Gamepad specificGamepad)
+        {
+            return specificGamepad != null && specificGamepad.startButton.wasPressedThisFrame;
         }
 
         public static bool TryGetDpadStepDirectionThisFrame(out MoveDirection direction)
         {
-            Gamepad gamepad = Gamepad.current;
+            return TryGetDpadStepDirectionThisFrame(Gamepad.current, out direction);
+        }
+
+        public static bool TryGetDpadStepDirectionThisFrame(Gamepad specificGamepad, out MoveDirection direction)
+        {
+            Gamepad gamepad = specificGamepad;
             if (gamepad != null)
             {
                 if (gamepad.dpad.up.wasPressedThisFrame)
@@ -262,9 +277,22 @@ namespace CampusBusDriver.Runtime.UI.Components
 
         public static void HandleDpadNavigationAssist(Transform activeRoot, Func<bool> selectDefaultFallback)
         {
-            if (!InputDeviceModeTracker.IsGamepadActive ||
+            if (!InputDeviceModeTracker.IsGamepadActive)
+            {
+                return;
+            }
+
+            HandleDpadNavigationAssist(activeRoot, selectDefaultFallback, Gamepad.current);
+        }
+
+        public static void HandleDpadNavigationAssist(
+            Transform activeRoot,
+            Func<bool> selectDefaultFallback,
+            Gamepad specificGamepad)
+        {
+            if (specificGamepad == null ||
                 EventSystem.current == null ||
-                !TryGetDpadStepDirectionThisFrame(out MoveDirection dir))
+                !TryGetDpadStepDirectionThisFrame(specificGamepad, out MoveDirection dir))
             {
                 return;
             }
