@@ -634,6 +634,98 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             }
         }
 
+        [Test, Category("Scene")]
+        public void CaceresIntegratedScene_GoogleSatSurface_HasPartitionedOptimizedCollider()
+        {
+            Scene scene = OpenForInspection(IntegratedScenePath, out bool openedByTest);
+            try
+            {
+                Assert.That(scene.IsValid() && scene.isLoaded, Is.True);
+
+                GameObject sat = FindObjectInScene(scene, "EXPORT_GOOGLE_SAT_WM");
+                Assert.That(sat, Is.Not.Null, "Falta EXPORT_GOOGLE_SAT_WM en CaceresCampusIntegrated.");
+                Assert.That(sat.layer, Is.EqualTo(0), "EXPORT_GOOGLE_SAT_WM debe estar en capa Default (0).");
+                Assert.That(sat.GetComponent<MeshCollider>(), Is.Null,
+                    "EXPORT_GOOGLE_SAT_WM no debe tener un MeshCollider monolitico sobre todo el mapa.");
+
+                Transform container = sat.transform.Find("EXPORT_GOOGLE_SAT_WM_Colliders");
+                Assert.That(container, Is.Not.Null, "Falta el contenedor EXPORT_GOOGLE_SAT_WM_Colliders.");
+                Assert.That(container.gameObject.layer, Is.EqualTo(0), "El contenedor de colliders debe estar en capa Default (0).");
+                Assert.That(container.GetComponent<MeshRenderer>(), Is.Null, "El contenedor de colliders no debe tener MeshRenderer.");
+
+                MeshCollider[] meshColliders = container.GetComponentsInChildren<MeshCollider>(true);
+                BoxCollider[] boxColliders = container.GetComponentsInChildren<BoxCollider>(true);
+                Assert.That(meshColliders.Length + boxColliders.Length, Is.GreaterThan(0),
+                    "EXPORT_GOOGLE_SAT_WM_Colliders debe contener soporte fisico.");
+
+                Renderer satRenderer = sat.GetComponent<Renderer>();
+                float boundsSizeY = satRenderer != null ? satRenderer.bounds.size.y : 0f;
+                if (boundsSizeY >= 0.25f)
+                {
+                    Assert.That(meshColliders.Length, Is.GreaterThan(0),
+                        "Un terreno con relieve debe usar chunks MeshCollider, no un unico BoxCollider.");
+                }
+
+                for (int i = 0; i < meshColliders.Length; i++)
+                {
+                    MeshCollider collider = meshColliders[i];
+                    Assert.That(collider.enabled, Is.True, $"El MeshCollider '{collider.name}' debe estar habilitado.");
+                    Assert.That(collider.isTrigger, Is.False, $"El MeshCollider '{collider.name}' no debe ser trigger.");
+                    Assert.That(collider.gameObject.layer, Is.EqualTo(0), $"El chunk '{collider.name}' debe estar en capa Default (0).");
+                    Assert.That(collider.sharedMesh, Is.Not.Null, $"El MeshCollider '{collider.name}' debe tener malla.");
+
+                    // Atajo barato: ninguna arista puede superar la diagonal del AABB.
+                    // Solo se recorre la malla cuando esa cota superior ya excede el limite.
+                    Bounds meshBounds = collider.sharedMesh.bounds;
+                    if (meshBounds.size.magnitude > 400f)
+                    {
+                        float maxEdge = ComputeMaxTriangleEdge(collider.sharedMesh);
+                        Assert.That(maxEdge, Is.LessThanOrEqualTo(400f),
+                            $"El chunk '{collider.name}' tiene un triangulo de arista {maxEdge:F1} m (> 400 m).");
+                    }
+                }
+
+                GameObject refTrafico = FindObjectInScene(scene, "Ref_Trafico");
+                if (refTrafico != null)
+                {
+                    Assert.That(refTrafico.activeSelf, Is.False, "Ref_Trafico debe permanecer inactivo.");
+                }
+
+                Assert.That(File.Exists("Assets/Scenes/CaceresCampusIntegrated/OcclusionCullingData.asset"), Is.True,
+                    "Debe conservarse OcclusionCullingData.asset.");
+            }
+            finally
+            {
+                CloseIfOpened(scene, openedByTest);
+            }
+        }
+
+        private static float ComputeMaxTriangleEdge(Mesh mesh)
+        {
+            if (mesh == null || mesh.vertexCount == 0)
+            {
+                return 0f;
+            }
+
+            Vector3[] vertices = mesh.vertices;
+            float maxEdge = 0f;
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                int[] indices = mesh.GetTriangles(s);
+                for (int i = 0; i + 2 < indices.Length; i += 3)
+                {
+                    Vector3 a = vertices[indices[i]];
+                    Vector3 b = vertices[indices[i + 1]];
+                    Vector3 c = vertices[indices[i + 2]];
+                    maxEdge = Mathf.Max(maxEdge, (a - b).magnitude);
+                    maxEdge = Mathf.Max(maxEdge, (b - c).magnitude);
+                    maxEdge = Mathf.Max(maxEdge, (c - a).magnitude);
+                }
+            }
+
+            return maxEdge;
+        }
+
         private static void AssertSubCanvasWithoutRaycaster(GameObject panelGo, string panelLabel)
         {
             Assert.That(panelGo, Is.Not.Null, $"Falta '{panelLabel}' dentro de Canvas_HUD.");

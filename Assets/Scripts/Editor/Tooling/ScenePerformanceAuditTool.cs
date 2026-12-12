@@ -767,6 +767,662 @@ namespace CampusBusDriver.Editor.Tooling
             return count;
         }
 
+        /// <summary>
+        /// Auditoría de solo lectura de la malla satelital EXPORT_GOOGLE_SAT_WM:
+        /// geometría, bounds en mundo, altura, arista máxima y colliders actuales.
+        /// Sirve para decidir entre BoxCollider (plano) o chunks MeshCollider (relieve).
+        /// </summary>
+        public static string AuditGoogleSatSurface(string argsJson = null)
+        {
+            Scene scene = SceneManager.GetSceneByPath(IntegratedScenePath);
+            bool openedAdditively = false;
+
+            if (!scene.IsValid() || !scene.isLoaded)
+            {
+                if (!File.Exists(IntegratedScenePath))
+                {
+                    return "{\"status\":\"error\",\"message\":\"No existe Assets/Scenes/CaceresCampusIntegrated.unity\"}";
+                }
+
+                scene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Additive);
+                openedAdditively = true;
+            }
+
+            Scene previousActiveScene = SceneManager.GetActiveScene();
+            if (openedAdditively && scene.IsValid() && scene.isLoaded)
+            {
+                SceneManager.SetActiveScene(scene);
+            }
+
+            try
+            {
+                GameObject sat = FindGameObjectByName(scene, "EXPORT_GOOGLE_SAT_WM");
+                if (sat == null)
+                {
+                    return "{\"status\":\"ok\",\"exists\":false}";
+                }
+
+                MeshFilter mf = sat.GetComponent<MeshFilter>();
+                MeshRenderer mr = sat.GetComponent<MeshRenderer>();
+                Mesh mesh = mf != null ? mf.sharedMesh : null;
+                bool meshReadable = mesh != null && mesh.isReadable;
+
+                int vertexCount = mesh != null ? mesh.vertexCount : 0;
+                int triangleCount = 0;
+                if (meshReadable)
+                {
+                    for (int s = 0; s < mesh.subMeshCount; s++)
+                    {
+                        triangleCount += (int)(mesh.GetIndexCount(s) / 3);
+                    }
+                }
+
+                Bounds worldBounds;
+                if (mr != null)
+                {
+                    worldBounds = mr.bounds;
+                }
+                else if (mesh != null)
+                {
+                    worldBounds = TransformBoundsToWorld(mesh.bounds, sat.transform);
+                }
+                else
+                {
+                    worldBounds = new Bounds(sat.transform.position, Vector3.zero);
+                }
+
+                float maxEdge = meshReadable ? ComputeMaxTriangleEdgeWorld(mesh, sat.transform) : -1f;
+
+                bool containerExists = false;
+                for (int i = 0; i < sat.transform.childCount; i++)
+                {
+                    if (sat.transform.GetChild(i).name.StartsWith("EXPORT_GOOGLE_SAT_WM_Colliders", StringComparison.Ordinal))
+                    {
+                        containerExists = true;
+                        break;
+                    }
+                }
+
+                Vector3 lossy = sat.transform.lossyScale;
+                var sb = new StringBuilder(1024);
+                sb.Append("{");
+                sb.Append("\"status\":\"ok\",");
+                sb.Append("\"exists\":true,");
+                sb.Append($"\"activeInHierarchy\":{BoolStr(sat.activeInHierarchy)},");
+                sb.Append($"\"activeSelf\":{BoolStr(sat.activeSelf)},");
+                sb.Append($"\"layer\":{sat.layer},");
+                sb.Append($"\"layerName\":\"{EscapeJson(LayerMask.LayerToName(sat.layer))}\",");
+                sb.Append($"\"childCount\":{sat.transform.childCount},");
+                sb.Append($"\"position\":[{F(sat.transform.position.x)},{F(sat.transform.position.y)},{F(sat.transform.position.z)}],");
+                sb.Append($"\"lossyScale\":[{F(lossy.x)},{F(lossy.y)},{F(lossy.z)}],");
+                sb.Append("\"mesh\":{");
+                sb.Append($"\"exists\":{BoolStr(mesh != null)},");
+                sb.Append($"\"readable\":{BoolStr(meshReadable)},");
+                sb.Append($"\"vertexCount\":{vertexCount},");
+                sb.Append($"\"triangleCount\":{triangleCount},");
+                sb.Append($"\"subMeshCount\":{(mesh != null ? mesh.subMeshCount : 0)}");
+                sb.Append("},");
+                sb.Append("\"worldBounds\":{");
+                sb.Append($"\"center\":[{F(worldBounds.center.x)},{F(worldBounds.center.y)},{F(worldBounds.center.z)}],");
+                sb.Append($"\"size\":[{F(worldBounds.size.x)},{F(worldBounds.size.y)},{F(worldBounds.size.z)}],");
+                sb.Append($"\"minY\":{F(worldBounds.min.y)},");
+                sb.Append($"\"maxY\":{F(worldBounds.max.y)}");
+                sb.Append("},");
+                sb.Append($"\"boundsSizeY\":{F(worldBounds.size.y)},");
+                sb.Append($"\"maxTriangleEdgeMeters\":{F(maxEdge)},");
+                sb.Append($"\"isLikelyFlat\":{BoolStr(worldBounds.size.y < 0.25f)},");
+                sb.Append($"\"collidersContainerExists\":{BoolStr(containerExists)},");
+                sb.Append("\"colliders\":[");
+                Collider[] colliders = sat.GetComponentsInChildren<Collider>(true);
+                for (int i = 0; i < colliders.Length; i++)
+                {
+                    Collider c = colliders[i];
+                    if (c == null) continue;
+                    if (i > 0) sb.Append(",");
+                    sb.Append("{");
+                    sb.Append($"\"gameObject\":\"{EscapeJson(c.gameObject.name)}\",");
+                    sb.Append($"\"type\":\"{EscapeJson(c.GetType().Name)}\",");
+                    sb.Append($"\"enabled\":{BoolStr(c.enabled)},");
+                    sb.Append($"\"isTrigger\":{BoolStr(c.isTrigger)},");
+                    sb.Append($"\"layer\":{c.gameObject.layer}");
+                    sb.Append("}");
+                }
+                sb.Append("]");
+
+                // Rango de altura de las calzadas Ways:highway* para comparar cotas.
+                float highwayMinY = float.MaxValue;
+                float highwayMaxY = float.MinValue;
+                int highwaySamples = 0;
+                GameObject[] roots = scene.GetRootGameObjects();
+                for (int r = 0; r < roots.Length; r++)
+                {
+                    CollectHighwayYBounds(roots[r].transform, ref highwayMinY, ref highwayMaxY, ref highwaySamples);
+                }
+                if (highwaySamples > 0)
+                {
+                    sb.Append($",\"highwayYRange\":{{\"minY\":{F(highwayMinY)},\"maxY\":{F(highwayMaxY)},\"samples\":{highwaySamples}}}");
+                }
+
+                sb.Append("}");
+                return sb.ToString();
+            }
+            finally
+            {
+                if (openedAdditively && previousActiveScene.IsValid() && previousActiveScene.isLoaded)
+                {
+                    SceneManager.SetActiveScene(previousActiveScene);
+                }
+                if (openedAdditively && SceneManager.sceneCount > 1)
+                {
+                    EditorSceneManager.CloseScene(scene, true);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Aplica un soporte físico de mínima coste a EXPORT_GOOGLE_SAT_WM.
+        /// Plano: BoxCollider de 2 m de grosor. Relieve: chunks MeshCollider 120x120 m
+        /// restringidos al corredor jugable de 80 m con aristas subdivididas &lt;= 250 m.
+        /// Idempotente: elimina colliders y contenedores previos antes de regenerar.
+        /// </summary>
+        public static string ApplyOptimizedGoogleSatCollider(string argsJson = null)
+        {
+            Scene scene = SceneManager.GetSceneByPath(IntegratedScenePath);
+            bool openedAdditively = false;
+
+            if (!scene.IsValid() || !scene.isLoaded)
+            {
+                if (!File.Exists(IntegratedScenePath))
+                {
+                    return "{\"status\":\"error\",\"message\":\"No existe Assets/Scenes/CaceresCampusIntegrated.unity\"}";
+                }
+
+                scene = EditorSceneManager.OpenScene(IntegratedScenePath, OpenSceneMode.Additive);
+                openedAdditively = true;
+            }
+
+            Scene previousActiveScene = SceneManager.GetActiveScene();
+            if (openedAdditively && scene.IsValid() && scene.isLoaded)
+            {
+                SceneManager.SetActiveScene(scene);
+            }
+
+            string googleSatModelPath = null;
+            bool googleSatOriginalReadable = false;
+            bool googleSatImporterTouched = false;
+
+            try
+            {
+                GameObject sat = FindGameObjectByName(scene, "EXPORT_GOOGLE_SAT_WM");
+                if (sat == null)
+                {
+                    return "{\"status\":\"error\",\"message\":\"EXPORT_GOOGLE_SAT_WM no encontrado\"}";
+                }
+
+                MeshFilter mf = sat.GetComponent<MeshFilter>();
+                MeshRenderer mr = sat.GetComponent<MeshRenderer>();
+                Mesh mesh = mf != null ? mf.sharedMesh : null;
+                bool meshReadable = mesh != null && mesh.isReadable;
+
+                Bounds worldBounds;
+                if (mr != null)
+                {
+                    worldBounds = mr.bounds;
+                }
+                else if (mesh != null)
+                {
+                    worldBounds = TransformBoundsToWorld(mesh.bounds, sat.transform);
+                }
+                else
+                {
+                    worldBounds = new Bounds(sat.transform.position, Vector3.zero);
+                }
+
+                int removedColliders = 0;
+                Collider[] existing = sat.GetComponents<Collider>();
+                for (int i = existing.Length - 1; i >= 0; i--)
+                {
+                    if (existing[i] != null)
+                    {
+                        UnityEngine.Object.DestroyImmediate(existing[i]);
+                        removedColliders++;
+                    }
+                }
+
+                int removedContainers = 0;
+                for (int i = sat.transform.childCount - 1; i >= 0; i--)
+                {
+                    Transform child = sat.transform.GetChild(i);
+                    if (child.name.StartsWith("EXPORT_GOOGLE_SAT_WM_Colliders", StringComparison.Ordinal))
+                    {
+                        UnityEngine.Object.DestroyImmediate(child.gameObject);
+                        removedContainers++;
+                    }
+                }
+
+                GameObject container = new GameObject("EXPORT_GOOGLE_SAT_WM_Colliders");
+                container.layer = 0;
+                container.transform.SetParent(sat.transform, false);
+                container.transform.position = Vector3.zero;
+                container.transform.rotation = Quaternion.identity;
+                Vector3 parentLossy = sat.transform.lossyScale;
+                container.transform.localScale = new Vector3(
+                    SafeInverse(parentLossy.x),
+                    SafeInverse(parentLossy.y),
+                    SafeInverse(parentLossy.z));
+
+                bool isRelief = worldBounds.size.y >= 0.25f;
+                bool bottomFloorFallback = false;
+                int chunksCreated = 0;
+                string mode;
+
+                if (isRelief && !meshReadable)
+                {
+                    // El FBX del mapa suele venir con Read/Write desactivado. Para poder
+                    // trocear la malla en chunks de colisión se activa temporalmente y se
+                    // restaura al finalizar (en el bloque finally).
+                    mesh = EnsureGoogleSatMeshReadable(
+                        sat,
+                        out googleSatModelPath,
+                        out googleSatOriginalReadable,
+                        out googleSatImporterTouched);
+                    meshReadable = mesh != null && mesh.isReadable;
+                    if (!meshReadable)
+                    {
+                        bottomFloorFallback = true;
+                    }
+                }
+
+                if (isRelief && meshReadable)
+                {
+                    mode = "MeshColliderChunks";
+                    EnsureFolderExists(OptimizedModelsDir);
+                    chunksCreated = BuildGoogleSatCollisionChunks(sat, mesh, container.transform);
+                }
+                else
+                {
+                    mode = isRelief ? "BoxColliderBottomFallback" : "BoxCollider";
+                    BoxCollider box = container.AddComponent<BoxCollider>();
+                    box.isTrigger = false;
+                    float topY = isRelief ? worldBounds.min.y : worldBounds.max.y;
+                    float bottomY = topY - 2f;
+                    box.center = new Vector3(worldBounds.center.x, (topY + bottomY) * 0.5f, worldBounds.center.z);
+                    box.size = new Vector3(Mathf.Max(worldBounds.size.x, 0.01f), 2f, Mathf.Max(worldBounds.size.z, 0.01f));
+                    EditorUtility.SetDirty(box);
+                }
+
+                EditorUtility.SetDirty(container);
+                EditorUtility.SetDirty(sat);
+                EditorSceneManager.MarkSceneDirty(scene);
+                bool sceneSaved = EditorSceneManager.SaveScene(scene);
+                AssetDatabase.SaveAssets();
+
+                var sb = new StringBuilder(512);
+                sb.Append("{");
+                sb.Append("\"status\":\"ok\",");
+                sb.Append($"\"mode\":\"{mode}\",");
+                sb.Append($"\"sceneSaved\":{BoolStr(sceneSaved)},");
+                sb.Append($"\"removedColliders\":{removedColliders},");
+                sb.Append($"\"removedContainers\":{removedContainers},");
+                sb.Append($"\"chunksCreated\":{chunksCreated},");
+                sb.Append($"\"boundsSizeY\":{F(worldBounds.size.y)},");
+                sb.Append($"\"meshReadable\":{BoolStr(meshReadable)},");
+                sb.Append($"\"bottomFloorFallback\":{BoolStr(bottomFloorFallback)},");
+                sb.Append($"\"containerLayer\":{container.layer}");
+                sb.Append("}");
+                return sb.ToString();
+            }
+            finally
+            {
+                if (googleSatImporterTouched)
+                {
+                    RestoreGoogleSatMeshReadable(googleSatModelPath, googleSatOriginalReadable);
+                }
+                if (openedAdditively && previousActiveScene.IsValid() && previousActiveScene.isLoaded)
+                {
+                    SceneManager.SetActiveScene(previousActiveScene);
+                }
+                if (openedAdditively && SceneManager.sceneCount > 1)
+                {
+                    EditorSceneManager.CloseScene(scene, true);
+                }
+            }
+        }
+
+        private static Mesh EnsureGoogleSatMeshReadable(
+            GameObject sat,
+            out string modelPath,
+            out bool originalIsReadable,
+            out bool importerTouched)
+        {
+            modelPath = null;
+            originalIsReadable = false;
+            importerTouched = false;
+
+            MeshFilter mf = sat.GetComponent<MeshFilter>();
+            Mesh mesh = mf != null ? mf.sharedMesh : null;
+            if (mesh == null || mesh.isReadable)
+            {
+                return mesh;
+            }
+
+            modelPath = AssetDatabase.GetAssetPath(mesh);
+            if (string.IsNullOrEmpty(modelPath))
+            {
+                return mesh;
+            }
+
+            ModelImporter importer = AssetImporter.GetAtPath(modelPath) as ModelImporter;
+            if (importer == null)
+            {
+                return mesh;
+            }
+
+            originalIsReadable = importer.isReadable;
+            if (!originalIsReadable)
+            {
+                importer.isReadable = true;
+                importer.SaveAndReimport();
+                importerTouched = true;
+            }
+
+            mf = sat.GetComponent<MeshFilter>();
+            return mf != null ? mf.sharedMesh : null;
+        }
+
+        private static void RestoreGoogleSatMeshReadable(string modelPath, bool originalIsReadable)
+        {
+            if (string.IsNullOrEmpty(modelPath))
+            {
+                return;
+            }
+
+            ModelImporter importer = AssetImporter.GetAtPath(modelPath) as ModelImporter;
+            if (importer == null)
+            {
+                return;
+            }
+
+            if (importer.isReadable != originalIsReadable)
+            {
+                importer.isReadable = originalIsReadable;
+                importer.SaveAndReimport();
+            }
+        }
+
+        private static int BuildGoogleSatCollisionChunks(GameObject sat, Mesh mesh, Transform container)
+        {
+            const float cellSize = 120f;
+            const float corridorRadius = 80f;
+            const float maxEdgeMeters = 250f;
+
+            List<Vector2> corridorPoints = CollectPlayableCorridorPoints(sat.scene);
+            Dictionary<long, List<Vector2>> corridorGrid = BuildSpatialPointGrid(corridorPoints, corridorRadius);
+
+            Vector3[] worldVertices = mesh.vertices;
+            Matrix4x4 localToWorld = sat.transform.localToWorldMatrix;
+            for (int i = 0; i < worldVertices.Length; i++)
+            {
+                worldVertices[i] = localToWorld.MultiplyPoint3x4(worldVertices[i]);
+            }
+
+            var chunks = new Dictionary<long, GoogleSatCollisionChunk>();
+            float maxEdgeSq = maxEdgeMeters * maxEdgeMeters;
+
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                int[] indices = mesh.GetTriangles(s);
+                for (int i = 0; i + 2 < indices.Length; i += 3)
+                {
+                    Vector3 a = worldVertices[indices[i]];
+                    Vector3 b = worldVertices[indices[i + 1]];
+                    Vector3 c = worldVertices[indices[i + 2]];
+                    SubdivideAndEmitGoogleSatTriangle(a, b, c, 0, maxEdgeSq, corridorGrid, corridorRadius, cellSize, chunks);
+                }
+            }
+
+            int created = 0;
+            foreach (var kvp in chunks)
+            {
+                GoogleSatCollisionChunk chunk = kvp.Value;
+                if (chunk.Indices.Count < 3) continue;
+
+                long key = kvp.Key;
+                int cx = (int)(key >> 32);
+                int cz = (int)(key & 0xFFFFFFFF);
+                string chunkName = $"EXPORT_GOOGLE_SAT_WM_Col_{cx}_{cz}";
+                string assetPath = $"{OptimizedModelsDir}/{chunkName}.asset";
+
+                Mesh collisionMesh = new Mesh { name = chunkName };
+                collisionMesh.indexFormat = chunk.Indices.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+                collisionMesh.SetVertices(chunk.Vertices);
+                collisionMesh.SetTriangles(chunk.Indices, 0);
+                collisionMesh.RecalculateBounds();
+
+                Mesh existingMesh = AssetDatabase.LoadAssetAtPath<Mesh>(assetPath);
+                if (existingMesh != null)
+                {
+                    EditorUtility.CopySerialized(collisionMesh, existingMesh);
+                    existingMesh.name = chunkName;
+                    UnityEngine.Object.DestroyImmediate(collisionMesh);
+                    EditorUtility.SetDirty(existingMesh);
+                    collisionMesh = existingMesh;
+                }
+                else
+                {
+                    AssetDatabase.CreateAsset(collisionMesh, assetPath);
+                }
+
+                GameObject colGo = new GameObject(chunkName);
+                colGo.layer = 0;
+                colGo.transform.SetParent(container, false);
+                colGo.transform.position = Vector3.zero;
+                colGo.transform.rotation = Quaternion.identity;
+
+                MeshCollider mc = colGo.AddComponent<MeshCollider>();
+                mc.sharedMesh = collisionMesh;
+                mc.convex = false;
+                mc.isTrigger = false;
+                EditorUtility.SetDirty(colGo);
+                created++;
+            }
+
+            return created;
+        }
+
+        private class GoogleSatCollisionChunk
+        {
+            public readonly List<Vector3> Vertices = new List<Vector3>(256);
+            public readonly List<int> Indices = new List<int>(512);
+        }
+
+        private static void SubdivideAndEmitGoogleSatTriangle(
+            Vector3 a,
+            Vector3 b,
+            Vector3 c,
+            int depth,
+            float maxEdgeSq,
+            Dictionary<long, List<Vector2>> corridorGrid,
+            float corridorRadius,
+            float cellSize,
+            Dictionary<long, GoogleSatCollisionChunk> chunks)
+        {
+            float ab = (a - b).sqrMagnitude;
+            float bc = (b - c).sqrMagnitude;
+            float ca = (c - a).sqrMagnitude;
+            float longest = Mathf.Max(ab, Mathf.Max(bc, ca));
+
+            if (longest <= maxEdgeSq || depth >= 12)
+            {
+                EmitGoogleSatTriangle(a, b, c, corridorGrid, corridorRadius, cellSize, chunks);
+                return;
+            }
+
+            if (ab >= bc && ab >= ca)
+            {
+                Vector3 m = (a + b) * 0.5f;
+                SubdivideAndEmitGoogleSatTriangle(a, m, c, depth + 1, maxEdgeSq, corridorGrid, corridorRadius, cellSize, chunks);
+                SubdivideAndEmitGoogleSatTriangle(m, b, c, depth + 1, maxEdgeSq, corridorGrid, corridorRadius, cellSize, chunks);
+            }
+            else if (bc >= ab && bc >= ca)
+            {
+                Vector3 m = (b + c) * 0.5f;
+                SubdivideAndEmitGoogleSatTriangle(a, b, m, depth + 1, maxEdgeSq, corridorGrid, corridorRadius, cellSize, chunks);
+                SubdivideAndEmitGoogleSatTriangle(a, m, c, depth + 1, maxEdgeSq, corridorGrid, corridorRadius, cellSize, chunks);
+            }
+            else
+            {
+                Vector3 m = (c + a) * 0.5f;
+                SubdivideAndEmitGoogleSatTriangle(a, b, m, depth + 1, maxEdgeSq, corridorGrid, corridorRadius, cellSize, chunks);
+                SubdivideAndEmitGoogleSatTriangle(b, c, m, depth + 1, maxEdgeSq, corridorGrid, corridorRadius, cellSize, chunks);
+            }
+        }
+
+        private static void EmitGoogleSatTriangle(
+            Vector3 a,
+            Vector3 b,
+            Vector3 c,
+            Dictionary<long, List<Vector2>> corridorGrid,
+            float corridorRadius,
+            float cellSize,
+            Dictionary<long, GoogleSatCollisionChunk> chunks)
+        {
+            Vector3 centroid = (a + b + c) / 3f;
+            var xz = new Vector2(centroid.x, centroid.z);
+            bool withinCorridor =
+                IsWithinDistanceXZ(xz, corridorGrid, corridorRadius) ||
+                IsWithinDistanceXZ(new Vector2(a.x, a.z), corridorGrid, corridorRadius) ||
+                IsWithinDistanceXZ(new Vector2(b.x, b.z), corridorGrid, corridorRadius) ||
+                IsWithinDistanceXZ(new Vector2(c.x, c.z), corridorGrid, corridorRadius);
+            if (!withinCorridor)
+            {
+                return;
+            }
+
+            int cx = Mathf.FloorToInt(centroid.x / cellSize);
+            int cz = Mathf.FloorToInt(centroid.z / cellSize);
+            long key = PackCellKey(cx, cz);
+
+            if (!chunks.TryGetValue(key, out GoogleSatCollisionChunk chunk))
+            {
+                chunk = new GoogleSatCollisionChunk();
+                chunks[key] = chunk;
+            }
+
+            int baseIndex = chunk.Vertices.Count;
+            chunk.Vertices.Add(a);
+            chunk.Vertices.Add(b);
+            chunk.Vertices.Add(c);
+            chunk.Indices.Add(baseIndex);
+            chunk.Indices.Add(baseIndex + 1);
+            chunk.Indices.Add(baseIndex + 2);
+        }
+
+        private static GameObject FindGameObjectByName(Scene scene, string name)
+        {
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int r = 0; r < roots.Length; r++)
+            {
+                Transform found = FindTransformByNameRecursive(roots[r].transform, name);
+                if (found != null)
+                {
+                    return found.gameObject;
+                }
+            }
+            return null;
+        }
+
+        private static Transform FindTransformByNameRecursive(Transform tr, string name)
+        {
+            if (tr == null) return null;
+            if (string.Equals(tr.name, name, StringComparison.Ordinal)) return tr;
+            for (int i = 0; i < tr.childCount; i++)
+            {
+                Transform found = FindTransformByNameRecursive(tr.GetChild(i), name);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static Bounds TransformBoundsToWorld(Bounds localBounds, Transform tr)
+        {
+            Vector3 center = tr.TransformPoint(localBounds.center);
+            Vector3 extents = localBounds.extents;
+            Vector3 axisX = tr.TransformVector(new Vector3(extents.x, 0f, 0f));
+            Vector3 axisY = tr.TransformVector(new Vector3(0f, extents.y, 0f));
+            Vector3 axisZ = tr.TransformVector(new Vector3(0f, 0f, extents.z));
+            Vector3 worldExtents = new Vector3(
+                Mathf.Abs(axisX.x) + Mathf.Abs(axisY.x) + Mathf.Abs(axisZ.x),
+                Mathf.Abs(axisX.y) + Mathf.Abs(axisY.y) + Mathf.Abs(axisZ.y),
+                Mathf.Abs(axisX.z) + Mathf.Abs(axisY.z) + Mathf.Abs(axisZ.z));
+            return new Bounds(center, worldExtents * 2f);
+        }
+
+        private static float ComputeMaxTriangleEdgeWorld(Mesh mesh, Transform tr)
+        {
+            if (mesh == null || mesh.vertexCount == 0) return 0f;
+
+            Vector3[] vertices = mesh.vertices;
+            Matrix4x4 localToWorld = tr.localToWorldMatrix;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                vertices[i] = localToWorld.MultiplyPoint3x4(vertices[i]);
+            }
+
+            float maxEdge = 0f;
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                int[] indices = mesh.GetTriangles(s);
+                for (int i = 0; i + 2 < indices.Length; i += 3)
+                {
+                    Vector3 a = vertices[indices[i]];
+                    Vector3 b = vertices[indices[i + 1]];
+                    Vector3 c = vertices[indices[i + 2]];
+                    float e1 = (a - b).sqrMagnitude;
+                    float e2 = (b - c).sqrMagnitude;
+                    float e3 = (c - a).sqrMagnitude;
+                    float longest = Mathf.Max(e1, Mathf.Max(e2, e3));
+                    if (longest > maxEdge * maxEdge)
+                    {
+                        maxEdge = Mathf.Sqrt(longest);
+                    }
+                }
+            }
+
+            return maxEdge;
+        }
+
+        private static void CollectHighwayYBounds(Transform tr, ref float minY, ref float maxY, ref int samples)
+        {
+            if (tr == null) return;
+            if (tr.name.StartsWith("Ways:highway", StringComparison.Ordinal))
+            {
+                Renderer renderer = tr.GetComponent<Renderer>();
+                if (renderer != null)
+                {
+                    Bounds b = renderer.bounds;
+                    minY = Mathf.Min(minY, b.min.y);
+                    maxY = Mathf.Max(maxY, b.max.y);
+                    samples++;
+                }
+            }
+
+            for (int i = 0; i < tr.childCount; i++)
+            {
+                CollectHighwayYBounds(tr.GetChild(i), ref minY, ref maxY, ref samples);
+            }
+        }
+
+        private static float SafeInverse(float value)
+        {
+            return Mathf.Abs(value) < 0.0001f ? 1f : 1f / value;
+        }
+
+        private static string F(float value)
+        {
+            return value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         private static int EnsureRequiredLayersRegistered()
         {
             UnityEngine.Object[] assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/TagManager.asset");
@@ -1088,8 +1744,14 @@ namespace CampusBusDriver.Editor.Tooling
                 }
             }
 
-            // Poda de MeshCollider > 40 m fuera de RoadSurface, Stops, Bus, Traffic, Crosswalks
-            bool isProtectedColliderGroup = nowInRoadSurface || nowInStops || nowInBusRoot || nowInTraffic || nowInCrosswalks || nowInPedestrianRoot || isCrosswalkZone;
+            // Poda de MeshCollider > 40 m fuera de RoadSurface, Stops, Bus, Traffic, Crosswalks.
+            // El soporte físico optimizado del mapa satelital (EXPORT_GOOGLE_SAT_WM y sus
+            // contenedores/chunks EXPORT_GOOGLE_SAT_WM_Colliders / EXPORT_GOOGLE_SAT_WM_Col_*)
+            // debe quedar intacto frente a futuras pasadas de optimización.
+            bool isGoogleSatProtection =
+                goName.StartsWith("EXPORT_GOOGLE_SAT_WM", StringComparison.Ordinal);
+            bool isProtectedColliderGroup = isGoogleSatProtection ||
+                nowInRoadSurface || nowInStops || nowInBusRoot || nowInTraffic || nowInCrosswalks || nowInPedestrianRoot || isCrosswalkZone;
             if (!isProtectedColliderGroup)
             {
                 MeshCollider[] meshColliders = go.GetComponents<MeshCollider>();
@@ -1493,7 +2155,7 @@ namespace CampusBusDriver.Editor.Tooling
                 goName.StartsWith("Ways:building", StringComparison.Ordinal) ||
                 goName.StartsWith("Buildings", StringComparison.OrdinalIgnoreCase) ||
                 goName.StartsWith("Base-", StringComparison.Ordinal) ||
-                string.Equals(goName, "EXPORT_GOOGLE_SAT_WM", StringComparison.Ordinal) ||
+                goName.StartsWith("EXPORT_GOOGLE_SAT_WM", StringComparison.Ordinal) ||
                 string.Equals(goName, "Crosswalks", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(goName, "Stops", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(goName, "TrafficManager", StringComparison.OrdinalIgnoreCase) ||
