@@ -166,9 +166,300 @@ namespace CampusBusDriver.Core.Traffic
         private readonly List<(string laneId, int sampleIndex, float distSqr)> _perLaneNearest = new List<(string, int, float)>(32);
         private readonly List<(GraphNode from, int toSample, bool wrapped, TrafficLaneTransition tr)> _reconstructSteps = new List<(GraphNode, int, bool, TrafficLaneTransition)>(32);
         private readonly Dictionary<GoalCacheKey, CachedGoalData> _goalCache = new Dictionary<GoalCacheKey, CachedGoalData>(16);
+        private readonly List<TrafficPoint3> _repositionScratchWaypoints = new List<TrafficPoint3>(128);
 
         private TrafficNetworkGraph _cachedGraph;
         private LaneBoundsXZ[] _cachedLaneBounds;
+
+        /// <summary>
+        /// Calcula la distancia perpendicular mínima en el plano XZ desde <paramref name="position"/>
+        /// hasta cualquier segmento de la trayectoria principal (Ida, Vuelta o Rotonda, excluyendo Afluente).
+        /// </summary>
+        public float GetMinDistanceToMainCorridorXZ(TrafficNetworkGraph graph, TrafficPoint3 position)
+        {
+            if (graph == null || graph.Lanes == null || graph.Lanes.Count == 0)
+            {
+                return float.MaxValue;
+            }
+
+            EnsureGraphCache(graph);
+
+            float bestDistSq = float.MaxValue;
+            IReadOnlyList<TrafficLaneDefinition> lanes = graph.Lanes;
+            for (int l = 0; l < lanes.Count; l++)
+            {
+                TrafficLaneDefinition lane = lanes[l];
+                if (lane?.Spec == null ||
+                    lane.Spec.Direction == TrafficDirectionKind.Afluente ||
+                    lane.Samples == null ||
+                    lane.Samples.Count == 0)
+                {
+                    continue;
+                }
+
+                if (_cachedLaneBounds != null &&
+                    l < _cachedLaneBounds.Length &&
+                    _cachedLaneBounds[l].IsValid &&
+                    _cachedLaneBounds[l].MinDistSqrXZ(position) >= bestDistSq)
+                {
+                    continue;
+                }
+
+                IReadOnlyList<TrafficLaneSample> samples = lane.Samples;
+                if (samples.Count == 1)
+                {
+                    float singleSq = DistanceSqrXZ(position, samples[0].Position);
+                    if (singleSq < bestDistSq)
+                    {
+                        bestDistSq = singleSq;
+                    }
+                    continue;
+                }
+
+                for (int s = 0; s < samples.Count - 1; s++)
+                {
+                    float segSq = PointToSegmentDistSqXZ(position, samples[s].Position, samples[s + 1].Position);
+                    if (segSq < bestDistSq)
+                    {
+                        bestDistSq = segSq;
+                    }
+                }
+
+                if (lane.Spec.IsClosedLoop && samples.Count > 2)
+                {
+                    float closeSq = PointToSegmentDistSqXZ(position, samples[samples.Count - 1].Position, samples[0].Position);
+                    if (closeSq < bestDistSq)
+                    {
+                        bestDistSq = closeSq;
+                    }
+                }
+            }
+
+            return bestDistSq < float.MaxValue ? (float)Math.Sqrt(bestDistSq) : float.MaxValue;
+        }
+
+        private static float PointToSegmentDistSqXZ(TrafficPoint3 p, TrafficPoint3 a, TrafficPoint3 b)
+        {
+            float abx = b.X - a.X;
+            float abz = b.Z - a.Z;
+            float abLenSq = abx * abx + abz * abz;
+            if (abLenSq < 1e-6f)
+            {
+                return DistanceSqrXZ(p, a);
+            }
+
+            float t = ((p.X - a.X) * abx + (p.Z - a.Z) * abz) / abLenSq;
+            if (t < 0f) t = 0f;
+            else if (t > 1f) t = 1f;
+
+            float projX = a.X + abx * t;
+            float projZ = a.Z + abz * t;
+            float dx = p.X - projX;
+            float dz = p.Z - projZ;
+            return dx * dx + dz * dz;
+        }
+
+        /// <summary>
+        /// Obtiene el punto más cercano de la carretera principal (Ida o Vuelta, excluyendo rotondas y afluentes)
+        /// y la dirección/sentido de circulación adecuados con respecto a <paramref name="nextStopPosition"/>.
+        /// </summary>
+        public bool TryGetClosestRoadPoseAlongRoute(
+            TrafficNetworkGraph graph,
+            TrafficPoint3 currentPosition,
+            TrafficPoint3 nextStopPosition,
+            out TrafficPoint3 roadPosition,
+            out TrafficPoint3 roadForward)
+        {
+            return TryGetClosestRoadPoseAlongRoute(
+                graph,
+                currentPosition,
+                nextStopPosition,
+                preferReturnLeg: null,
+                out roadPosition,
+                out roadForward);
+        }
+
+        /// <summary>
+        /// Obtiene el punto más cercano de la carretera principal (Ida o Vuelta, excluyendo rotondas y afluentes)
+        /// y la dirección/sentido de circulación adecuados con respecto a <paramref name="nextStopPosition"/>.
+        /// </summary>
+        public bool TryGetClosestRoadPoseAlongRoute(
+            TrafficNetworkGraph graph,
+            TrafficPoint3 currentPosition,
+            TrafficPoint3 nextStopPosition,
+            bool? preferReturnLeg,
+            out TrafficPoint3 roadPosition,
+            out TrafficPoint3 roadForward)
+        {
+            roadPosition = default;
+            roadForward = default;
+
+            if (graph == null || graph.Lanes == null || graph.Lanes.Count == 0)
+            {
+                return false;
+            }
+
+            EnsureGraphCache(graph);
+
+            if (!TrySelectBestMainRoadCandidateWithRoute(
+                    graph,
+                    currentPosition,
+                    nextStopPosition,
+                    preferReturnLeg,
+                    _repositionScratchWaypoints,
+                    out TrafficLaneSample chosenSample))
+            {
+                return false;
+            }
+
+            return TryExtractMainRoadPose(chosenSample, out roadPosition, out roadForward);
+        }
+
+        /// <summary>
+        /// Intenta calcular la ruta GPS normal desde <paramref name="startPosition"/>; si no hay camino directo
+        /// (por ejemplo al salir de la calzada o entrar en un afluente sin salida), calcula la ruta desde
+        /// el punto válido más cercano de la trayectoria principal (Ida o Vuelta).
+        /// </summary>
+        public bool TryFindRouteWithMainCorridorFallback(
+            TrafficNetworkGraph graph,
+            TrafficPoint3 startPosition,
+            TrafficPoint3 startForwardXZ,
+            TrafficPoint3 goalPosition,
+            bool? preferReturnLeg,
+            List<TrafficPoint3> outWaypoints)
+        {
+            if (TryFindRoute(graph, startPosition, startForwardXZ, goalPosition, outWaypoints))
+            {
+                return true;
+            }
+
+            if (graph == null || graph.Lanes == null || graph.Lanes.Count == 0)
+            {
+                return false;
+            }
+
+            EnsureGraphCache(graph);
+
+            return TrySelectBestMainRoadCandidateWithRoute(
+                graph,
+                startPosition,
+                goalPosition,
+                preferReturnLeg,
+                outWaypoints,
+                out _);
+        }
+
+        private bool TrySelectBestMainRoadCandidateWithRoute(
+            TrafficNetworkGraph graph,
+            TrafficPoint3 currentPosition,
+            TrafficPoint3 nextStopPosition,
+            bool? preferReturnLeg,
+            List<TrafficPoint3> outWaypoints,
+            out TrafficLaneSample chosenSample)
+        {
+            chosenSample = default;
+
+            TrafficDirectionKind firstDir = preferReturnLeg == true
+                ? TrafficDirectionKind.Vuelta
+                : TrafficDirectionKind.Ida;
+            TrafficDirectionKind secondDir = firstDir == TrafficDirectionKind.Ida
+                ? TrafficDirectionKind.Vuelta
+                : TrafficDirectionKind.Ida;
+
+            float firstCost = float.MaxValue;
+            bool hasFirst = TryFindNearestMainRoadCandidate(graph, currentPosition, firstDir, out GraphNode firstNode, out TrafficLaneSample firstSample) &&
+                            TryFindRouteFromStartNode(graph, firstNode, currentPosition, nextStopPosition, outWaypoints, out firstCost);
+            if (preferReturnLeg.HasValue && hasFirst)
+            {
+                chosenSample = firstSample;
+                return true;
+            }
+
+            float secondCost = float.MaxValue;
+            bool hasSecond = TryFindNearestMainRoadCandidate(graph, currentPosition, secondDir, out GraphNode secondNode, out TrafficLaneSample secondSample) &&
+                             TryFindRouteFromStartNode(graph, secondNode, currentPosition, nextStopPosition, outWaypoints, out secondCost);
+
+            if (hasFirst && hasSecond)
+            {
+                float d1 = (float)Math.Sqrt(DistanceSqrXZ(currentPosition, firstSample.Position));
+                float d2 = (float)Math.Sqrt(DistanceSqrXZ(currentPosition, secondSample.Position));
+                bool pickFirst = (d1 + firstCost) <= (d2 + secondCost);
+                TrafficLaneSample picked = pickFirst ? firstSample : secondSample;
+                GraphNode pickedNode = pickFirst ? firstNode : secondNode;
+                chosenSample = picked;
+                return TryFindRouteFromStartNode(graph, pickedNode, currentPosition, nextStopPosition, outWaypoints, out _);
+            }
+
+            if (hasFirst)
+            {
+                chosenSample = firstSample;
+                return TryFindRouteFromStartNode(graph, firstNode, currentPosition, nextStopPosition, outWaypoints, out _);
+            }
+
+            if (hasSecond)
+            {
+                chosenSample = secondSample;
+                return true;
+            }
+
+            outWaypoints.Clear();
+            return false;
+        }
+
+        private static bool TryExtractMainRoadPose(
+            TrafficLaneSample sample,
+            out TrafficPoint3 roadPosition,
+            out TrafficPoint3 roadForward)
+        {
+            roadPosition = sample.Position;
+            TrafficPoint3 fwd = sample.ForwardXZ.NormalizedXZ();
+            if ((fwd.X * fwd.X + fwd.Z * fwd.Z) <= 0.01f)
+            {
+                roadForward = default;
+                return false;
+            }
+
+            roadForward = fwd;
+            return true;
+        }
+
+        private static bool TryFindNearestMainRoadCandidate(
+            TrafficNetworkGraph graph,
+            TrafficPoint3 pos,
+            TrafficDirectionKind targetDirection,
+            out GraphNode bestNode,
+            out TrafficLaneSample bestSample)
+        {
+            bestNode = default;
+            bestSample = default;
+            float bestDistSq = float.MaxValue;
+            bool found = false;
+
+            IReadOnlyList<TrafficLaneDefinition> lanes = graph.Lanes;
+            for (int l = 0; l < lanes.Count; l++)
+            {
+                TrafficLaneDefinition lane = lanes[l];
+                if (lane?.Spec == null || lane.Spec.Direction != targetDirection || lane.Samples == null)
+                {
+                    continue;
+                }
+
+                IReadOnlyList<TrafficLaneSample> samples = lane.Samples;
+                for (int s = 0; s < samples.Count; s++)
+                {
+                    float distSq = DistanceSqrXZ(pos, samples[s].Position);
+                    if (distSq < bestDistSq)
+                    {
+                        bestDistSq = distSq;
+                        bestNode = new GraphNode(lane.LaneId, s);
+                        bestSample = samples[s];
+                        found = true;
+                    }
+                }
+            }
+
+            return found;
+        }
 
         /// <summary>
         /// Calcula una polilínea de puntos 3D siguiendo carriles y transiciones válidas
@@ -205,6 +496,28 @@ namespace CampusBusDriver.Core.Traffic
             if (!TryFindStartNode(graph, startPosition, startForwardXZ, out GraphNode startNode))
             {
                 return false;
+            }
+
+            return TryFindRouteFromStartNode(graph, startNode, startPosition, goalPosition, outWaypoints, out _);
+        }
+
+        private bool TryFindRouteFromStartNode(
+            TrafficNetworkGraph graph,
+            GraphNode startNode,
+            TrafficPoint3 startPosition,
+            TrafficPoint3 goalPosition,
+            List<TrafficPoint3> outWaypoints,
+            out float bestCostOut)
+        {
+            outWaypoints.Clear();
+            bestCostOut = float.MaxValue;
+
+            if (DistanceSqrXZ(startPosition, goalPosition) <= DirectArrivalDistanceMetersSq)
+            {
+                AddWaypointFiltered(outWaypoints, startPosition);
+                AddWaypointFiltered(outWaypoints, goalPosition);
+                bestCostOut = 0f;
+                return outWaypoints.Count >= 2;
             }
 
             CachedGoalData goalData = GetOrBuildGoalCandidates(graph, goalPosition);
@@ -323,6 +636,7 @@ namespace CampusBusDriver.Core.Traffic
                 return false;
             }
 
+            bestCostOut = bestGoalCost;
             ReconstructPath(
                 graph,
                 startPosition,
