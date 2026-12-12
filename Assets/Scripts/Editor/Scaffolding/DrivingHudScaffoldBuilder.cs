@@ -1266,7 +1266,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             hornIcon.raycastTarget = false;
 
             keyBadge = includeKeyBadge
-                ? CreateCircleKeyBadge(parent, "Badge_HornKey", "Text_HornKey", "H", theme)
+                ? CreateCircleKeyBadge(parent, "Badge_HornKey", "Text_HornKey", "Q", theme)
                 : null;
 
             if (includeKeyBadge)
@@ -3671,7 +3671,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 "Row_HelpHorn",
                 -664f,
                 "CLAXON",
-                "Avisa con H. Tras cada uso hay un tiempo de espera hasta poder usarlo de nuevo.",
+                "Avisa con Q. Tras cada uso hay un tiempo de espera hasta poder usarlo de nuevo.",
                 includeDivider: true,
                 theme);
             AddHornPreviewItem(hornRow.transform, 274f, HudIndicatorPreviewKind.HornReady, "LISTO", "Puedes usar el claxon.", circleSprite, ringSprite, hornSprite, theme);

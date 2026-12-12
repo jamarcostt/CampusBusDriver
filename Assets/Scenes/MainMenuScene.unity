@@ -4229,7 +4229,7 @@ GameObject:
   - component: {fileID: 43863989}
   - component: {fileID: 43863988}
   m_Layer: 0
-  m_Name: Label_H
+  m_Name: Label_Q
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -164638,7 +164638,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1859373233}
   m_Layer: 0
-  m_Name: Arrow_H
+  m_Name: Arrow_Q
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -168553,7 +168553,7 @@ GameObject:
   - component: {fileID: 1901858587}
   - component: {fileID: 1901858586}
   m_Layer: 0
-  m_Name: Key_H
+  m_Name: Key_Q
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -177956,7 +177956,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: H
+  m_text: Q
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 9affeb9ed9582fa4a937a7bdaa8af46d, type: 2}
   m_sharedMaterial: {fileID: 4977485198817847204, guid: 9affeb9ed9582fa4a937a7bdaa8af46d, type: 2}

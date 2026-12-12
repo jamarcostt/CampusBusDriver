@@ -3099,6 +3099,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!114 &13370894
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -23870,7 +23871,7 @@ GameObject:
   m_Component:
   - component: {fileID: 107843008}
   m_Layer: 0
-  m_Name: Arrow_H
+  m_Name: Arrow_Q
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -42539,6 +42540,10 @@ MonoBehaviour:
   _minPositionDeltaMeters: 0.2
   _minYawDeltaDegrees: 0.75
   _useOnDemandRendering: 1
+  _isCoopMode: 0
+  _coopSlot: 0
+  _renderFrameParity: -1
+  _ownsRuntimeRenderTexture: 0
   _sessionController: {fileID: 0}
   _trafficAnchor: {fileID: 0}
   _gpsLineGraphic: {fileID: 0}
@@ -62684,7 +62689,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: H
+  m_text: Q
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 9affeb9ed9582fa4a937a7bdaa8af46d, type: 2}
   m_sharedMaterial: {fileID: 4977485198817847204, guid: 9affeb9ed9582fa4a937a7bdaa8af46d, type: 2}
@@ -89684,7 +89689,7 @@ GameObject:
   - component: {fileID: 405094236}
   - component: {fileID: 405094235}
   m_Layer: 0
-  m_Name: Label_H
+  m_Name: Label_Q
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -90433,7 +90438,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Avisa con H. Tras cada uso hay un tiempo de espera hasta poder usarlo de nuevo.
+  m_text: Avisa con Q. Tras cada uso hay un tiempo de espera hasta poder usarlo de nuevo.
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8df4763eddb705144ac61f59ef1c15b5, type: 2}
   m_sharedMaterial: {fileID: -1229789442721911151, guid: 8df4763eddb705144ac61f59ef1c15b5, type: 2}
@@ -123086,6 +123091,7 @@ MonoBehaviour:
   _dailyEventText: {fileID: 0}
   _earningsText: {fileID: 0}
   _calendarText: {fileID: 0}
+  _coopBreakdownText: {fileID: 0}
   _statusStampText: {fileID: 1793602281}
   _statusStampRing: {fileID: 1419974497}
   _subtitleText: {fileID: 190491801}
@@ -231512,6 +231518,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1026332318
 GameObject:
   m_ObjectHideFlags: 0
@@ -248419,7 +248426,7 @@ GameObject:
   - component: {fileID: 1107016753}
   - component: {fileID: 1107016752}
   m_Layer: 0
-  m_Name: Key_H
+  m_Name: Key_Q
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -252035,7 +252042,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: H
+  m_text: Q
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 74911a0b275d39a42be27ad3c07de0f4, type: 2}
   m_sharedMaterial: {fileID: -4734335016802284102, guid: 74911a0b275d39a42be27ad3c07de0f4, type: 2}
@@ -252961,6 +252968,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1001 &1127883646
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -263832,6 +263840,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!114 &1180609607
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -264497,6 +264506,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1181740446
 GameObject:
   m_ObjectHideFlags: 0
@@ -271662,6 +271672,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!114 &1208599482
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -272253,6 +272264,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!114 &1210786253
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -279573,7 +279585,7 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 23.3
+  m_fontSize: 24
   m_fontSizeBase: 24
   m_fontWeight: 400
   m_enableAutoSizing: 1
@@ -422563,7 +422575,7 @@ MonoBehaviour:
   _readHardwareInput: 1
   _doorKey: 19
   _handbrakeKey: 1
-  _hornKey: 22
+  _hornKey: 31
   _repositionKey: 32
   _speedLimiterKey: 38
   _invertSteering: 0
@@ -474087,6 +474099,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!114 &2121195052
 MonoBehaviour:
   m_ObjectHideFlags: 0
