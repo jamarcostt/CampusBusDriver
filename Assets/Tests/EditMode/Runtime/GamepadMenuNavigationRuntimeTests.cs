@@ -836,6 +836,79 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             }
         }
 
+        [Test]
+        public void RightStickY_ScrollsAchievementsSection()
+        {
+            var inputFixture = new InputTestFixture();
+            inputFixture.Setup();
+            try
+            {
+                Gamepad gamepad = InputSystem.AddDevice<Gamepad>();
+
+                GameObject careerGo = new GameObject("CareerManager_AchievementsScrollTest");
+                _createdObjects.Add(careerGo);
+                CareerManager careerManager = careerGo.AddComponent<CareerManager>();
+                careerManager.Initialize(new JsonSaveGameRepository(_tempDirectory));
+                careerManager.CreateProfile("perfil-achievements-scroll", "Conductor Logros");
+
+                GameObject menuGo = new GameObject("MainMenuUIController_AchievementsScrollTest");
+                _createdObjects.Add(menuGo);
+                MainMenuUIController mainMenu = menuGo.AddComponent<MainMenuUIController>();
+
+                GameObject startPanel = CreateUiObject("Panel_StartScreen");
+                GameObject profilesPanel = CreateUiObject("Panel_ProfilesScreen");
+                GameObject hubPanel = CreateUiObject("Panel_GameHub");
+                GameObject shopPanel = CreateUiObject("Panel_UpgradesModal");
+                GameObject customizePanel = CreateUiObject("Panel_CustomizeModal");
+                GameObject statsPanel = CreateUiObject("Panel_StatsModal");
+                GameObject calendarPanel = CreateUiObject("Panel_AnnualCalendarModal");
+                GameObject settingsPanel = CreateUiObject("Panel_SettingsModal");
+                GameObject achievementsPanel = CreateUiObject("Panel_AchievementsModal");
+                ScrollRect achievementsScroll = CreateScrollableScrollRect("Scroll_Achievements", achievementsPanel.transform);
+
+                var so = new UnityEditor.SerializedObject(mainMenu);
+                so.FindProperty("_achievementsPanel").objectReferenceValue = achievementsPanel;
+                so.ApplyModifiedPropertiesWithoutUndo();
+
+                mainMenu.SetReferences(careerManager);
+                mainMenu.SetSectionPanels(
+                    profilesPanel,
+                    hubPanel,
+                    shopPanel,
+                    statsPanel,
+                    calendarPanel,
+                    settingsPanel);
+                mainMenu.SetCustomizePanel(customizePanel);
+                mainMenu.SetStartPanel(startPanel);
+                mainMenu.ShowSection(MainMenuSection.Achievements);
+
+                MethodInfo menuUpdateMethod = typeof(MainMenuUIController).GetMethod(
+                    "Update",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(menuUpdateMethod, Is.Not.Null);
+
+                // Al entrar en Logros, el scroll debe arrancar arriba.
+                Assert.That(achievementsScroll.verticalNormalizedPosition, Is.EqualTo(1f).Within(0.001f));
+
+                achievementsScroll.verticalNormalizedPosition = 0.5f;
+                float beforeDown = achievementsScroll.verticalNormalizedPosition;
+                InputSystem.QueueStateEvent(gamepad, new GamepadState { rightStick = new Vector2(0f, -1f) });
+                InputSystem.Update();
+                menuUpdateMethod.Invoke(mainMenu, null);
+                Assert.That(achievementsScroll.verticalNormalizedPosition, Is.LessThan(beforeDown));
+
+                float beforeUp = achievementsScroll.verticalNormalizedPosition;
+                InputSystem.QueueStateEvent(gamepad, new GamepadState { rightStick = new Vector2(0f, 1f) });
+                InputSystem.Update();
+                menuUpdateMethod.Invoke(mainMenu, null);
+                Assert.That(achievementsScroll.verticalNormalizedPosition, Is.GreaterThan(beforeUp));
+            }
+            finally
+            {
+                inputFixture.TearDown();
+            }
+        }
+
         [Test, Category("Scene")]
         public void IntegratedAndMainMenuScenes_ScrollbarsAndBackButtons_HaveNavigationNone_AndAreNeverSelected()
         {
@@ -1461,6 +1534,99 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 Assert.That(gamepadInput.IsEditingWithGamepad, Is.False);
                 Assert.That(inputField.isFocused, Is.False);
                 Assert.That(gamepadInput.ExitEditModeIfActive(), Is.False);
+            }
+            finally
+            {
+                esOnDisable?.Invoke(eventSystem, null);
+            }
+        }
+
+        [Test]
+        public void UiButtonHoverAnimator_LinkedHoverSyncsInMouseMode_ButGamepadFocusStaysIndependent()
+        {
+            CampusUiThemeAsset theme = CampusUiThemeAsset.Resolve(null);
+
+            GameObject eventSystemGo = new GameObject("EventSystem_LinkedHoverTest", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            _createdObjects.Add(eventSystemGo);
+            EventSystem eventSystem = eventSystemGo.GetComponent<EventSystem>();
+            MethodInfo esOnEnable = typeof(EventSystem).GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo esOnDisable = typeof(EventSystem).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic);
+            esOnEnable?.Invoke(eventSystem, null);
+            EventSystem.current = eventSystem;
+
+            try
+            {
+                GameObject parent = CreateUiObject("LinkedHoverRoot");
+
+                GameObject playGo = CreateUiObject("Btn_PlayShift", parent.transform);
+                playGo.AddComponent<Image>();
+                playGo.AddComponent<Button>();
+                UiButtonHoverAnimator playAnim = playGo.AddComponent<UiButtonHoverAnimator>();
+                playAnim.Configure(theme);
+
+                GameObject coopGo = CreateUiObject("Btn_ToggleCoopMode", parent.transform);
+                coopGo.AddComponent<Image>();
+                Button coopButton = coopGo.AddComponent<Button>();
+                UiButtonHoverAnimator coopAnim = coopGo.AddComponent<UiButtonHoverAnimator>();
+                coopAnim.Configure(theme);
+
+                RectTransform playRect = playGo.GetComponent<RectTransform>();
+                RectTransform coopRect = coopGo.GetComponent<RectTransform>();
+
+                playAnim.SetLinkedHoverPartner(coopAnim);
+                coopAnim.SetLinkedHoverPartner(playAnim);
+
+                // Modo raton: hover sincronizado en ambos sentidos
+                InputDeviceModeTracker.SetModeForTest(InputDeviceMode.KeyboardMouse, notify: true);
+
+                playAnim.OnPointerEnter(null);
+                AdvanceMotorTicks(playAnim);
+                AdvanceMotorTicks(coopAnim);
+                Assert.That(playRect.localScale.x, Is.EqualTo(theme.HoverScale).Within(0.015f));
+                Assert.That(coopRect.localScale.x, Is.EqualTo(theme.HoverScale).Within(0.015f), "El hover de raton debe sincronizarse al partner enlazado.");
+
+                playAnim.OnPointerExit(null);
+                AdvanceMotorTicks(playAnim);
+                AdvanceMotorTicks(coopAnim);
+
+                coopAnim.OnPointerEnter(null);
+                AdvanceMotorTicks(playAnim);
+                AdvanceMotorTicks(coopAnim);
+                Assert.That(playRect.localScale.x, Is.EqualTo(theme.HoverScale).Within(0.015f), "El hover de raton debe sincronizarse en sentido inverso.");
+                Assert.That(coopRect.localScale.x, Is.EqualTo(theme.HoverScale).Within(0.015f));
+
+                // Subboton deshabilitado: no debe animarse aunque el partner reciba hover
+                coopButton.interactable = false;
+                playAnim.OnPointerExit(null);
+                playAnim.OnPointerEnter(null);
+                AdvanceMotorTicks(playAnim);
+                AdvanceMotorTicks(coopAnim);
+                Assert.That(coopRect.localScale.x, Is.EqualTo(1f).Within(0.01f), "Un subboton deshabilitado no debe animar hover.");
+
+                coopButton.interactable = true;
+                playAnim.OnPointerExit(null);
+                coopAnim.OnPointerExit(null);
+                AdvanceMotorTicks(playAnim);
+                AdvanceMotorTicks(coopAnim);
+
+                // Modo mando: el foco es independiente y no propaga hover de raton
+                InputDeviceModeTracker.SetModeForTest(InputDeviceMode.Gamepad, notify: true);
+
+                eventSystem.SetSelectedGameObject(playGo);
+                playAnim.OnSelect(null);
+                AdvanceMotorTicks(playAnim);
+                Transform playFocus = playGo.transform.Find("FocusFrame_Gamepad");
+                Assert.That(playFocus != null && playFocus.gameObject.activeSelf, Is.True, "PlayShift debe mostrar su propio foco de mando.");
+                Transform coopFocus = coopGo.transform.Find("FocusFrame_Gamepad");
+                Assert.That(coopFocus == null || !coopFocus.gameObject.activeSelf, Is.True, "El foco de PlayShift no debe activar el foco de ToggleCoopMode.");
+                Assert.That(coopRect.localScale.x, Is.Not.EqualTo(theme.HoverScale).Within(0.015f), "OnSelect no debe propagar hover de raton al partner.");
+
+                eventSystem.SetSelectedGameObject(coopGo);
+                coopAnim.OnSelect(null);
+                AdvanceMotorTicks(coopAnim);
+                coopFocus = coopGo.transform.Find("FocusFrame_Gamepad");
+                Assert.That(coopFocus != null && coopFocus.gameObject.activeSelf, Is.True, "ToggleCoopMode debe activar su propio foco de mando de forma independiente.");
+                Assert.That(playRect.localScale.x, Is.Not.EqualTo(theme.HoverScale).Within(0.015f), "El foco de ToggleCoopMode no debe propagar hover de raton a PlayShift.");
             }
             finally
             {
