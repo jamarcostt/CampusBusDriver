@@ -129,4 +129,20 @@ namespace CampusBusDriver.Core.Coop
             return requested;
         }
     }
+
+    /// <summary>Variante de reproduccion de una sesion cooperativa.</summary>
+    public enum CoopPlayVariant
+    {
+        /// <summary>Sin cooperacion.</summary>
+        None = 0,
+
+        /// <summary>Cooperacion en pantalla compartida.</summary>
+        SplitScreen = 1,
+
+        /// <summary>Host de una sesion cooperativa por red local.</summary>
+        LanHost = 2,
+
+        /// <summary>Cliente de una sesion cooperativa por red local.</summary>
+        LanClient = 3
+    }
 }
