@@ -211,7 +211,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(controller.ManualRenderCount, Is.EqualTo(1), "Start() debe realizar el render inicial.");
 
             // Invocación inmediata sin movimiento ni intervalo cumplido: debe omitir render
-            SetPrivateField(controller, "_renderTimer", 0f);
+            SetPrivateField(controller, "_renderTimer", -Time.unscaledDeltaTime - 0.5f);
             InvokeMethod(controller, "LateUpdate");
             Assert.That(controller.ManualRenderCount, Is.EqualTo(1), "No debe re-renderizar si no se ha cumplido el intervalo.");
             Assert.That(minimapCam.enabled, Is.False);
