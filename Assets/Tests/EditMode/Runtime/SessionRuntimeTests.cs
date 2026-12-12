@@ -830,9 +830,12 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             session.StartShift();
             _busController.Rigidbody.linearVelocity = Vector3.zero;
 
-            // Recorrido por paradas 1..21 para alcanzar el objetivo y activar la vuelta sin vaciar LC-01.
+            // Recorrido por paradas 0..21 para alcanzar el objetivo y activar la vuelta sin vaciar LC-01 al inicio.
             int initialWaitingAtLC01 = session.Passengers.WaitingCountAt(0);
             Assert.That(initialWaitingAtLC01, Is.GreaterThan(0));
+
+            triggers[0].SimulateEnter(_busController);
+            triggers[0].SimulateExit(_busController);
 
             for (int i = 1; i < triggers.Length; i++)
             {
@@ -904,7 +907,9 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             double deltaAfterCollision = session.LiveReputationDelta;
             Assert.That(deltaAfterCollision, Is.LessThan(initialDelta));
 
-            // Ida: recorrer paradas 1..20 (deja 2 paradas restantes antes de la última parada de ida y vuelta LC-01)
+            // Ida: recorrer paradas 0..20 (deja 2 paradas restantes antes de la última parada de ida y vuelta LC-01)
+            triggers[0].SimulateEnter(_busController);
+            triggers[0].SimulateExit(_busController);
             for (int i = 1; i < triggers.Length - 1; i++)
             {
                 triggers[i].SimulateEnter(_busController);

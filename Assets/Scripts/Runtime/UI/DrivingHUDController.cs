@@ -188,7 +188,17 @@ namespace CampusBusDriver.Runtime.UI
         private int _lastCompletedStopIndex = -1;
         private int _boardedThisStop;
         private int _alightedThisStop;
+        private const float OutOfBoundsNoticeDurationSeconds = 2.5f;
+        private const float OutOfBoundsFadeInSeconds = 0.35f;
+        private const float OutOfBoundsFadeOutSeconds = 1.1f;
+        private const string OutOfBoundsNoticeText = "Volviendo a la zona de juego...";
+        private const string ApproachingBoundaryText = "Abandonando la zona de juego...";
+
         private bool _isSubscribed;
+        private float _outOfBoundsNoticeRemaining;
+        private string _defaultRepositionPromptText;
+        private Color _defaultRepositionPromptColor = Color.white;
+        private bool _hasDefaultRepositionPromptStyle;
         private bool _isInputModeSubscribed;
         private float _doorsOpenDurationSeconds;
         private bool _isStressMaxed;
@@ -792,6 +802,7 @@ namespace CampusBusDriver.Runtime.UI
                 _sessionController.OnStopVisitCompleted += HandleStopVisitCompleted;
                 _sessionController.OnStressChanged += HandleStressChanged;
                 _sessionController.OnHornStateChanged += HandleHornStateChanged;
+                _sessionController.OnBusReturnedToPlayArea += HandleBusReturnedToPlayArea;
             }
 
             if (_doorController != null)
@@ -819,6 +830,7 @@ namespace CampusBusDriver.Runtime.UI
                 _sessionController.OnStopVisitCompleted -= HandleStopVisitCompleted;
                 _sessionController.OnStressChanged -= HandleStressChanged;
                 _sessionController.OnHornStateChanged -= HandleHornStateChanged;
+                _sessionController.OnBusReturnedToPlayArea -= HandleBusReturnedToPlayArea;
             }
 
             if (_doorController != null)
@@ -1776,11 +1788,106 @@ namespace CampusBusDriver.Runtime.UI
             _lastHornColorTier = colorTier;
         }
 
+        private void HandleBusReturnedToPlayArea()
+        {
+            _outOfBoundsNoticeRemaining = OutOfBoundsNoticeDurationSeconds;
+        }
+
+        private void ShowCustomRepositionBanner(string message, Color textColor, float alpha)
+        {
+            if (!_repositionPromptGroup.gameObject.activeSelf)
+            {
+                _repositionPromptGroup.gameObject.SetActive(true);
+            }
+
+            if (_repositionGamepadContainer != null && _repositionGamepadContainer.activeSelf)
+            {
+                _repositionGamepadContainer.SetActive(false);
+            }
+
+            if (_repositionPromptText != null)
+            {
+                if (!_repositionPromptText.gameObject.activeSelf)
+                {
+                    _repositionPromptText.gameObject.SetActive(true);
+                }
+
+                if (!string.Equals(_repositionPromptText.text, message, StringComparison.Ordinal))
+                {
+                    _repositionPromptText.text = message;
+                }
+
+                if (_repositionPromptText.color != textColor)
+                {
+                    _repositionPromptText.color = textColor;
+                }
+
+                if (_repositionPromptText.fontSharedMaterial != null)
+                {
+                    _repositionPromptText.outlineWidth = 0.25f;
+                    _repositionPromptText.outlineColor = new Color32(18, 17, 15, 255);
+                }
+            }
+
+            _repositionPromptGroup.alpha = alpha;
+        }
+
         private void UpdateRepositionPrompt()
         {
             if (_repositionPromptGroup == null)
             {
                 return;
+            }
+
+            if (_repositionPromptText != null && !_hasDefaultRepositionPromptStyle)
+            {
+                _defaultRepositionPromptText = _repositionPromptText.text;
+                _defaultRepositionPromptColor = _repositionPromptText.color;
+                _hasDefaultRepositionPromptStyle = true;
+            }
+
+            if (_outOfBoundsNoticeRemaining > 0f)
+            {
+                _outOfBoundsNoticeRemaining = Mathf.Max(0f, _outOfBoundsNoticeRemaining - Time.deltaTime);
+                float elapsed = OutOfBoundsNoticeDurationSeconds - _outOfBoundsNoticeRemaining;
+                float alpha;
+                if (elapsed < OutOfBoundsFadeInSeconds)
+                {
+                    alpha = Mathf.Clamp01(elapsed / OutOfBoundsFadeInSeconds);
+                }
+                else if (_outOfBoundsNoticeRemaining < OutOfBoundsFadeOutSeconds)
+                {
+                    alpha = Mathf.Clamp01(_outOfBoundsNoticeRemaining / OutOfBoundsFadeOutSeconds);
+                }
+                else
+                {
+                    alpha = 1f;
+                }
+
+                ShowCustomRepositionBanner(OutOfBoundsNoticeText, _defaultRepositionPromptColor, alpha);
+                return;
+            }
+
+            bool isApproachingBoundary = _sessionController != null &&
+                                         _sessionController.IsShiftActive &&
+                                         _sessionController.IsApproachingPlayAreaBoundary;
+            if (isApproachingBoundary)
+            {
+                float t = (Mathf.Sin(Time.time * _promptPulseSpeed) + 1f) * 0.5f;
+                ShowCustomRepositionBanner(ApproachingBoundaryText, Theme.SignalAmber, Mathf.Lerp(0.35f, 0.95f, t));
+                return;
+            }
+
+            if (_repositionPromptText != null && _hasDefaultRepositionPromptStyle)
+            {
+                bool changed = !string.Equals(_repositionPromptText.text, _defaultRepositionPromptText, StringComparison.Ordinal) ||
+                               _repositionPromptText.color != _defaultRepositionPromptColor;
+                if (changed)
+                {
+                    _repositionPromptText.text = _defaultRepositionPromptText;
+                    _repositionPromptText.color = _defaultRepositionPromptColor;
+                    ApplyInputPromptMode(InputDeviceModeTracker.IsGamepadActive, force: true);
+                }
             }
 
             bool isStuck = _sessionController != null &&

@@ -474,11 +474,12 @@ namespace CampusBusDriver.Runtime.UI
             {
                 _lastGpsStopIndex = nextStopIndex;
                 _lastGpsComputePos = targetPos;
-                _hasGpsRoute = _gpsPlanner.TryFindRoute(
+                _hasGpsRoute = _gpsPlanner.TryFindRouteWithMainCorridorFallback(
                     _cachedTrafficGraph,
                     new TrafficPoint3(targetPos.x, targetPos.y, targetPos.z),
                     new TrafficPoint3(targetForward.x, 0f, targetForward.z),
                     new TrafficPoint3(stopTrigger.transform.position.x, stopTrigger.transform.position.y, stopTrigger.transform.position.z),
+                    _sessionController.IsReturnLegActive,
                     _gpsWorldWaypoints);
                 routeRecomputed = true;
             }
