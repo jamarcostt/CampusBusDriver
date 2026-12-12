@@ -316,6 +316,11 @@ namespace CampusBusDriver.Runtime.Traffic
                     flags |= 0x10;
                 }
 
+                int colorIndex = agent.Visual != null && agent.Visual.AppliedColorIndex >= 0
+                    ? agent.Visual.AppliedColorIndex
+                    : agent.State.ColorIndex;
+                flags |= (byte)((colorIndex & 0x07) << 5);
+
                 poses[count] = new LanTrafficVehiclePose(
                     (byte)slotIndex,
                     flags,

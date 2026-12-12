@@ -274,6 +274,28 @@ namespace CampusBusDriver.Runtime.Traffic
         }
 
         /// <summary>
+        /// Calcula la velocidad lineal de seguimiento del proxy replicado respetando el eje vertical real.
+        /// </summary>
+        internal static Vector3 ComputeLanReplicationLinearVelocity(
+            Vector3 currentPosition,
+            Vector3 targetPosition,
+            float fixedDeltaTime,
+            float targetSpeedMps,
+            bool isDisabled)
+        {
+            float safeDt = Mathf.Max(fixedDeltaTime, LanSmoothingSeconds);
+            Vector3 delta = targetPosition - currentPosition;
+            Vector3 velXZ = Vector3.ClampMagnitude(
+                new Vector3(delta.x, 0f, delta.z) / safeDt,
+                Mathf.Max(30f, targetSpeedMps * 2.5f + 12f));
+            float limitY = Mathf.Max(12f, targetSpeedMps * 0.6f + 6f);
+            float vy = isDisabled
+                ? Mathf.Clamp(delta.y / safeDt, -20f, 20f)
+                : Mathf.Clamp(delta.y / safeDt, -limitY, limitY);
+            return new Vector3(velXZ.x, vy, velXZ.z);
+        }
+
+        /// <summary>
         /// Registra una nueva pose objetivo replicada por el host y activa el agente como proxy cinematico.
         /// </summary>
         public void PushReplicatedLanPose(LanTrafficVehiclePose pose)
@@ -289,6 +311,8 @@ namespace CampusBusDriver.Runtime.Traffic
             bool braking = (pose.ActiveFlags & 0x02) != 0;
             bool signalLeft = (pose.ActiveFlags & 0x04) != 0;
             bool signalRight = (pose.ActiveFlags & 0x08) != 0;
+            int colorIndex = (pose.ActiveFlags >> 5) & 0x07;
+            State.ColorIndex = colorIndex;
 
             _lanDisabled = disabled;
             _lanBraking = braking;
@@ -313,6 +337,32 @@ namespace CampusBusDriver.Runtime.Traffic
             {
                 _isInLanLocalImpactGrace = false;
                 _lanLocalImpactGraceRemaining = 0f;
+            }
+
+            if (!_hasLanReplicatedPose)
+            {
+                _visual?.ResetVisualState();
+
+                if (!disabled)
+                {
+                    if (_boxCollider != null)
+                    {
+                        _boxCollider.center = DrivingColliderCenter;
+                        _boxCollider.size = DrivingColliderSize;
+                    }
+
+                    if (_rigidbody != null)
+                    {
+                        _rigidbody.linearDamping = 0f;
+                        _rigidbody.angularDamping = 0.05f;
+                        _rigidbody.constraints = RigidbodyConstraints.None;
+                    }
+
+                    if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDriving, out int drivingLayer))
+                    {
+                        TrafficLayerNames.SetLayerRecursively(gameObject, drivingLayer);
+                    }
+                }
             }
 
             if (_rigidbody != null)
@@ -346,10 +396,8 @@ namespace CampusBusDriver.Runtime.Traffic
                     _rigidbody.linearVelocity = Vector3.zero;
                     _rigidbody.angularVelocity = Vector3.zero;
                 }
-                else
-                {
-                    transform.SetPositionAndRotation(targetPosition, targetRotation);
-                }
+
+                transform.SetPositionAndRotation(targetPosition, targetRotation);
             }
 
             Vector3 forward = targetRotation * Vector3.forward;
@@ -358,6 +406,12 @@ namespace CampusBusDriver.Runtime.Traffic
             State.CurrentSpeedMps = speedMps;
             State.PhysicalSpeedMps = speedMps;
             State.BrakeLightsActive = braking;
+
+            if (_visual != null && (!_hasLanReplicatedPose || _visual.AppliedColorIndex != colorIndex))
+            {
+                _visual.ApplyColorIndex(colorIndex);
+            }
+
             _hasLanReplicatedPose = true;
         }
 
@@ -417,20 +471,29 @@ namespace CampusBusDriver.Runtime.Traffic
             bool usePhysics = Application.isPlaying && _rigidbody != null && !_rigidbody.isKinematic;
             if (usePhysics)
             {
-                float safeDt = Mathf.Max(dt, 0.10f);
-                Vector3 toTarget = targetPosition - _rigidbody.position;
-                toTarget.y = 0f;
-                float maxVelocity = Mathf.Max(30f, _lanTargetSpeedMps * 2.5f + 12f);
-                Vector3 velocity = Vector3.ClampMagnitude(toTarget / safeDt, maxVelocity);
-                _rigidbody.linearVelocity = _lanDisabled
-                    ? new Vector3(velocity.x, _rigidbody.linearVelocity.y, velocity.z)
-                    : new Vector3(velocity.x, 0f, velocity.z);
-                _rigidbody.angularVelocity *= 0.5f;
+                if ((targetPosition - _rigidbody.position).sqrMagnitude > LanSnapDistanceSq)
+                {
+                    _rigidbody.position = targetPosition;
+                    _rigidbody.rotation = _lanTargetRotation;
+                    _rigidbody.linearVelocity = Vector3.zero;
+                    _rigidbody.angularVelocity = Vector3.zero;
+                    transform.SetPositionAndRotation(targetPosition, _lanTargetRotation);
+                }
+                else
+                {
+                    _rigidbody.linearVelocity = ComputeLanReplicationLinearVelocity(
+                        _rigidbody.position,
+                        targetPosition,
+                        dt,
+                        _lanTargetSpeedMps,
+                        _lanDisabled);
+                    _rigidbody.angularVelocity *= 0.5f;
 
-                float rotationAlpha = dt > 0f
-                    ? Mathf.Clamp01(dt / Mathf.Max(LanSmoothingSeconds, 1e-4f))
-                    : 1f;
-                _rigidbody.MoveRotation(Quaternion.Slerp(_rigidbody.rotation, _lanTargetRotation, rotationAlpha));
+                    float rotationAlpha = dt > 0f
+                        ? Mathf.Clamp01(dt / Mathf.Max(LanSmoothingSeconds, 1e-4f))
+                        : 1f;
+                    _rigidbody.MoveRotation(Quaternion.Slerp(_rigidbody.rotation, _lanTargetRotation, rotationAlpha));
+                }
             }
             else if (Application.isPlaying)
             {

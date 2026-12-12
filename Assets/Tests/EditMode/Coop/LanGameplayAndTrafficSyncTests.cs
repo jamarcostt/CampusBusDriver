@@ -402,6 +402,146 @@ namespace CampusBusDriver.Tests.EditMode.Coop
         }
 
         [Test]
+        public void LanTrafficReplication_PreservesColorIndexAcrossPool_AndTracksVerticalSlopes()
+        {
+            GameObject prefabGo = AssetDatabase.LoadAssetAtPath<GameObject>(SedanPrefabPath);
+            Assert.That(prefabGo, Is.Not.Null, "Debe existir '" + SedanPrefabPath + "'.");
+            TrafficVehicleAgent sedanPrefab = prefabGo.GetComponent<TrafficVehicleAgent>();
+            Assert.That(sedanPrefab, Is.Not.Null);
+
+            TrafficLaneDefinition lane = TrafficSimulationTestHelpers.CreateStraightLane(
+                "LanColor_L0",
+                "LanColor_T0",
+                TrafficDirectionKind.Ida,
+                0,
+                1,
+                new TrafficPoint3(0f, 0f, 0f),
+                new TrafficPoint3(0f, 0f, 1f),
+                1200f,
+                20f,
+                50f);
+            TrafficNetworkGraph graph = new TrafficNetworkGraph(
+                new[] { lane },
+                Array.Empty<TrafficLaneTransition>(),
+                Array.Empty<TrafficValidationDiagnostic>());
+
+            // Host: dos agentes activos con colores de paleta distintos (4 y 6) y separados en X.
+            TrafficSimulationManager hostTraffic = CreateTrafficManager(
+                "LanColorHost",
+                graph,
+                sedanPrefab,
+                initialPrepopulateCount: 2,
+                randomSeed: 2711);
+            Assert.That(hostTraffic.ActiveAgents.Count, Is.GreaterThanOrEqualTo(2));
+
+            TrafficVehicleAgent firstAgent = hostTraffic.ActiveAgents[0];
+            TrafficVehicleAgent secondAgent = hostTraffic.ActiveAgents[1];
+            firstAgent.State.Mode = TrafficAgentMode.Driving;
+            secondAgent.State.Mode = TrafficAgentMode.Driving;
+            firstAgent.transform.position = new Vector3(100f, 0f, 200f);
+            secondAgent.transform.position = new Vector3(140f, 0f, 200f);
+            firstAgent.State.CurrentSpeedMps = 0f;
+            secondAgent.State.CurrentSpeedMps = 0f;
+
+            firstAgent.State.ColorIndex = 4;
+            secondAgent.State.ColorIndex = 6;
+            Assert.That(firstAgent.Visual, Is.Not.Null);
+            Assert.That(secondAgent.Visual, Is.Not.Null);
+            firstAgent.Visual.ApplyColorIndex(4);
+            secondAgent.Visual.ApplyColorIndex(6);
+
+            LanTrafficSnapshotDatagram snapshot = hostTraffic.CaptureLanTrafficSnapshot(11u);
+            Assert.That(snapshot.Vehicles.Length, Is.EqualTo(hostTraffic.ActiveAgents.Count));
+
+            int firstPoseIndex = -1;
+            int secondPoseIndex = -1;
+            for (int i = 0; i < snapshot.Vehicles.Length; i++)
+            {
+                LanTrafficVehiclePose pose = snapshot.Vehicles[i];
+                Vector3 posePosition = new Vector3(pose.PosX, pose.PosY, pose.PosZ);
+                if (Vector3.Distance(posePosition, firstAgent.transform.position) < 0.5f)
+                {
+                    firstPoseIndex = i;
+                }
+                else if (Vector3.Distance(posePosition, secondAgent.transform.position) < 0.5f)
+                {
+                    secondPoseIndex = i;
+                }
+            }
+
+            Assert.That(firstPoseIndex, Is.GreaterThanOrEqualTo(0), "El primer agente debe estar en la instantanea.");
+            Assert.That(secondPoseIndex, Is.GreaterThanOrEqualTo(0), "El segundo agente debe estar en la instantanea.");
+            Assert.That(
+                (snapshot.Vehicles[firstPoseIndex].ActiveFlags >> 5) & 0x07,
+                Is.EqualTo(4),
+                "El color del primer agente debe viajar en la instantanea.");
+            Assert.That(
+                (snapshot.Vehicles[secondPoseIndex].ActiveFlags >> 5) & 0x07,
+                Is.EqualTo(6),
+                "El color del segundo agente debe viajar en la instantanea.");
+
+            // Cliente: cada proxy replicado conserva su color de paleta en su slot del pool.
+            TrafficSimulationManager clientTraffic = CreateTrafficManager(
+                "LanColorClient",
+                graph,
+                sedanPrefab,
+                initialPrepopulateCount: 0,
+                randomSeed: 2712);
+            clientTraffic.SetLanClientReplicationMode(true);
+            clientTraffic.ApplyLanTrafficSnapshot(snapshot, 0.05f);
+
+            TrafficVehicleAgent[] replicated = GetReplicatedAgents(clientTraffic);
+            Assert.That(replicated, Is.Not.Null);
+
+            TrafficVehicleAgent firstProxy = replicated[snapshot.Vehicles[firstPoseIndex].PoolIndex];
+            TrafficVehicleAgent secondProxy = replicated[snapshot.Vehicles[secondPoseIndex].PoolIndex];
+            Assert.That(firstProxy, Is.Not.Null, "El cliente debe crear el proxy del primer vehiculo.");
+            Assert.That(secondProxy, Is.Not.Null, "El cliente debe crear el proxy del segundo vehiculo.");
+            Assert.That(firstProxy.Visual, Is.Not.Null);
+            Assert.That(secondProxy.Visual, Is.Not.Null);
+            Assert.That(firstProxy.Visual.AppliedColorIndex, Is.EqualTo(4),
+                "El proxy replicado debe conservar el indice de color 4 (no caer a 0).");
+            Assert.That(secondProxy.Visual.AppliedColorIndex, Is.EqualTo(6),
+                "El proxy replicado debe conservar el indice de color 6 (no caer a 0).");
+
+            // Pendiente: la velocidad de replicacion respeta el eje vertical real.
+            MethodInfo computeVelocity = typeof(TrafficVehicleAgent).GetMethod(
+                "ComputeLanReplicationLinearVelocity",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.That(computeVelocity, Is.Not.Null,
+                "Debe existir TrafficVehicleAgent.ComputeLanReplicationLinearVelocity.");
+
+            Vector3 current = new Vector3(10f, 5f, 20f);
+            Vector3 downhillTarget = new Vector3(10f, 3f, 20f);
+            Vector3 uphillTarget = new Vector3(10f, 8f, 20f);
+
+            Vector3 downhillVelocity = InvokeStaticVector3(computeVelocity, current, downhillTarget, 0.05f, 6f, false);
+            Vector3 uphillVelocity = InvokeStaticVector3(computeVelocity, current, uphillTarget, 0.05f, 6f, false);
+
+            Assert.That(downhillVelocity.y, Is.LessThan(0f),
+                "Un objetivo cuesta abajo debe producir velocidad Y negativa.");
+            Assert.That(uphillVelocity.y, Is.GreaterThan(0f),
+                "Un objetivo cuesta arriba debe producir velocidad Y positiva.");
+            Assert.That(Mathf.Abs(downhillVelocity.y), Is.GreaterThan(1e-4f),
+                "La velocidad vertical de bajada no debe anularse.");
+            Assert.That(Mathf.Abs(uphillVelocity.y), Is.GreaterThan(1e-4f),
+                "La velocidad vertical de subida no debe anularse.");
+
+            Vector3 slopedTarget = current + new Vector3(2f, 1.5f, -3f);
+            Vector3 slopedVelocity = InvokeStaticVector3(computeVelocity, current, slopedTarget, 0.05f, 6f, false);
+            Assert.That(slopedVelocity.y, Is.GreaterThan(0f));
+            Assert.That(
+                new Vector2(slopedVelocity.x, slopedVelocity.z).sqrMagnitude,
+                Is.GreaterThan(1e-4f),
+                "Con delta horizontal la velocidad XZ no debe ser nula.");
+
+            // El caso deshabilitado tambien conserva el signo vertical.
+            Vector3 disabledDownhill = InvokeStaticVector3(computeVelocity, current, downhillTarget, 0.05f, 6f, true);
+            Assert.That(disabledDownhill.y, Is.LessThan(0f));
+            Assert.That(Mathf.Abs(disabledDownhill.y), Is.GreaterThan(1e-4f));
+        }
+
+        [Test]
         public void LanTrafficImpact_ClientDynamicAgent_DoesNotUseKinematicWall_ReportsImpactToHost_AndRespectsLocalGraceWindow()
         {
             GameObject prefabGo = AssetDatabase.LoadAssetAtPath<GameObject>(SedanPrefabPath);
@@ -1691,6 +1831,14 @@ namespace CampusBusDriver.Tests.EditMode.Coop
                 BindingFlags.Instance | BindingFlags.NonPublic);
             Assert.That(method, Is.Not.Null, "No se encontro el metodo '" + methodName + "' en " + target.GetType().Name + ".");
             method.Invoke(target, args);
+        }
+
+        private static Vector3 InvokeStaticVector3(MethodInfo method, params object[] args)
+        {
+            Assert.That(method, Is.Not.Null);
+            object result = method.Invoke(null, args);
+            Assert.That(result, Is.Not.Null);
+            return (Vector3)result;
         }
 
         private sealed class ManualClock
