@@ -3,6 +3,7 @@ using System.Globalization;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Horn;
 using CampusBusDriver.Core.Passengers;
 using CampusBusDriver.Core.Reputation;
@@ -185,6 +186,37 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private TMP_Text _infoReputationIndexValueText;
         [SerializeField] private Image _infoReputationTrendIcon;
 
+        // Cooperative split-screen layout (runtime-built, zero scene edits).
+        private bool _isCoopLayoutActive;
+        private GameObject _coopDividerObject;
+        private TMP_Text _coopNextStopP1Text;
+        private TMP_Text _coopNextStopP2Text;
+        private Image _coopNextStopP1Border;
+        private Image _coopNextStopP2Border;
+        private TMP_Text _player2SpeedValueText;
+        private TMP_Text _player2GearText;
+        private TMP_Text _player2PassengersCircleText;
+        private MinimapController _player2MinimapController;
+        private CanvasGroup _player2RepositionPromptGroup;
+
+        private GameObject _coopP1SpeedPanel;
+        private GameObject _coopP2SpeedPanel;
+        private GameObject _coopP2StatusPanel;
+        private MinimapController _coopP1Minimap;
+        private MinimapController _coopP2Minimap;
+        private CanvasGroup _coopP1RepositionGroup;
+        private CanvasGroup _coopP2RepositionGroup;
+        private UnityEngine.Camera _coopP2MinimapCamera;
+        private RenderTexture _coopP2RenderTexture;
+        private CoopHudPlayerPanelSet _coopP1Set;
+        private CoopHudPlayerPanelSet _coopP2Set;
+        private int _lastCoopNextStopP1 = int.MinValue;
+        private int _lastCoopNextStopP2 = int.MinValue;
+        private bool _lastCoopStopRequestedP1;
+        private bool _lastCoopStopRequestedP2;
+        private int _lastAnnouncedCoopP1 = int.MinValue;
+        private int _lastAnnouncedCoopP2 = int.MinValue;
+
         private int _lastCompletedStopIndex = -1;
         private int _boardedThisStop;
         private int _alightedThisStop;
@@ -195,6 +227,7 @@ namespace CampusBusDriver.Runtime.UI
         private AudioSource _clockAlarmSource;
         private AudioSource _clockTickTockSource;
         private AudioSource _paAudioSource;
+        private AudioSource _paAudioSourceP2;
         private int _lastClockWholeHour = -1;
         private float _lastAlarmTime = -1f;
         private bool _isShiftActiveForAudio;
@@ -257,6 +290,7 @@ namespace CampusBusDriver.Runtime.UI
         private int _lastInfoPassengers = int.MinValue;
         private int _lastInfoPassengerObjective = int.MinValue;
         private int _lastInfoRemainingStops = int.MinValue;
+        private int _lastInfoRemainingStopsP2 = int.MinValue;
         private int _lastInfoTotalStops = int.MinValue;
         private int _lastInfoReputationTenths = int.MinValue;
 
@@ -338,6 +372,39 @@ namespace CampusBusDriver.Runtime.UI
         /// <summary>Último índice de parada completada.</summary>
         public int LastCompletedStopIndex => _lastCompletedStopIndex;
 
+        /// <summary>Indica si el layout cooperativo de pantalla dividida esta activo.</summary>
+        public bool IsCoopLayoutActive => _isCoopLayoutActive;
+
+        /// <summary>Divisor vertical entre ambas mitades de pantalla.</summary>
+        public GameObject CoopDividerObject => _coopDividerObject;
+
+        /// <summary>Texto de proxima parada del primer jugador cooperativo.</summary>
+        public TMP_Text CoopNextStopP1Text => _coopNextStopP1Text;
+
+        /// <summary>Texto de proxima parada del segundo jugador cooperativo.</summary>
+        public TMP_Text CoopNextStopP2Text => _coopNextStopP2Text;
+
+        /// <summary>Borde del panel de proxima parada del primer jugador.</summary>
+        public Image CoopNextStopP1Border => _coopNextStopP1Border;
+
+        /// <summary>Borde del panel de proxima parada del segundo jugador.</summary>
+        public Image CoopNextStopP2Border => _coopNextStopP2Border;
+
+        /// <summary>Texto de velocidad del segundo jugador.</summary>
+        public TMP_Text Player2SpeedValueText => _player2SpeedValueText;
+
+        /// <summary>Texto de marcha del segundo jugador.</summary>
+        public TMP_Text Player2GearText => _player2GearText;
+
+        /// <summary>Texto de ocupacion del segundo jugador.</summary>
+        public TMP_Text Player2PassengersCircleText => _player2PassengersCircleText;
+
+        /// <summary>Minimapa del segundo jugador.</summary>
+        public MinimapController Player2MinimapController => _player2MinimapController;
+
+        /// <summary>Grupo de notificacion de recolocacion del segundo jugador.</summary>
+        public CanvasGroup Player2RepositionPromptGroup => _player2RepositionPromptGroup;
+
         private void Awake()
         {
             _theme = CampusUiThemeAsset.Resolve(_theme);
@@ -347,6 +414,7 @@ namespace CampusBusDriver.Runtime.UI
         private void Start()
         {
             SubscribeEvents();
+            TrySetupCoopHudLayout();
             RefreshAll();
         }
 
@@ -387,18 +455,34 @@ namespace CampusBusDriver.Runtime.UI
                 SubscribeEvents();
             }
 
-            UpdateSpeedometer();
+            if (_sessionController != null &&
+                _sessionController.IsCooperativeMode &&
+                !_isCoopLayoutActive)
+            {
+                TrySetupCoopHudLayout();
+            }
+
             UpdateClock();
             UpdateClockScheduleTag();
-            UpdateOccupancy();
-            UpdateDoorsState();
-            UpdateNextStop();
-            UpdateStopRequestedIndicator();
-            UpdateSpeedLimiter();
-            UpdateStressFromSession();
-            UpdateHornFromSession();
             UpdateShiftInfoPanel();
-            UpdateRepositionPrompt();
+
+            if (_isCoopLayoutActive)
+            {
+                UpdateCoopHud();
+            }
+            else
+            {
+                UpdateSpeedometer();
+                UpdateOccupancy();
+                UpdateDoorsState();
+                UpdateNextStop();
+                UpdateStopRequestedIndicator();
+                UpdateSpeedLimiter();
+                UpdateStressFromSession();
+                UpdateHornFromSession();
+                UpdateRepositionPrompt();
+            }
+
             if (_clockTickTockSource != null && _clockTickTockSource.isPlaying && Time.timeScale <= 0.001f)
             {
                 _clockTickTockSource.volume = 0f;
@@ -468,6 +552,7 @@ namespace CampusBusDriver.Runtime.UI
             _lastInfoPassengers = int.MinValue;
             _lastInfoPassengerObjective = int.MinValue;
             _lastInfoRemainingStops = int.MinValue;
+            _lastInfoRemainingStopsP2 = int.MinValue;
             _lastInfoTotalStops = int.MinValue;
             _lastInfoReputationTenths = int.MinValue;
 
@@ -616,6 +701,17 @@ namespace CampusBusDriver.Runtime.UI
         public void RefreshAll()
         {
             InvalidateUiCache();
+
+            if (_isCoopLayoutActive)
+            {
+                InvalidateCoopCache();
+                UpdateClock();
+                UpdateClockScheduleTag();
+                UpdateShiftInfoPanel();
+                UpdateCoopHud();
+                return;
+            }
+
             UpdateSpeedometer();
             UpdateClock();
             UpdateClockScheduleTag();
@@ -727,6 +823,12 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void ApplyInputPromptMode(bool isGamepad, bool force = false)
         {
+            if (_isCoopLayoutActive)
+            {
+                // En cooperativo los badges se resuelven por jugador desde su BusInputReader.
+                return;
+            }
+
             if (!force && _hasLastInputPromptMode && _lastPromptWasGamepad == isGamepad)
             {
                 return;
@@ -842,6 +944,17 @@ namespace CampusBusDriver.Runtime.UI
             PlayClockAlarm();
             FormatClock(snapshot);
             UpdateClockScheduleTag();
+
+            if (TrySetupCoopHudLayout())
+            {
+                _lastAnnouncedCoopP1 = int.MinValue;
+                _lastAnnouncedCoopP2 = int.MinValue;
+                InvalidateCoopCache();
+                UpdateShiftInfoPanel();
+                UpdateCoopHud();
+                return;
+            }
+
             UpdateNextStop();
             UpdateStopRequestedIndicator();
             UpdateSpeedLimiter();
@@ -968,8 +1081,58 @@ namespace CampusBusDriver.Runtime.UI
 
         private void PlayNextStopAnnouncement(int stopIndex, float delaySeconds)
         {
-            if (!Application.isPlaying || _nextStopAnnouncementClips == null ||
-                stopIndex < 0 || stopIndex >= _nextStopAnnouncementClips.Length)
+            if (_paAudioSource == null)
+            {
+                _paAudioSource = CreatePaAudioSource();
+            }
+
+            PlayAnnouncementOnSource(_paAudioSource, stopIndex, delaySeconds, 0f);
+        }
+
+        /// <summary>
+        /// Reproduce la locución de próxima parada en el canal del jugador indicado.
+        /// El canal del otro jugador no se detiene ni se silencia.
+        /// </summary>
+        public void PlayNextStopAnnouncementForSlot(CoopPlayerSlot slot, int stopIndex, float delaySeconds = 0.15f)
+        {
+            bool isCoop = _sessionController != null &&
+                          _sessionController.ActivePlayMode == SessionPlayMode.Cooperative;
+
+            if (slot == CoopPlayerSlot.Player2)
+            {
+                if (_paAudioSourceP2 == null)
+                {
+                    _paAudioSourceP2 = CreatePaAudioSource();
+                }
+
+                PlayAnnouncementOnSource(_paAudioSourceP2, stopIndex, delaySeconds, isCoop ? 0.45f : 0f);
+                return;
+            }
+
+            if (_paAudioSource == null)
+            {
+                _paAudioSource = CreatePaAudioSource();
+            }
+
+            PlayAnnouncementOnSource(_paAudioSource, stopIndex, delaySeconds, isCoop ? -0.45f : 0f);
+        }
+
+        private AudioSource CreatePaAudioSource()
+        {
+            AudioSource source = gameObject.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.loop = false;
+            source.spatialBlend = 0f;
+            return source;
+        }
+
+        private void PlayAnnouncementOnSource(AudioSource source, int stopIndex, float delaySeconds, float panStereo)
+        {
+            if (source == null ||
+                !Application.isPlaying ||
+                _nextStopAnnouncementClips == null ||
+                stopIndex < 0 ||
+                stopIndex >= _nextStopAnnouncementClips.Length)
             {
                 return;
             }
@@ -980,24 +1143,18 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
-            if (_paAudioSource == null)
-            {
-                _paAudioSource = gameObject.AddComponent<AudioSource>();
-                _paAudioSource.playOnAwake = false;
-                _paAudioSource.loop = false;
-                _paAudioSource.spatialBlend = 0f;
-            }
-
-            _paAudioSource.Stop();
-            _paAudioSource.clip = clip;
-            _paAudioSource.volume = _nextStopAnnouncementVolume * CareerManager.ActiveSfxVolume;
+            source.panStereo = panStereo;
+            source.spatialBlend = 0f;
+            source.Stop();
+            source.clip = clip;
+            source.volume = _nextStopAnnouncementVolume * CareerManager.ActiveSfxVolume;
             if (delaySeconds > 0f)
             {
-                _paAudioSource.PlayDelayed(delaySeconds);
+                source.PlayDelayed(delaySeconds);
             }
             else
             {
-                _paAudioSource.Play();
+                source.Play();
             }
         }
 
@@ -1006,6 +1163,11 @@ namespace CampusBusDriver.Runtime.UI
             if (_paAudioSource != null && _paAudioSource.isPlaying)
             {
                 _paAudioSource.Stop();
+            }
+
+            if (_paAudioSourceP2 != null && _paAudioSourceP2.isPlaying)
+            {
+                _paAudioSourceP2.Stop();
             }
         }
 
@@ -1857,9 +2019,16 @@ namespace CampusBusDriver.Runtime.UI
                 return;
             }
 
+            bool isCoop = _isCoopLayoutActive && _sessionController != null && _sessionController.IsCooperativeMode;
             int passengers = _sessionController != null ? _sessionController.TotalPassengersTransported : 0;
             int objective = _sessionController != null ? _sessionController.PassengerObjective : 0;
             int remaining = _sessionController != null ? _sessionController.RemainingStopsCount : 0;
+            int remainingP1 = isCoop
+                ? _sessionController.GetPlayerRemainingStops(CoopPlayerSlot.Player1)
+                : remaining;
+            int remainingP2 = isCoop
+                ? _sessionController.GetPlayerRemainingStops(CoopPlayerSlot.Player2)
+                : 0;
             int totalStops = _sessionController != null ? _sessionController.TotalRouteStopsCount : 0;
             double liveDelta = _sessionController != null ? _sessionController.LiveReputationDelta : 0.0;
             int repTenths = Mathf.RoundToInt((float)(liveDelta * 10.0));
@@ -1867,7 +2036,8 @@ namespace CampusBusDriver.Runtime.UI
             if (_hasLastShiftInfo &&
                 _lastInfoPassengers == passengers &&
                 _lastInfoPassengerObjective == objective &&
-                _lastInfoRemainingStops == remaining &&
+                _lastInfoRemainingStops == remainingP1 &&
+                _lastInfoRemainingStopsP2 == remainingP2 &&
                 _lastInfoTotalStops == totalStops &&
                 _lastInfoReputationTenths == repTenths)
             {
@@ -1877,7 +2047,8 @@ namespace CampusBusDriver.Runtime.UI
             _hasLastShiftInfo = true;
             _lastInfoPassengers = passengers;
             _lastInfoPassengerObjective = objective;
-            _lastInfoRemainingStops = remaining;
+            _lastInfoRemainingStops = remainingP1;
+            _lastInfoRemainingStopsP2 = remainingP2;
             _lastInfoTotalStops = totalStops;
             _lastInfoReputationTenths = repTenths;
 
@@ -1888,7 +2059,9 @@ namespace CampusBusDriver.Runtime.UI
 
             if (_infoRemainingStopsValueText != null)
             {
-                _infoRemainingStopsValueText.text = $"Paradas restantes: {remaining}";
+                _infoRemainingStopsValueText.text = isCoop
+                    ? $"Paradas restantes: {_sessionController.RemainingStopsDisplayText}"
+                    : $"Paradas restantes: {remaining}";
             }
 
             if (_infoReputationIndexValueText != null)
@@ -1918,6 +2091,660 @@ namespace CampusBusDriver.Runtime.UI
                     _infoReputationTrendIcon.color = Color.white;
                 }
             }
+        }
+
+        /// <summary>
+        /// Construye de forma idempotente el layout cooperativo de pantalla dividida en runtime.
+        /// No lanza si faltan paneles de la jerarquia.
+        /// </summary>
+        public bool TrySetupCoopHudLayout()
+        {
+            if (_isCoopLayoutActive)
+            {
+                return true;
+            }
+
+            if (_sessionController == null || !_sessionController.IsCooperativeMode)
+            {
+                return false;
+            }
+
+            if (_sessionController.GetPlayerBus(CoopPlayerSlot.Player1) == null ||
+                _sessionController.GetPlayerBus(CoopPlayerSlot.Player2) == null)
+            {
+                return false;
+            }
+
+            _isCoopLayoutActive = true;
+
+            EnsureCoopDivider();
+            SetupCoopNextStopPanels();
+            SetupCoopSpeedometers();
+            SetupCoopStatusPanels();
+            SetupCoopMinimaps();
+            SetupCoopRepositionPrompts();
+            BuildCoopPanelSets();
+            ApplyCoopShiftInfoSizing();
+            InvalidateCoopCache();
+            return true;
+        }
+
+        private void EnsureCoopDivider()
+        {
+            if (_coopDividerObject != null)
+            {
+                return;
+            }
+
+            GameObject divider = new GameObject("Divider_CoopSplitScreen", typeof(RectTransform));
+            divider.transform.SetParent(transform, false);
+
+            RectTransform rt = divider.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = new Vector2(4f, 0f);
+
+            Image image = divider.AddComponent<Image>();
+            image.color = new Color(0.05f, 0.05f, 0.05f, 0.98f);
+            image.raycastTarget = false;
+
+            InsertBeforeModals(divider);
+            _coopDividerObject = divider;
+        }
+
+        private void SetupCoopNextStopPanels()
+        {
+            if (_nextStopHeaderText != null)
+            {
+                _nextStopHeaderText.gameObject.SetActive(false);
+            }
+
+            if (_stopRequestedPilotText != null)
+            {
+                _stopRequestedPilotText.gameObject.SetActive(false);
+            }
+
+            if (_nextStopLedDisplay != null)
+            {
+                _nextStopLedDisplay.gameObject.SetActive(false);
+            }
+
+            if (_nextStopBorderImage != null)
+            {
+                _nextStopBorderImage.gameObject.SetActive(false);
+            }
+
+            CreateCoopNextStopPanel("Panel_NextStop_P1", 0.25f, out _coopNextStopP1Border, out _coopNextStopP1Text);
+            CreateCoopNextStopPanel("Panel_NextStop_P2", 0.75f, out _coopNextStopP2Border, out _coopNextStopP2Text);
+        }
+
+        private void CreateCoopNextStopPanel(string name, float anchorX, out Image border, out TMP_Text label)
+        {
+            CampusUiThemeAsset theme = Theme;
+
+            GameObject panel = new GameObject(name, typeof(RectTransform));
+            panel.transform.SetParent(transform, false);
+
+            RectTransform rt = panel.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(anchorX, 1f);
+            rt.anchorMax = new Vector2(anchorX, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, -22f);
+            rt.sizeDelta = new Vector2(280f, 78f);
+
+            border = panel.AddComponent<Image>();
+            border.color = theme.BorderGranite;
+            border.raycastTarget = false;
+
+            GameObject inner = new GameObject("Img_NextStopInner", typeof(RectTransform));
+            inner.transform.SetParent(panel.transform, false);
+            RectTransform innerRt = inner.GetComponent<RectTransform>();
+            innerRt.anchorMin = Vector2.zero;
+            innerRt.anchorMax = Vector2.one;
+            innerRt.offsetMin = new Vector2(2f, 2f);
+            innerRt.offsetMax = new Vector2(-2f, -2f);
+            Image innerImage = inner.AddComponent<Image>();
+            innerImage.color = theme.LedHousingDark;
+            innerImage.raycastTarget = false;
+
+            label = CreateRuntimeLabel(inner.transform, "Text_NextStopValue", 38f, theme.SignalAmber);
+            RectTransform labelRt = label.rectTransform;
+            labelRt.anchorMin = Vector2.zero;
+            labelRt.anchorMax = Vector2.one;
+            labelRt.offsetMin = new Vector2(4f, 4f);
+            labelRt.offsetMax = new Vector2(-4f, -4f);
+
+            InsertBeforeModals(panel);
+        }
+
+        private void SetupCoopSpeedometers()
+        {
+            Transform p1Speed = FindDeepChild(transform, "Panel_ArcSpeedometer");
+            if (p1Speed == null)
+            {
+                p1Speed = FindDeepChild(transform, "Panel_Speedometer");
+            }
+
+            if (p1Speed == null)
+            {
+                return;
+            }
+
+            _coopP1SpeedPanel = p1Speed.gameObject;
+            ApplyAnchoredTransform(
+                p1Speed as RectTransform,
+                new Vector2(0f, 0f),
+                new Vector2(0f, 0f),
+                new Vector2(0f, 0f),
+                new Vector2(34f, 28f),
+                0.90f);
+
+            GameObject clone = Instantiate(_coopP1SpeedPanel, transform, false);
+            clone.name = "Panel_Speedometer_P2";
+            _coopP2SpeedPanel = clone;
+            ApplyAnchoredTransform(
+                clone.GetComponent<RectTransform>(),
+                new Vector2(1f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(-34f, 28f),
+                0.90f);
+            InsertBeforeModals(clone);
+        }
+
+        private void SetupCoopStatusPanels()
+        {
+            if (_panelStatusIndicators == null)
+            {
+                return;
+            }
+
+            ApplyAnchoredTransform(
+                _panelStatusIndicators.GetComponent<RectTransform>(),
+                new Vector2(0.5f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(-54f, 24f),
+                1f);
+
+            RectTransform p1Rt = _panelStatusIndicators.GetComponent<RectTransform>();
+            if (p1Rt != null)
+            {
+                p1Rt.sizeDelta = new Vector2(80f, 380f);
+            }
+
+            ReorganizeStatusColumn(_panelStatusIndicators);
+
+            GameObject clone = Instantiate(_panelStatusIndicators, transform, false);
+            clone.name = "Panel_StatusIndicators_P2";
+            _coopP2StatusPanel = clone;
+
+            ApplyAnchoredTransform(
+                clone.GetComponent<RectTransform>(),
+                new Vector2(0.5f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(54f, 24f),
+                1f);
+
+            RectTransform p2Rt = clone.GetComponent<RectTransform>();
+            if (p2Rt != null)
+            {
+                p2Rt.sizeDelta = new Vector2(80f, 380f);
+            }
+
+            ReorganizeStatusColumn(clone);
+            InsertBeforeModals(clone);
+        }
+
+        private void ReorganizeStatusColumn(GameObject panel)
+        {
+            if (panel == null)
+            {
+                return;
+            }
+
+            string[] names =
+            {
+                "Indicator_Stress",
+                "Indicator_Passengers",
+                "Indicator_Doors",
+                "Indicator_Horn",
+                "Indicator_SpeedLimiter"
+            };
+            float[] heights = { 336f, 260f, 184f, 108f, 32f };
+
+            for (int i = 0; i < names.Length; i++)
+            {
+                Transform child = FindDeepChild(panel.transform, names[i]);
+                if (child is RectTransform rt)
+                {
+                    rt.anchorMin = new Vector2(0.5f, 0f);
+                    rt.anchorMax = new Vector2(0.5f, 0f);
+                    rt.pivot = new Vector2(0.5f, 0f);
+                    rt.anchoredPosition = new Vector2(0f, heights[i]);
+                    rt.localScale = new Vector3(0.78f, 0.78f, 1f);
+                }
+            }
+        }
+
+        private void SetupCoopMinimaps()
+        {
+            Transform p1Panel = FindDeepChild(transform, "Panel_Minimap");
+            if (p1Panel == null)
+            {
+                return;
+            }
+
+            _coopP1Minimap = p1Panel.GetComponent<MinimapController>();
+            ApplyAnchoredTransform(
+                p1Panel as RectTransform,
+                new Vector2(0.5f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(-104f, 26f),
+                1f);
+
+            RectTransform p1Rt = p1Panel as RectTransform;
+            if (p1Rt != null)
+            {
+                p1Rt.sizeDelta = new Vector2(200f, 200f);
+            }
+
+            BusController p1Bus = _sessionController.GetPlayerBus(CoopPlayerSlot.Player1) ?? _busController;
+            UnityEngine.Camera p1Camera = _coopP1Minimap != null ? _coopP1Minimap.MinimapCamera : null;
+            _coopP1Minimap?.ConfigureForCoopPlayer(
+                CoopPlayerSlot.Player1,
+                p1Bus != null ? p1Bus.transform : null,
+                p1Camera,
+                null,
+                14f,
+                0);
+
+            GameObject clone = Instantiate(p1Panel.gameObject, transform, false);
+            clone.name = "Panel_Minimap_P2";
+            _coopP2Minimap = clone.GetComponent<MinimapController>();
+
+            ApplyAnchoredTransform(
+                clone.GetComponent<RectTransform>(),
+                new Vector2(0.5f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(0f, 0f),
+                new Vector2(104f, 26f),
+                1f);
+
+            RectTransform p2Rt = clone.GetComponent<RectTransform>();
+            if (p2Rt != null)
+            {
+                p2Rt.sizeDelta = new Vector2(200f, 200f);
+            }
+
+            InsertBeforeModals(clone);
+
+            if (_coopP2Minimap != null)
+            {
+                _coopP2Minimap.RebuildStopBlips();
+            }
+
+            if (p1Camera != null)
+            {
+                GameObject cameraClone = Instantiate(p1Camera.gameObject);
+                cameraClone.name = "MinimapCamera_P2";
+                AudioListener listener = cameraClone.GetComponent<AudioListener>();
+                if (listener != null)
+                {
+                    Destroy(listener);
+                }
+
+                _coopP2MinimapCamera = cameraClone.GetComponent<UnityEngine.Camera>();
+            }
+
+            _coopP2RenderTexture = new RenderTexture(256, 256, 16, RenderTextureFormat.ARGB32)
+            {
+                name = "MinimapCoopP2_RT",
+                filterMode = FilterMode.Bilinear,
+                useMipMap = false,
+                autoGenerateMips = false
+            };
+
+            BusController p2Bus = _sessionController.GetPlayerBus(CoopPlayerSlot.Player2);
+            _coopP2Minimap?.ConfigureForCoopPlayer(
+                CoopPlayerSlot.Player2,
+                p2Bus != null ? p2Bus.transform : null,
+                _coopP2MinimapCamera,
+                _coopP2RenderTexture,
+                14f,
+                1,
+                ownsRenderTexture: true);
+        }
+
+        private void SetupCoopRepositionPrompts()
+        {
+            if (_repositionPromptGroup == null)
+            {
+                return;
+            }
+
+            _coopP1RepositionGroup = _repositionPromptGroup;
+            ApplyAnchoredTransform(
+                _repositionPromptGroup.transform as RectTransform,
+                new Vector2(0f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0f, 110f),
+                0.68f);
+
+            GameObject clone = Instantiate(_repositionPromptGroup.gameObject, transform, false);
+            clone.name = "Panel_RepositionNotification_P2";
+            ApplyAnchoredTransform(
+                clone.transform as RectTransform,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(1f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0f, 110f),
+                0.68f);
+
+            _coopP2RepositionGroup = clone.GetComponent<CanvasGroup>();
+            if (_coopP2RepositionGroup != null)
+            {
+                _coopP2RepositionGroup.alpha = 0f;
+            }
+
+            clone.SetActive(false);
+            InsertBeforeModals(clone);
+        }
+
+        private void BuildCoopPanelSets()
+        {
+            CampusUiThemeAsset theme = Theme;
+            int capacity = ResolvePlayerCapacity();
+
+            _coopP1Set = CoopHudPlayerPanelSet.Create(
+                CoopPlayerSlot.Player1,
+                _panelStatusIndicators,
+                _coopP1SpeedPanel,
+                _coopP1Minimap,
+                _coopP1RepositionGroup,
+                theme,
+                _doorsClosedSprite,
+                _doorsOpenSprite,
+                _faceHappySprite,
+                _faceNeutralSprite,
+                _faceStressedSprite,
+                _alertBlinkSpeed,
+                capacity);
+
+            _coopP2Set = CoopHudPlayerPanelSet.Create(
+                CoopPlayerSlot.Player2,
+                _coopP2StatusPanel,
+                _coopP2SpeedPanel,
+                _coopP2Minimap,
+                _coopP2RepositionGroup,
+                theme,
+                _doorsClosedSprite,
+                _doorsOpenSprite,
+                _faceHappySprite,
+                _faceNeutralSprite,
+                _faceStressedSprite,
+                _alertBlinkSpeed,
+                capacity);
+
+            _player2SpeedValueText = _coopP2Set != null ? _coopP2Set.SpeedValueText : null;
+            _player2GearText = _coopP2Set != null ? _coopP2Set.GearText : null;
+            _player2PassengersCircleText = _coopP2Set != null ? _coopP2Set.PassengersCircleText : null;
+            _player2MinimapController = _coopP2Minimap;
+            _player2RepositionPromptGroup = _coopP2RepositionGroup;
+        }
+
+        private void ApplyCoopShiftInfoSizing()
+        {
+            if (_infoRemainingStopsValueText == null)
+            {
+                return;
+            }
+
+            RectTransform rect = _infoRemainingStopsValueText.rectTransform;
+            if (rect != null)
+            {
+                rect.sizeDelta = new Vector2(420f, rect.sizeDelta.y);
+            }
+
+            _infoRemainingStopsValueText.overflowMode = TextOverflowModes.Overflow;
+        }
+
+        private int ResolvePlayerCapacity()
+        {
+            GameplayTuning tuning = _sessionController != null ? _sessionController.GameplayTuning : null;
+            if (tuning != null && tuning.Passengers.BusCapacity > 0)
+            {
+                return tuning.Passengers.BusCapacity;
+            }
+
+            return 40;
+        }
+
+        private void UpdateCoopHud()
+        {
+            if (_sessionController == null)
+            {
+                return;
+            }
+
+            BusController p1Bus = _sessionController.GetPlayerBus(CoopPlayerSlot.Player1) ?? _busController;
+            BusController p2Bus = _sessionController.GetPlayerBus(CoopPlayerSlot.Player2);
+
+            _coopP1Set?.UpdateSpeedometer(p1Bus);
+            _coopP2Set?.UpdateSpeedometer(p2Bus);
+            _coopP1Set?.UpdateStatus(_sessionController, p1Bus);
+            _coopP2Set?.UpdateStatus(_sessionController, p2Bus);
+
+            UpdateCoopNextStop(
+                CoopPlayerSlot.Player1,
+                _coopNextStopP1Text,
+                _coopNextStopP1Border,
+                ref _lastCoopNextStopP1,
+                ref _lastCoopStopRequestedP1,
+                ref _lastAnnouncedCoopP1);
+
+            UpdateCoopNextStop(
+                CoopPlayerSlot.Player2,
+                _coopNextStopP2Text,
+                _coopNextStopP2Border,
+                ref _lastCoopNextStopP2,
+                ref _lastCoopStopRequestedP2,
+                ref _lastAnnouncedCoopP2);
+
+            UpdateCoopReposition(_coopP1Set != null ? _coopP1Set.RepositionPromptGroup : null, p1Bus);
+            UpdateCoopReposition(_coopP2Set != null ? _coopP2Set.RepositionPromptGroup : null, p2Bus);
+        }
+
+        private void UpdateCoopNextStop(
+            CoopPlayerSlot slot,
+            TMP_Text label,
+            Image border,
+            ref int lastIndex,
+            ref bool lastRequested,
+            ref int lastAnnounced)
+        {
+            if (_sessionController == null || _sessionController.Route == null)
+            {
+                return;
+            }
+
+            RouteDefinition route = _sessionController.Route;
+            bool inZone = _sessionController.IsPlayerInAnyStopZone(slot);
+            int index = inZone
+                ? _sessionController.GetPlayerCurrentStopIndex(slot)
+                : _sessionController.GetPlayerNextExpectedStopIndex(slot);
+
+            bool valid = index >= 0 && index < route.StopCount;
+            string code = valid ? route.GetStop(index).Id : "--";
+
+            if (label != null && index != lastIndex)
+            {
+                label.text = code;
+                lastIndex = index;
+            }
+
+            bool requested = _sessionController.IsPlayerStopRequestedActive(slot);
+            if (border != null && requested != lastRequested)
+            {
+                border.color = requested ? Theme.AlertRed : Theme.BorderGranite;
+                lastRequested = requested;
+            }
+
+            if (!inZone && valid && _isShiftActiveForAudio && index != lastAnnounced)
+            {
+                lastAnnounced = index;
+                PlayNextStopAnnouncementForSlot(slot, index, index == 0 ? 1.25f : 0.15f);
+            }
+        }
+
+        private void UpdateCoopReposition(CanvasGroup group, BusController bus)
+        {
+            if (group == null)
+            {
+                return;
+            }
+
+            bool isStuck = bus != null && bus.IsStuck;
+            if (isStuck)
+            {
+                if (!group.gameObject.activeSelf)
+                {
+                    group.gameObject.SetActive(true);
+                }
+
+                float t = (Mathf.Sin(Time.time * _promptPulseSpeed) + 1f) * 0.5f;
+                group.alpha = Mathf.Lerp(0.20f, 0.95f, t);
+            }
+            else if (group.gameObject.activeSelf)
+            {
+                group.alpha = 0f;
+                group.gameObject.SetActive(false);
+            }
+        }
+
+        private void InvalidateCoopCache()
+        {
+            _coopP1Set?.InvalidateCache();
+            _coopP2Set?.InvalidateCache();
+            _lastCoopNextStopP1 = int.MinValue;
+            _lastCoopNextStopP2 = int.MinValue;
+            _lastCoopStopRequestedP1 = false;
+            _lastCoopStopRequestedP2 = false;
+            _lastInfoRemainingStopsP2 = int.MinValue;
+        }
+
+        private TMP_Text CreateRuntimeLabel(
+            Transform parent,
+            string name,
+            float fontSize,
+            Color color)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+
+            TextMeshProUGUI label = go.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset font = ResolveHudFont();
+            if (font != null)
+            {
+                label.font = font;
+            }
+
+            label.fontSize = fontSize;
+            label.fontStyle = FontStyles.Bold;
+            label.color = color;
+            label.alignment = TextAlignmentOptions.Center;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            label.overflowMode = TextOverflowModes.Overflow;
+            label.raycastTarget = false;
+            return label;
+        }
+
+        private TMP_FontAsset ResolveHudFont()
+        {
+            CampusUiThemeAsset theme = Theme;
+            TMP_FontAsset font = theme != null ? theme.HeadingBoldFont : null;
+            if (font == null && _nextStopHeaderText != null)
+            {
+                font = _nextStopHeaderText.font;
+            }
+
+            return font;
+        }
+
+        private static void ApplyAnchoredTransform(
+            RectTransform rect,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 pivot,
+            Vector2 anchoredPosition,
+            float scale)
+        {
+            if (rect == null)
+            {
+                return;
+            }
+
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.pivot = pivot;
+            rect.anchoredPosition = anchoredPosition;
+            rect.localScale = new Vector3(scale, scale, 1f);
+        }
+
+        private Transform FindDeepChild(Transform root, string name)
+        {
+            if (root == null)
+            {
+                return null;
+            }
+
+            if (root.name == name)
+            {
+                return root;
+            }
+
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform found = FindDeepChild(root.GetChild(i), name);
+                if (found != null)
+                {
+                    return found;
+                }
+            }
+
+            return null;
+        }
+
+        private void InsertBeforeModals(GameObject target)
+        {
+            int index = GetFirstModalSiblingIndex();
+            if (index >= 0)
+            {
+                target.transform.SetSiblingIndex(index);
+            }
+        }
+
+        private int GetFirstModalSiblingIndex()
+        {
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                string childName = transform.GetChild(i).name;
+                if (childName == "Panel_ShiftSummary" ||
+                    childName == "Panel_PauseMenu" ||
+                    childName == "Panel_HelpModal" ||
+                    childName == "Panel_Countdown" ||
+                    childName == "Panel_StartCountdown")
+                {
+                    return i;
+                }
+            }
+
+            return -1;
         }
 
         private static string[] CreateSpeedStrings(int maxSpeed)
