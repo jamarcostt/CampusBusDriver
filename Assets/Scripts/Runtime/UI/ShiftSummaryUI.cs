@@ -1018,6 +1018,8 @@ namespace CampusBusDriver.Runtime.UI
 
             ShowSummary(evaluation, passengerSummary, tally, payload.Abandoned);
 
+            UpdateStarsVisual(payload.Abandoned ? 0 : payload.StarsEarned);
+
             if (_earningsValueText != null)
             {
                 double money = payload.Abandoned ? 0.0 : payload.EarnedMoney;

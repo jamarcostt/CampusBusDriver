@@ -271,7 +271,10 @@ namespace CampusBusDriver.Core.Coop.Lan
         ShiftFinished = 10,
 
         /// <summary>Baliza de descubrimiento.</summary>
-        DiscoveryBeacon = 11
+        DiscoveryBeacon = 11,
+
+        /// <summary>Evento de impacto de trafico.</summary>
+        TrafficImpact = 12
     }
 
     /// <summary>Tipo de evento de sesion cooperativa.</summary>
@@ -690,6 +693,100 @@ namespace CampusBusDriver.Core.Coop.Lan
             {
                 this.Vehicles = Vehicles;
             }
+        }
+    }
+
+    /// <summary>Evento de impacto contra un vehiculo de trafico.</summary>
+    public readonly struct LanTrafficImpactEvent
+    {
+        /// <summary>Indice del pool.</summary>
+        public byte PoolIndex { get; }
+
+        /// <summary>Indica si es un reempujon.</summary>
+        public bool IsRePush { get; }
+
+        /// <summary>Velocidad de impacto en metros por segundo.</summary>
+        public float ImpactSpeedMps { get; }
+
+        /// <summary>Normal de contacto X.</summary>
+        public float ContactNormalX { get; }
+
+        /// <summary>Normal de contacto Y.</summary>
+        public float ContactNormalY { get; }
+
+        /// <summary>Normal de contacto Z.</summary>
+        public float ContactNormalZ { get; }
+
+        /// <summary>Punto de contacto X.</summary>
+        public float ContactPointX { get; }
+
+        /// <summary>Punto de contacto Y.</summary>
+        public float ContactPointY { get; }
+
+        /// <summary>Punto de contacto Z.</summary>
+        public float ContactPointZ { get; }
+
+        /// <summary>Posicion del autobus X.</summary>
+        public float BusPosX { get; }
+
+        /// <summary>Posicion del autobus Y.</summary>
+        public float BusPosY { get; }
+
+        /// <summary>Posicion del autobus Z.</summary>
+        public float BusPosZ { get; }
+
+        /// <summary>Adelante del autobus X.</summary>
+        public float BusForwardX { get; }
+
+        /// <summary>Adelante del autobus Z.</summary>
+        public float BusForwardZ { get; }
+
+        /// <summary>Velocidad del autobus X.</summary>
+        public float BusVelX { get; }
+
+        /// <summary>Velocidad del autobus Y.</summary>
+        public float BusVelY { get; }
+
+        /// <summary>Velocidad del autobus Z.</summary>
+        public float BusVelZ { get; }
+
+        /// <summary>Crea el evento de impacto de trafico.</summary>
+        public LanTrafficImpactEvent(
+            byte PoolIndex,
+            bool IsRePush,
+            float ImpactSpeedMps,
+            float ContactNormalX,
+            float ContactNormalY,
+            float ContactNormalZ,
+            float ContactPointX,
+            float ContactPointY,
+            float ContactPointZ,
+            float BusPosX,
+            float BusPosY,
+            float BusPosZ,
+            float BusForwardX,
+            float BusForwardZ,
+            float BusVelX,
+            float BusVelY,
+            float BusVelZ)
+        {
+            this.PoolIndex = PoolIndex;
+            this.IsRePush = IsRePush;
+            this.ImpactSpeedMps = ImpactSpeedMps;
+            this.ContactNormalX = ContactNormalX;
+            this.ContactNormalY = ContactNormalY;
+            this.ContactNormalZ = ContactNormalZ;
+            this.ContactPointX = ContactPointX;
+            this.ContactPointY = ContactPointY;
+            this.ContactPointZ = ContactPointZ;
+            this.BusPosX = BusPosX;
+            this.BusPosY = BusPosY;
+            this.BusPosZ = BusPosZ;
+            this.BusForwardX = BusForwardX;
+            this.BusForwardZ = BusForwardZ;
+            this.BusVelX = BusVelX;
+            this.BusVelY = BusVelY;
+            this.BusVelZ = BusVelZ;
         }
     }
 

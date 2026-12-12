@@ -390,6 +390,373 @@ namespace CampusBusDriver.Tests.EditMode.Coop
         }
 
         // ------------------------------------------------------------------
+        // Abandono LAN en ambos roles
+        // ------------------------------------------------------------------
+
+        [Test]
+        public void LanAbandon_ByHostOrClient_ClearsRemotePauseOverlay_AndOpensSummaryOnBothPeers()
+        {
+            RunLanAbandonByHost();
+            ResetBetweenLanCases();
+            RunLanAbandonByClient();
+        }
+
+        private void RunLanAbandonByHost()
+        {
+            var clock = new ManualClock();
+            LanPlayerLoadoutDto hostLoadout = BuildLoadout(1, "PAINT_CAMPUS_GREEN", "ACC_NONE");
+            LanPlayerLoadoutDto guestLoadout = BuildLoadout(2, "PAINT_CAMPUS_GREEN", "ACC_NONE");
+            ConnectInMemoryPair(
+                clock,
+                out LanNetworkSessionManager hostNet,
+                out LanNetworkSessionManager clientNet,
+                hostLoadout,
+                guestLoadout);
+
+            CareerState clientCareer = CareerState.CreateNew("lan_abandon_host_client", "Client", baseSeed: 654);
+            int clientShiftBefore = clientCareer.Calendar.CurrentShiftNumber;
+            double clientWalletBefore = clientCareer.Economy.Wallet.Balance;
+
+            ShiftSessionController hostSession = CreateSession(
+                "AbandonByHost",
+                null,
+                null,
+                out _,
+                out _,
+                out _,
+                out _);
+            DrivingHUDController hostHud = CreateHud("AbandonByHostHud");
+            ShiftSummaryUI hostSummary = CreateLanAbandonSummary("AbandonByHostSummary", hostSession, out _);
+            PauseMenuController hostPause = CreateLanPauseRig("AbandonByHostPause", hostSession, hostSummary);
+
+            Assert.That(
+                hostSession.ActivateLanCooperativeMode(CoopPlayVariant.LanHost, hostNet.LobbyState, hostNet),
+                Is.True);
+
+            // Se ocultan las vistas del host para que el sincronizador del cliente enlace las suyas.
+            hostHud.gameObject.SetActive(false);
+            hostPause.gameObject.SetActive(false);
+            hostSummary.gameObject.SetActive(false);
+
+            ShiftSessionController clientSession = CreateSession(
+                "AbandonByHostClient",
+                clientCareer,
+                null,
+                out _,
+                out _,
+                out _,
+                out _);
+            DrivingHUDController clientHud = CreateHud("AbandonByHostClientHud");
+            ShiftSummaryUI clientSummary = CreateLanAbandonSummary(
+                "AbandonByHostClientSummary",
+                clientSession,
+                out TMP_Text clientStamp);
+            PauseMenuController clientPause = CreateLanPauseRig(
+                "AbandonByHostClientPause",
+                clientSession,
+                clientSummary);
+
+            Assert.That(
+                clientSession.ActivateLanCooperativeMode(CoopPlayVariant.LanClient, clientNet.LobbyState, clientNet),
+                Is.True);
+
+            hostHud.gameObject.SetActive(true);
+            hostPause.gameObject.SetActive(true);
+            hostSummary.gameObject.SetActive(true);
+
+            // Caso A: el host pausa y el cliente muestra la pausa remota.
+            hostPause.Pause();
+            clock.Now += 0.1;
+            clientNet.TickNetwork(clock.Now);
+
+            Assert.That(clientPause.IsRemoteLanPaused, Is.True);
+            Assert.That(clientPause.ActivePauseOwner, Is.EqualTo(CoopPlayerSlot.Player1));
+            Assert.That(clientHud.LanRemotePauseOverlay, Is.Not.Null);
+            Assert.That(clientHud.LanRemotePauseOverlay.activeSelf, Is.True);
+            Assert.That(clientHud.LanRemotePauseText.text, Is.EqualTo("Pausado por Jugador 1"));
+
+            // El host abandona: debe limpiar la pausa remota y abrir el resumen en el cliente.
+            hostPause.Abandon();
+            clock.Now += 0.1;
+            clientNet.TickNetwork(clock.Now);
+
+            Assert.That(clientPause.IsRemoteLanPaused, Is.False);
+            Assert.That(clientPause.IsPaused, Is.False);
+            Assert.That(clientPause.ActivePauseOwner, Is.Null);
+            Assert.That(clientHud.LanRemotePauseOverlay.activeSelf, Is.False);
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            Assert.That(clientSummary.IsVisible, Is.True,
+                "El cliente debe abrir el resumen autoritativo cuando el host abandona.");
+            Assert.That(clientStamp.text, Is.EqualTo("ABANDONADA"));
+            Assert.That(clientCareer.Calendar.CurrentShiftNumber, Is.EqualTo(clientShiftBefore));
+            Assert.That(clientCareer.Economy.Wallet.Balance, Is.EqualTo(clientWalletBefore).Within(1e-9));
+        }
+
+        private void RunLanAbandonByClient()
+        {
+            var clock = new ManualClock();
+            LanPlayerLoadoutDto hostLoadout = BuildLoadout(1, "PAINT_CAMPUS_GREEN", "ACC_NONE");
+            LanPlayerLoadoutDto guestLoadout = BuildLoadout(2, "PAINT_CAMPUS_GREEN", "ACC_NONE");
+            ConnectInMemoryPair(
+                clock,
+                out LanNetworkSessionManager hostNet,
+                out LanNetworkSessionManager clientNet,
+                hostLoadout,
+                guestLoadout);
+
+            CareerState clientCareer = CareerState.CreateNew("lan_abandon_client", "Client", baseSeed: 987);
+            int clientShiftBefore = clientCareer.Calendar.CurrentShiftNumber;
+            double clientWalletBefore = clientCareer.Economy.Wallet.Balance;
+
+            ShiftSessionController hostSession = CreateSession(
+                "AbandonByClientHost",
+                null,
+                null,
+                out _,
+                out _,
+                out _,
+                out _);
+            DrivingHUDController hostHud = CreateHud("AbandonByClientHostHud");
+            ShiftSummaryUI hostSummary = CreateLanAbandonSummary(
+                "AbandonByClientHostSummary",
+                hostSession,
+                out TMP_Text hostStamp);
+            PauseMenuController hostPause = CreateLanPauseRig(
+                "AbandonByClientHostPause",
+                hostSession,
+                hostSummary);
+
+            Assert.That(
+                hostSession.ActivateLanCooperativeMode(CoopPlayVariant.LanHost, hostNet.LobbyState, hostNet),
+                Is.True);
+
+            hostHud.gameObject.SetActive(false);
+            hostPause.gameObject.SetActive(false);
+            hostSummary.gameObject.SetActive(false);
+
+            ShiftSessionController clientSession = CreateSession(
+                "AbandonByClient",
+                clientCareer,
+                null,
+                out _,
+                out _,
+                out _,
+                out _);
+            DrivingHUDController clientHud = CreateHud("AbandonByClientHud");
+            ShiftSummaryUI clientSummary = CreateLanAbandonSummary(
+                "AbandonByClientSummary",
+                clientSession,
+                out TMP_Text clientStamp);
+            PauseMenuController clientPause = CreateLanPauseRig(
+                "AbandonByClientPause",
+                clientSession,
+                clientSummary);
+
+            Assert.That(
+                clientSession.ActivateLanCooperativeMode(CoopPlayVariant.LanClient, clientNet.LobbyState, clientNet),
+                Is.True);
+
+            hostHud.gameObject.SetActive(true);
+            hostPause.gameObject.SetActive(true);
+            hostSummary.gameObject.SetActive(true);
+
+            // Caso B: el cliente pausa y el host muestra la pausa remota.
+            clientPause.Pause();
+            clock.Now += 0.1;
+            hostNet.TickNetwork(clock.Now);
+
+            Assert.That(hostPause.IsRemoteLanPaused, Is.True);
+            Assert.That(hostPause.ActivePauseOwner, Is.EqualTo(CoopPlayerSlot.Player2));
+            Assert.That(hostHud.LanRemotePauseOverlay, Is.Not.Null);
+            Assert.That(hostHud.LanRemotePauseOverlay.activeSelf, Is.True);
+            Assert.That(hostHud.LanRemotePauseText.text, Is.EqualTo("Pausado por Jugador 2"));
+
+            // El cliente abandona: el host limpia la pausa, cierra la jornada y abre su resumen.
+            clientPause.Abandon();
+            clock.Now += 0.1;
+            hostNet.TickNetwork(clock.Now);
+            clock.Now += 0.1;
+            clientNet.TickNetwork(clock.Now);
+
+            Assert.That(hostPause.IsRemoteLanPaused, Is.False);
+            Assert.That(hostPause.IsPaused, Is.False);
+            Assert.That(hostHud.LanRemotePauseOverlay.activeSelf, Is.False);
+            Assert.That(hostSummary.IsVisible, Is.True,
+                "El host debe abrir el resumen cuando el cliente abandona.");
+            Assert.That(hostStamp.text, Is.EqualTo("ABANDONADA"));
+
+            Assert.That(clientSession.HasLanAuthoritativeFinish, Is.True);
+            Assert.That(clientSummary.IsVisible, Is.True,
+                "El cliente debe abrir el resumen autoritativo recibido del host.");
+            Assert.That(clientStamp.text, Is.EqualTo("ABANDONADA"));
+            Assert.That(clientCareer.Calendar.CurrentShiftNumber, Is.EqualTo(clientShiftBefore));
+            Assert.That(clientCareer.Economy.Wallet.Balance, Is.EqualTo(clientWalletBefore).Within(1e-9));
+        }
+
+        private void ResetBetweenLanCases()
+        {
+            for (int i = 0; i < _objects.Count; i++)
+            {
+                if (_objects[i] != null)
+                {
+                    _objects[i].SetActive(false);
+                }
+            }
+
+            Time.timeScale = 1f;
+            InputDeviceModeTracker.ResetForTest();
+            PauseMenuController.ResetClosedFrameForTest();
+            HelpPanelController.ResetClosedFrameForTest();
+        }
+
+        // ------------------------------------------------------------------
+        // Compactacion de la tarjeta de pausa LAN
+        // ------------------------------------------------------------------
+
+        [Test]
+        public void LanPauseMenu_CompactsCardHeightAndMovesAbandonButtonUp_WhenRestartHidden()
+        {
+            RectTransform cardRt;
+            Button restartButton;
+            Button abandonButton;
+            PauseMenuController controller = CreateLanPauseCompactionRig(
+                "LanPauseCompaction",
+                out cardRt,
+                out restartButton,
+                out abandonButton);
+
+            RectTransform abandonRt = abandonButton.GetComponent<RectTransform>();
+            float originalHeight = cardRt.sizeDelta.y;
+            float restartHeight = restartButton.GetComponent<RectTransform>().sizeDelta.y;
+            Vector2 abandonBefore = abandonRt.anchoredPosition;
+
+            controller.ConfigureLanPause(CoopPlayerSlot.Player1, null, null, null);
+
+            Assert.That(restartButton.gameObject.activeSelf, Is.False,
+                "El reinicio debe ocultarse en la pausa LAN.");
+
+            float expectedHeight = originalHeight - restartHeight;
+            Assert.That(cardRt.sizeDelta.y, Is.EqualTo(expectedHeight).Within(0.01f),
+                "La tarjeta debe reducir su altura exactamente el paso vertical liberado.");
+            Assert.That(abandonRt.anchoredPosition.y, Is.EqualTo(abandonBefore.y + restartHeight).Within(0.01f),
+                "El boton abandonar debe subir eliminando el hueco dejado por reiniciar.");
+        }
+
+        private PauseMenuController CreateLanPauseRig(
+            string name,
+            ShiftSessionController session,
+            ShiftSummaryUI summary)
+        {
+            var root = Track(new GameObject(name));
+            GameObject pausePanel = Track(new GameObject("Panel_PauseMenu", typeof(RectTransform)));
+            pausePanel.transform.SetParent(root.transform, false);
+            GameObject pauseCard = Track(new GameObject("Card_Pause", typeof(RectTransform)));
+            pauseCard.transform.SetParent(pausePanel.transform, false);
+            GameObject settingsPanel = Track(new GameObject("Panel_Settings", typeof(RectTransform)));
+            settingsPanel.transform.SetParent(root.transform, false);
+            settingsPanel.SetActive(false);
+
+            Button resumeButton = CreateButton("Btn_Resume", pauseCard.transform);
+            Button restartButton = CreateButton("Btn_Restart", pauseCard.transform);
+            Button abandonButton = CreateButton("Btn_Abandon", pauseCard.transform);
+
+            var controller = root.AddComponent<PauseMenuController>();
+            controller.SetReferences(session, pausePanel, resumeButton, restartButton, abandonButton, summary);
+            SetPrivateField(controller, "_pauseCardRoot", pauseCard);
+            SetPrivateField(controller, "_settingsPanel", settingsPanel);
+            return controller;
+        }
+
+        private ShiftSummaryUI CreateLanAbandonSummary(
+            string name,
+            ShiftSessionController session,
+            out TMP_Text statusStampText)
+        {
+            var summaryGo = Track(new GameObject(name));
+            ShiftSummaryUI summary = summaryGo.AddComponent<ShiftSummaryUI>();
+
+            GameObject panel = Track(new GameObject("Panel_" + name, typeof(RectTransform)));
+            panel.transform.SetParent(summaryGo.transform, false);
+            GameObject ticket = Track(new GameObject("Card_" + name, typeof(RectTransform)));
+            ticket.transform.SetParent(panel.transform, false);
+
+            TMP_Text titleText = CreateText("Text_Title", ticket.transform);
+            TMP_Text passengersText = CreateText("Text_Passengers", ticket.transform);
+            TMP_Text stressSummaryText = CreateText("Text_StressSummary", ticket.transform);
+            TMP_Text stressValueText = CreateText("Text_StressValue", ticket.transform);
+            TMP_Text redZoneValueText = CreateText("Text_RedZoneValue", ticket.transform);
+            TMP_Text coopBreakdownText = CreateText("Text_CoopBreakdown", ticket.transform);
+            TMP_Text earningsText = CreateText("Text_Earnings", ticket.transform);
+            statusStampText = CreateText("Text_StatusStamp", ticket.transform);
+
+            var continueGo = Track(new GameObject("Button_Continue", typeof(RectTransform), typeof(Image), typeof(Button)));
+            continueGo.transform.SetParent(panel.transform, false);
+            Button continueButton = continueGo.GetComponent<Button>();
+            continueButton.targetGraphic = continueGo.GetComponent<Image>();
+
+            summary.SetReferences(session, panel, titleText, passengersText, null, null, continueButton, null);
+            SetPrivateField(summary, "_stressSummaryText", stressSummaryText);
+            SetPrivateField(summary, "_stressValueText", stressValueText);
+            SetPrivateField(summary, "_redZoneValueText", redZoneValueText);
+            SetPrivateField(summary, "_coopBreakdownText", coopBreakdownText);
+            SetPrivateField(summary, "_earningsValueText", earningsText);
+            SetPrivateField(summary, "_statusStampText", statusStampText);
+            SetPrivateField(summary, "_continueSceneName", "LanAbandon_NonexistentScene");
+            panel.SetActive(false);
+            return summary;
+        }
+
+        private PauseMenuController CreateLanPauseCompactionRig(
+            string name,
+            out RectTransform cardRt,
+            out Button restartButton,
+            out Button abandonButton)
+        {
+            var root = Track(new GameObject(name, typeof(RectTransform)));
+            GameObject pausePanel = Track(new GameObject("Panel_PauseMenu", typeof(RectTransform)));
+            pausePanel.transform.SetParent(root.transform, false);
+
+            GameObject pauseCard = Track(new GameObject("Card_Pause", typeof(RectTransform)));
+            pauseCard.transform.SetParent(pausePanel.transform, false);
+            cardRt = pauseCard.GetComponent<RectTransform>();
+            cardRt.anchorMin = new Vector2(0.5f, 0.5f);
+            cardRt.anchorMax = new Vector2(0.5f, 0.5f);
+            cardRt.pivot = new Vector2(0.5f, 0.5f);
+            cardRt.sizeDelta = new Vector2(340f, 420f);
+            cardRt.anchoredPosition = Vector2.zero;
+
+            Button resumeButton = CreateVerticalButton("Btn_Resume", cardRt, new Vector2(0f, 120f));
+            CreateVerticalButton("Btn_Settings", cardRt, new Vector2(0f, 40f));
+            restartButton = CreateVerticalButton("Btn_Restart", cardRt, new Vector2(0f, -40f));
+            abandonButton = CreateVerticalButton("Btn_Abandon", cardRt, new Vector2(0f, -120f));
+
+            GameObject settingsPanel = Track(new GameObject("Panel_Settings", typeof(RectTransform)));
+            settingsPanel.transform.SetParent(root.transform, false);
+            settingsPanel.SetActive(false);
+
+            var controller = root.AddComponent<PauseMenuController>();
+            controller.SetReferences(null, pausePanel, resumeButton, restartButton, abandonButton, null);
+            SetPrivateField(controller, "_pauseCardRoot", pauseCard);
+            SetPrivateField(controller, "_settingsPanel", settingsPanel);
+            return controller;
+        }
+
+        private Button CreateVerticalButton(string name, Transform parent, Vector2 anchoredPosition)
+        {
+            var go = Track(new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button)));
+            go.transform.SetParent(parent, false);
+
+            RectTransform rect = go.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0.5f, 0.5f);
+            rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(220f, 60f);
+            rect.anchoredPosition = anchoredPosition;
+
+            return go.GetComponent<Button>();
+        }
+
+        // ------------------------------------------------------------------
         // Helpers de HUD, pausa y resumen
         // ------------------------------------------------------------------
 

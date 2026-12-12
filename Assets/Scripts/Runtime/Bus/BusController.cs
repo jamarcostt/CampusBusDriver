@@ -112,6 +112,11 @@ namespace CampusBusDriver.Runtime.Bus
         private bool _useSessionHornSubscription = true;
         private float _audioStereoPan;
         private bool _useNonSpatialCoopAudio;
+        private bool _isLanRemoteProximityAudio;
+        private float _lanEngineMinDistance = 5f;
+        private float _lanEngineMaxDistance = 45f;
+        private float _lanHornMinDistance = 6f;
+        private float _lanHornMaxDistance = 70f;
         private float _engineVolumeScale = 1f;
         private bool _wasAccelerating;
         private float _decelFeedbackTimer;
@@ -255,6 +260,9 @@ namespace CampusBusDriver.Runtime.Bus
 
         /// <summary>Indica si el audio cooperativo se reproduce sin espacialización.</summary>
         public bool UseNonSpatialCoopAudio => _useNonSpatialCoopAudio;
+
+        /// <summary>Indica si el autobús usa audio 3D de proximidad para un proxy remoto LAN.</summary>
+        public bool IsLanRemoteProximityAudio => _isLanRemoteProximityAudio;
 
         /// <summary>Indica si el limitador de velocidad electrónico está activo.</summary>
         public bool SpeedLimiterEnabled { get; set; } = true;
@@ -827,6 +835,7 @@ namespace CampusBusDriver.Runtime.Bus
         /// </summary>
         public void ConfigureCoopAudio(float stereoPan, bool useNonSpatialCoopMix, float engineVolumeScale = 0.78f)
         {
+            _isLanRemoteProximityAudio = false;
             _audioStereoPan = Mathf.Clamp(stereoPan, -1f, 1f);
             _useNonSpatialCoopAudio = useNonSpatialCoopMix;
             _engineVolumeScale = float.IsNaN(engineVolumeScale) || float.IsInfinity(engineVolumeScale)
@@ -835,10 +844,78 @@ namespace CampusBusDriver.Runtime.Bus
 
             EnsureAudioSources();
             ApplyCoopAudioToSources();
+            ApplyRolloffToSources(AudioRolloffMode.Logarithmic);
+        }
+
+        /// <summary>
+        /// Configura el audio 3D de proximidad del autobús remoto en red local.
+        /// </summary>
+        public void ConfigureLanRemoteProximityAudio(
+            float engineMinDistance = 5f,
+            float engineMaxDistance = 45f,
+            float hornMinDistance = 6f,
+            float hornMaxDistance = 70f)
+        {
+            _isLanRemoteProximityAudio = true;
+            _useNonSpatialCoopAudio = false;
+            _audioStereoPan = 0f;
+            _engineVolumeScale = 1f;
+            UseSessionHornSubscription = false;
+
+            _lanEngineMinDistance = Mathf.Max(0f, engineMinDistance);
+            _lanEngineMaxDistance = Mathf.Max(_lanEngineMinDistance, engineMaxDistance);
+            _lanHornMinDistance = Mathf.Max(0f, hornMinDistance);
+            _lanHornMaxDistance = Mathf.Max(_lanHornMinDistance, hornMaxDistance);
+
+            EnsureAudioSources();
+            ApplyLanRemoteProximityAudio();
+        }
+
+        private void ApplyLanRemoteProximityAudio()
+        {
+            if (!_isLanRemoteProximityAudio)
+            {
+                return;
+            }
+
+            ApplyProximitySource(_idleSource, _lanEngineMinDistance, _lanEngineMaxDistance);
+            ApplyProximitySource(_driveSource, _lanEngineMinDistance, _lanEngineMaxDistance);
+            ApplyProximitySource(_skidSource, _lanEngineMinDistance, _lanEngineMaxDistance);
+            ApplyProximitySource(_handbrakeSource, _lanEngineMinDistance, _lanEngineMaxDistance);
+            ApplyProximitySource(_hornSource, _lanHornMinDistance, _lanHornMaxDistance);
+        }
+
+        private static void ApplyProximitySource(AudioSource source, float minDistance, float maxDistance)
+        {
+            if (source == null)
+            {
+                return;
+            }
+
+            source.panStereo = 0f;
+            source.spatialBlend = 1f;
+            source.rolloffMode = AudioRolloffMode.Linear;
+            source.minDistance = minDistance;
+            source.maxDistance = maxDistance;
+        }
+
+        private void ApplyRolloffToSources(AudioRolloffMode mode)
+        {
+            if (_hornSource != null) _hornSource.rolloffMode = mode;
+            if (_idleSource != null) _idleSource.rolloffMode = mode;
+            if (_driveSource != null) _driveSource.rolloffMode = mode;
+            if (_skidSource != null) _skidSource.rolloffMode = mode;
+            if (_handbrakeSource != null) _handbrakeSource.rolloffMode = mode;
         }
 
         private void ApplyCoopAudioToSources()
         {
+            if (_isLanRemoteProximityAudio)
+            {
+                ApplyLanRemoteProximityAudio();
+                return;
+            }
+
             ApplyCoopAudioToSource(_hornSource, 0.35f);
             ApplyCoopAudioToSource(_idleSource, 0.5f);
             ApplyCoopAudioToSource(_driveSource, 0.5f);

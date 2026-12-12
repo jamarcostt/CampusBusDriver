@@ -235,6 +235,7 @@ namespace CampusBusDriver.Runtime.Session
         private bool _hasLanHudMirror;
         private bool _lanAuthoritativeFinish;
         private bool _hasLanAuthoritativeFinish;
+        private bool _shiftAbandonedEventRaised;
         private LanShiftSynchronizer _lanSynchronizer;
 
         /// <summary>Reloj de la jornada (horario configurable según turno).</summary>
@@ -703,6 +704,9 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Evento emitido al finalizar el horario de la jornada con el desglose de reputación.</summary>
         public event Action<ReputationEvaluation> OnShiftFinished;
 
+        /// <summary>Evento emitido una sola vez al abandonar la jornada.</summary>
+        public event Action OnShiftAbandoned;
+
         /// <summary>Evento emitido al subir pasajeros (índice de parada, resultado de subida).</summary>
         public event Action<int, BoardingResult> OnPassengersBoarded;
 
@@ -1060,7 +1064,11 @@ namespace CampusBusDriver.Runtime.Session
         }
 
         /// <summary>Registra en el host un incidente atribuido al jugador remoto.</summary>
-        public void RecordLanClientRemoteIncident(CoopPlayerSlot slot, int incidentKindInt, string details)
+        public void RecordLanClientRemoteIncident(
+            CoopPlayerSlot slot,
+            int incidentKindInt,
+            string details,
+            float impactSpeedKmh = 40f)
         {
             if (!IsShiftActive)
             {
@@ -1085,6 +1093,8 @@ namespace CampusBusDriver.Runtime.Session
             else if (kind == IncidentKind.Collision)
             {
                 state.StressMeter?.ApplyCollision();
+                CoopRig?.RemoteBus?.GetComponent<BusCollisionMonitor>()?.PlayRemoteCrashAudio(
+                    impactSpeedKmh > 0f ? impactSpeedKmh : 40f);
             }
         }
 
@@ -1590,7 +1600,10 @@ namespace CampusBusDriver.Runtime.Session
         }
 
         /// <summary>Registra una colision vehicular atribuida al jugador indicado.</summary>
-        public void RecordCollisionForPlayer(CoopPlayerSlot slot, string details = "Colision vehicular")
+        public void RecordCollisionForPlayer(
+            CoopPlayerSlot slot,
+            string details = "Colision vehicular",
+            float impactSpeedKmh = 40f)
         {
             if (IsLanMode && slot != LocalPlayerSlot)
             {
@@ -1599,7 +1612,7 @@ namespace CampusBusDriver.Runtime.Session
 
             if (IsLanClientMode && slot == LocalPlayerSlot)
             {
-                _lanSynchronizer?.ReportLocalIncident(IncidentKind.Collision, details);
+                _lanSynchronizer?.ReportLocalIncident(IncidentKind.Collision, details, impactSpeedKmh);
             }
 
             if (!IsShiftActive)
@@ -1617,6 +1630,22 @@ namespace CampusBusDriver.Runtime.Session
             _incidentLog?.Record(IncidentKind.Collision, stopIndex, details);
             state.StressMeter?.ApplyCollision();
             state.IncidentsCount++;
+
+            if (IsLanMode && slot == CoopPlayerSlot.Player1)
+            {
+                NotifyHostCollisionForRemoteAudio(impactSpeedKmh, details);
+            }
+        }
+
+        /// <summary>Envia al cliente el choque del jugador 1 para que reproduzca el audio remoto.</summary>
+        private void NotifyHostCollisionForRemoteAudio(float impactSpeedKmh, string details)
+        {
+            if (_lanSynchronizer == null || !IsLanMode)
+            {
+                return;
+            }
+
+            _lanSynchronizer.NotifyHostCollisionForRemoteAudio(impactSpeedKmh, details);
         }
 
         /// <summary>
@@ -1832,7 +1861,12 @@ namespace CampusBusDriver.Runtime.Session
         private void HandlePlayer2InputToggleSpeedLimiter() => ToggleSpeedLimiter(CoopPlayerSlot.Player2);
 
         private void HandlePlayer2ObstacleCollision(string details) =>
-            RecordCollisionForPlayer(CoopPlayerSlot.Player2, details);
+            RecordCollisionForPlayer(
+                CoopPlayerSlot.Player2,
+                details,
+                _player2State?.CollisionMonitor != null
+                    ? _player2State.CollisionMonitor.LastImpactSpeedKmh
+                    : 40f);
 
         private void HandleCoopStopWaveReplenished(CoopStopReplenishEvent replenishEvent) =>
             OnCoopStopWaveReplenished?.Invoke(replenishEvent);
@@ -2377,6 +2411,8 @@ namespace CampusBusDriver.Runtime.Session
         {
             UnsubscribeSubsystemEvents();
 
+            _shiftAbandonedEventRaised = false;
+
             if (profile != null)
             {
                 _tuningProfile = profile;
@@ -2741,6 +2777,7 @@ namespace CampusBusDriver.Runtime.Session
             if (IsCooperativeMode)
             {
                 AbandonCooperativeShift();
+                RaiseShiftAbandoned();
                 return;
             }
 
@@ -2779,6 +2816,20 @@ namespace CampusBusDriver.Runtime.Session
                     _careerManager.SaveActiveCareer();
                 }
             }
+
+            RaiseShiftAbandoned();
+        }
+
+        /// <summary>Dispara una sola vez el evento de jornada abandonada.</summary>
+        private void RaiseShiftAbandoned()
+        {
+            if (_shiftAbandonedEventRaised)
+            {
+                return;
+            }
+
+            _shiftAbandonedEventRaised = true;
+            OnShiftAbandoned?.Invoke();
         }
 
         /// <summary>
@@ -4198,7 +4249,10 @@ namespace CampusBusDriver.Runtime.Session
         {
             if (IsCooperativeMode)
             {
-                RecordCollisionForPlayer(CoopPlayerSlot.Player1, details);
+                RecordCollisionForPlayer(
+                    CoopPlayerSlot.Player1,
+                    details,
+                    _collisionMonitor != null ? _collisionMonitor.LastImpactSpeedKmh : 40f);
                 return;
             }
 

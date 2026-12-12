@@ -61,6 +61,9 @@ namespace CampusBusDriver.Runtime.Bus
         private bool _closeLatchPlayed;
         private float _audioStereoPan;
         private bool _useNonSpatialCoopAudio;
+        private bool _isLanRemoteProximityAudio;
+        private float _lanDoorMinDistance = 4f;
+        private float _lanDoorMaxDistance = 35f;
 
         private bool _isOpening;
         private bool _isRemoteProxy;
@@ -93,13 +96,30 @@ namespace CampusBusDriver.Runtime.Bus
         /// <summary>Indica si el audio cooperativo se reproduce sin espacialización.</summary>
         public bool UseNonSpatialCoopAudio => _useNonSpatialCoopAudio;
 
+        /// <summary>Indica si las puertas usan audio 3D de proximidad para un proxy remoto LAN.</summary>
+        public bool IsLanRemoteProximityAudio => _isLanRemoteProximityAudio;
+
         /// <summary>
         /// Configura el audio cooperativo de puertas con pan estéreo y mezcla sin espacialización.
         /// </summary>
         public void ConfigureCoopAudio(float stereoPan, bool useNonSpatialCoopMix)
         {
+            _isLanRemoteProximityAudio = false;
             _audioStereoPan = Mathf.Clamp(stereoPan, -1f, 1f);
             _useNonSpatialCoopAudio = useNonSpatialCoopMix;
+            ApplyAudioSettings(_doorAudioSource);
+            ApplyAudioSettings(_doorLatchAudioSource);
+        }
+
+        /// <summary>Configura el audio 3D de proximidad de las puertas del autobús remoto LAN.</summary>
+        public void ConfigureLanRemoteProximityAudio(float minDistance = 4f, float maxDistance = 35f)
+        {
+            _isLanRemoteProximityAudio = true;
+            _useNonSpatialCoopAudio = false;
+            _audioStereoPan = 0f;
+            _lanDoorMinDistance = Mathf.Max(0f, minDistance);
+            _lanDoorMaxDistance = Mathf.Max(_lanDoorMinDistance, maxDistance);
+            EnsureDoorAudioSources();
             ApplyAudioSettings(_doorAudioSource);
             ApplyAudioSettings(_doorLatchAudioSource);
         }
@@ -111,8 +131,37 @@ namespace CampusBusDriver.Runtime.Bus
                 return;
             }
 
+            if (_isLanRemoteProximityAudio)
+            {
+                source.panStereo = 0f;
+                source.spatialBlend = 1f;
+                source.rolloffMode = AudioRolloffMode.Linear;
+                source.minDistance = _lanDoorMinDistance;
+                source.maxDistance = _lanDoorMaxDistance;
+                return;
+            }
+
             source.panStereo = _audioStereoPan;
             source.spatialBlend = _useNonSpatialCoopAudio ? 0f : 0.35f;
+        }
+
+        private void EnsureDoorAudioSources()
+        {
+            if (_doorAudioSource == null && _doorClip != null)
+            {
+                _doorAudioSource = gameObject.AddComponent<AudioSource>();
+                _doorAudioSource.playOnAwake = false;
+                _doorAudioSource.loop = false;
+                ApplyAudioSettings(_doorAudioSource);
+            }
+
+            if (_doorLatchAudioSource == null && _doorCloseLatchClip != null)
+            {
+                _doorLatchAudioSource = gameObject.AddComponent<AudioSource>();
+                _doorLatchAudioSource.playOnAwake = false;
+                _doorLatchAudioSource.loop = false;
+                ApplyAudioSettings(_doorLatchAudioSource);
+            }
         }
 
         /// <summary>
@@ -133,17 +182,27 @@ namespace CampusBusDriver.Runtime.Bus
 
         /// <summary>
         /// Sincroniza el estado de apertura de puertas desde la red sin exigir que el autobus este detenido.
+        /// Reproduce el clip de apertura o cierre solo si el estado cambia.
         /// </summary>
         public void SetRemoteDoorsOpen(bool open)
         {
             if (open)
             {
+                if (AreDoorsOpen || (IsTransitioning && _isOpening))
+                {
+                    return;
+                }
+
                 OpenDoors();
+                return;
             }
-            else
+
+            if ((!AreDoorsOpen && !IsTransitioning) || (IsTransitioning && !_isOpening))
             {
-                CloseDoors();
+                return;
             }
+
+            CloseDoors();
         }
 
         /// <summary>Evento emitido cuando el estado final de las puertas cambia (true = abierta, false = cerrada).</summary>
@@ -419,10 +478,12 @@ namespace CampusBusDriver.Runtime.Bus
 
             if (_doorAudioSource == null)
             {
-                _doorAudioSource = gameObject.AddComponent<AudioSource>();
-                _doorAudioSource.playOnAwake = false;
-                _doorAudioSource.loop = false;
-                ApplyAudioSettings(_doorAudioSource);
+                EnsureDoorAudioSources();
+            }
+
+            if (_doorAudioSource == null)
+            {
+                return;
             }
 
             float targetWindow = isClosing && _doorCloseLatchClip != null
@@ -443,10 +504,12 @@ namespace CampusBusDriver.Runtime.Bus
 
             if (_doorLatchAudioSource == null)
             {
-                _doorLatchAudioSource = gameObject.AddComponent<AudioSource>();
-                _doorLatchAudioSource.playOnAwake = false;
-                _doorLatchAudioSource.loop = false;
-                ApplyAudioSettings(_doorLatchAudioSource);
+                EnsureDoorAudioSources();
+            }
+
+            if (_doorLatchAudioSource == null)
+            {
+                return;
             }
 
             _doorLatchAudioSource.pitch = 1f;

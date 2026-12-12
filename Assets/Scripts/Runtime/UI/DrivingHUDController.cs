@@ -262,6 +262,7 @@ namespace CampusBusDriver.Runtime.UI
         private float _lastAlarmTime = -1f;
         private bool _isShiftActiveForAudio;
         private int _lastAnnouncedNextStopIndex = -1;
+        private int _lastAnnouncedLanNextStopIndex = int.MinValue;
 
         // UI dirty-checking cache
         private bool _hasLastSpeed;
@@ -1024,6 +1025,7 @@ namespace CampusBusDriver.Runtime.UI
             _isShiftActiveForAudio = true;
             _lastClockWholeHour = Mathf.FloorToInt((float)(snapshot.ElapsedGameMinutes / 60.0));
             _lastAnnouncedNextStopIndex = -1;
+            _lastAnnouncedLanNextStopIndex = int.MinValue;
             StopClockTickTock();
             StopNextStopAnnouncement();
             PlayClockAlarm();
@@ -1190,17 +1192,24 @@ namespace CampusBusDriver.Runtime.UI
         /// </summary>
         public void PlayNextStopAnnouncementForSlot(CoopPlayerSlot slot, int stopIndex, float delaySeconds = 0.15f)
         {
+            bool isLan = _sessionController != null && _sessionController.IsLanMode;
+            if (isLan && slot != _sessionController.LocalPlayerSlot)
+            {
+                return;
+            }
+
             bool isCoop = _sessionController != null &&
                           _sessionController.ActivePlayMode == SessionPlayMode.Cooperative;
+            float panStereo = isLan ? 0f : (isCoop ? (slot == CoopPlayerSlot.Player2 ? 0.45f : -0.45f) : 0f);
 
-            if (slot == CoopPlayerSlot.Player2)
+            if (slot == CoopPlayerSlot.Player2 && !isLan)
             {
                 if (_paAudioSourceP2 == null)
                 {
                     _paAudioSourceP2 = CreatePaAudioSource();
                 }
 
-                PlayAnnouncementOnSource(_paAudioSourceP2, stopIndex, delaySeconds, isCoop ? 0.45f : 0f);
+                PlayAnnouncementOnSource(_paAudioSourceP2, stopIndex, delaySeconds, panStereo);
                 return;
             }
 
@@ -1209,7 +1218,7 @@ namespace CampusBusDriver.Runtime.UI
                 _paAudioSource = CreatePaAudioSource();
             }
 
-            PlayAnnouncementOnSource(_paAudioSource, stopIndex, delaySeconds, isCoop ? -0.45f : 0f);
+            PlayAnnouncementOnSource(_paAudioSource, stopIndex, delaySeconds, panStereo);
         }
 
         private AudioSource CreatePaAudioSource()
@@ -2486,6 +2495,7 @@ namespace CampusBusDriver.Runtime.UI
                 _lastNextStopHasRoute = false;
                 _lastCurrentStopIndex = int.MinValue;
                 _lastNextStopCompletedIndex = int.MinValue;
+                _lastAnnouncedLanNextStopIndex = int.MinValue;
                 return;
             }
 
@@ -2500,6 +2510,19 @@ namespace CampusBusDriver.Runtime.UI
                 _lastNextStopCompletedIndex == nextIndex)
             {
                 return;
+            }
+
+            if (!inZone && nextIndex >= 0 && nextIndex < route.StopCount)
+            {
+                if (_isShiftActiveForAudio && _lastAnnouncedLanNextStopIndex != nextIndex)
+                {
+                    _lastAnnouncedLanNextStopIndex = nextIndex;
+                    PlayNextStopAnnouncementForSlot(slot, nextIndex, nextIndex == 0 ? 1.25f : 0.15f);
+                }
+            }
+            else if (inZone)
+            {
+                _lastAnnouncedLanNextStopIndex = int.MinValue;
             }
 
             if (currentStop >= 0 && currentStop < route.StopCount)

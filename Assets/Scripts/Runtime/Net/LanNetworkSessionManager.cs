@@ -87,6 +87,9 @@ namespace CampusBusDriver.Runtime.Net
         /// <summary>Se dispara al recibir una instantanea del trafico.</summary>
         public event Action<LanTrafficSnapshotDatagram> OnTrafficSnapshotReceived;
 
+        /// <summary>Se dispara al recibir un evento de impacto sobre un vehiculo de trafico.</summary>
+        public event Action<LanTrafficImpactEvent> OnTrafficImpactReceived;
+
         /// <summary>Se dispara al recibir una sincronizacion del HUD.</summary>
         public event Action<LanHudSyncDatagram> OnHudSyncReceived;
 
@@ -319,6 +322,17 @@ namespace CampusBusDriver.Runtime.Net
         public void SendHudSync(LanHudSyncDatagram sync)
         {
             SendUnreliablePayload(LanPacketCodec.EncodeHudSync(sync));
+        }
+
+        /// <summary>Envia un evento de impacto de trafico por el canal fiable (TCP).</summary>
+        public void SendTrafficImpact(LanTrafficImpactEvent impact)
+        {
+            if (!_isActive)
+            {
+                return;
+            }
+
+            SendReliablePayload(LanPacketCodec.EncodeTrafficImpact(impact));
         }
 
         /// <summary>Envia un evento de sesion por el canal fiable.</summary>
@@ -590,6 +604,16 @@ namespace CampusBusDriver.Runtime.Net
                             out LanTrafficSnapshotDatagram snapshot))
                     {
                         OnTrafficSnapshotReceived?.Invoke(snapshot);
+                    }
+
+                    break;
+
+                case LanPacketKind.TrafficImpact:
+                    if (LanPacketCodec.TryDecodeTrafficImpact(
+                            packet.Payload,
+                            out LanTrafficImpactEvent impact))
+                    {
+                        OnTrafficImpactReceived?.Invoke(impact);
                     }
 
                     break;

@@ -1,6 +1,7 @@
 using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Coop.Lan;
 using CampusBusDriver.Core.Incidents;
+using CampusBusDriver.Core.Reputation;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Coop;
@@ -44,6 +45,7 @@ namespace CampusBusDriver.Runtime.Net
         private bool _localReadyForCountdown;
         private bool _remoteReadyForCountdown;
         private bool _countdownStarted;
+        private bool _shiftFinishedPacketSent;
         private float _readyResendTimer;
         private float _countdownElapsedSinceGo;
 
@@ -74,6 +76,7 @@ namespace CampusBusDriver.Runtime.Net
             _localReadyForCountdown = false;
             _remoteReadyForCountdown = false;
             _countdownStarted = false;
+            _shiftFinishedPacketSent = false;
             _readyResendTimer = 0f;
             _countdownElapsedSinceGo = 0f;
 
@@ -227,7 +230,7 @@ namespace CampusBusDriver.Runtime.Net
         }
 
         /// <summary>Registra en el host un incidente generado por el jugador local del cliente.</summary>
-        public void ReportLocalIncident(IncidentKind kind, string details)
+        public void ReportLocalIncident(IncidentKind kind, string details, float impactSpeedKmh = 0f)
         {
             if (_session == null || _net == null || !_session.IsLanMode)
             {
@@ -240,8 +243,27 @@ namespace CampusBusDriver.Runtime.Net
                 _session.LocalPlayerSlot,
                 (int)kind,
                 0,
-                0f,
+                impactSpeedKmh,
                 textArg));
+        }
+
+        /// <summary>Notifica al cliente el choque del jugador 1 del host para el audio remoto.</summary>
+        public void NotifyHostCollisionForRemoteAudio(float impactSpeedKmh, string details)
+        {
+            if (_session == null ||
+                _net == null ||
+                _session.ActiveCoopVariant != CoopPlayVariant.LanHost)
+            {
+                return;
+            }
+
+            _net.SendSessionEvent(new LanSessionEvent(
+                LanSessionEventKind.IncidentRecorded,
+                CoopPlayerSlot.Player1,
+                (int)IncidentKind.Collision,
+                0,
+                impactSpeedKmh,
+                details ?? string.Empty));
         }
 
         private void TryTriggerSynchronizedCountdownOnHost()
@@ -380,6 +402,26 @@ namespace CampusBusDriver.Runtime.Net
             _net.OnSessionEventReceived += HandleSessionEvent;
             _net.OnShiftFinishedReceived += HandleShiftFinished;
             _net.OnDisconnected += HandleDisconnected;
+            _net.OnTrafficImpactReceived += HandleTrafficImpactReceived;
+
+            if (_session != null)
+            {
+                _session.OnPlayerHornTriggered += HandleLocalPlayerHornTriggered;
+
+                if (_session.ActiveCoopVariant == CoopPlayVariant.LanHost)
+                {
+                    _session.OnShiftFinished += HandleHostShiftFinished;
+                    _session.OnShiftAbandoned += HandleHostShiftAbandoned;
+                }
+            }
+
+            if (_traffic != null &&
+                _session != null &&
+                _session.ActiveCoopVariant == CoopPlayVariant.LanClient)
+            {
+                _traffic.OnLanClientTrafficImpact += HandleLocalClientTrafficImpact;
+            }
+
             _subscribed = true;
         }
 
@@ -396,6 +438,20 @@ namespace CampusBusDriver.Runtime.Net
             _net.OnSessionEventReceived -= HandleSessionEvent;
             _net.OnShiftFinishedReceived -= HandleShiftFinished;
             _net.OnDisconnected -= HandleDisconnected;
+            _net.OnTrafficImpactReceived -= HandleTrafficImpactReceived;
+
+            if (_session != null)
+            {
+                _session.OnPlayerHornTriggered -= HandleLocalPlayerHornTriggered;
+                _session.OnShiftFinished -= HandleHostShiftFinished;
+                _session.OnShiftAbandoned -= HandleHostShiftAbandoned;
+            }
+
+            if (_traffic != null)
+            {
+                _traffic.OnLanClientTrafficImpact -= HandleLocalClientTrafficImpact;
+            }
+
             _subscribed = false;
         }
 
@@ -457,13 +513,7 @@ namespace CampusBusDriver.Runtime.Net
                     break;
 
                 case LanSessionEventKind.IncidentRecorded:
-                    if (isHost)
-                    {
-                        _session.RecordLanClientRemoteIncident(
-                            sessionEvent.ActorSlot,
-                            sessionEvent.IntArg1,
-                            sessionEvent.TextArg);
-                    }
+                    HandleIncidentRecorded(sessionEvent, isHost);
                     break;
 
                 case LanSessionEventKind.PauseRequested:
@@ -479,7 +529,17 @@ namespace CampusBusDriver.Runtime.Net
                 case LanSessionEventKind.ShiftAbandoned:
                     if (isHost)
                     {
+                        _pause?.ApplyRemoteLanResume();
+                        _pause?.ForceCloseLocalPausePanelForLanFinish();
+                        _hud?.HideLanRemotePauseOverlay();
+                        _hud?.HideLanWaitingForStartOverlay();
                         _session.AbandonShift();
+                        _summary?.ShowSummaryForAbandonment();
+                    }
+                    else
+                    {
+                        _pause?.ApplyRemoteLanResume();
+                        _hud?.HideLanRemotePauseOverlay();
                     }
                     break;
 
@@ -529,25 +589,117 @@ namespace CampusBusDriver.Runtime.Net
 
         private void HandleHornEvent(LanSessionEvent sessionEvent, bool isHost)
         {
-            BusController remoteBus = _session.CoopRig != null ? _session.CoopRig.RemoteBus : null;
-            remoteBus?.PlayHornAudio();
-
-            if (!isHost || remoteBus == null)
+            if (_session == null || sessionEvent.ActorSlot == _session.LocalPlayerSlot)
             {
                 return;
             }
 
-            _session.TryTriggerHorn(sessionEvent.ActorSlot);
+            BusController remoteBus = _session.CoopRig != null ? _session.CoopRig.RemoteBus : null;
+            remoteBus?.PlayHornAudio();
 
-            if (_traffic != null)
+            if (!isHost || remoteBus == null || _traffic == null)
             {
-                Transform busTransform = remoteBus.transform;
-                _traffic.HandleBusHornAt(
-                    busTransform.position,
-                    busTransform.forward,
-                    remoteBus.CurrentSpeedKmh / 3.6f,
-                    _session.HornUpgradeLevel);
+                return;
             }
+
+            Transform busTransform = remoteBus.transform;
+            _traffic.HandleBusHornAt(
+                busTransform.position,
+                busTransform.forward,
+                remoteBus.CurrentSpeedKmh / 3.6f,
+                _session.HornUpgradeLevel);
+        }
+
+        private void HandleLocalPlayerHornTriggered(CoopPlayerSlot slot, BusController bus)
+        {
+            if (_session == null || slot != _session.LocalPlayerSlot)
+            {
+                return;
+            }
+
+            SendSessionEvent(LanSessionEventKind.HornTriggered);
+        }
+
+        private void HandleIncidentRecorded(LanSessionEvent sessionEvent, bool isHost)
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            if (isHost)
+            {
+                _session.RecordLanClientRemoteIncident(
+                    sessionEvent.ActorSlot,
+                    sessionEvent.IntArg1,
+                    sessionEvent.TextArg,
+                    sessionEvent.FloatArg);
+                return;
+            }
+
+            if ((IncidentKind)sessionEvent.IntArg1 != IncidentKind.Collision ||
+                sessionEvent.ActorSlot == _session.LocalPlayerSlot)
+            {
+                return;
+            }
+
+            _session.CoopRig?.RemoteBus?.GetComponent<BusCollisionMonitor>()?.PlayRemoteCrashAudio(
+                Mathf.Max(sessionEvent.FloatArg, 40f));
+        }
+
+        private void HandleTrafficImpactReceived(LanTrafficImpactEvent impact)
+        {
+            if (_session == null || _session.ActiveCoopVariant != CoopPlayVariant.LanHost)
+            {
+                return;
+            }
+
+            _traffic?.ApplyLanClientTrafficImpact(impact);
+        }
+
+        private void HandleLocalClientTrafficImpact(LanTrafficImpactEvent impact)
+        {
+            _net?.SendTrafficImpact(impact);
+        }
+
+        private void HandleHostShiftFinished(ReputationEvaluation evaluation)
+        {
+            SendShiftFinishedOnce(abandoned: false);
+        }
+
+        private void HandleHostShiftAbandoned()
+        {
+            SendShiftFinishedOnce(abandoned: true);
+        }
+
+        private void SendShiftFinishedOnce(bool abandoned)
+        {
+            if (_shiftFinishedPacketSent || _net == null || _session == null)
+            {
+                return;
+            }
+
+            _shiftFinishedPacketSent = true;
+
+            CoopShiftBreakdown breakdown = _session.HasCoopBreakdown
+                ? _session.LastCoopBreakdown
+                : default;
+
+            int earnedMoney = 0;
+            if (!abandoned && _session.HasEarningsResult)
+            {
+                earnedMoney = Mathf.RoundToInt((float)_session.LastEarningsResult.TotalEarnings);
+            }
+
+            _net.SendShiftFinished(new LanShiftFinishedPayload(
+                abandoned,
+                !abandoned,
+                earnedMoney,
+                abandoned ? 0 : _session.LastShiftStarsEarned,
+                _session.CurrentReputation,
+                _session.GetEffectiveFinalStress(),
+                _session.GetEffectiveRedZoneStressSeconds(),
+                breakdown));
         }
 
         private void HandleBusRepositionedEvent(bool isHost)
@@ -571,6 +723,11 @@ namespace CampusBusDriver.Runtime.Net
                 return;
             }
 
+            _pause?.ApplyRemoteLanResume();
+            _pause?.ForceCloseLocalPausePanelForLanFinish();
+            _hud?.HideLanRemotePauseOverlay();
+            _hud?.HideLanWaitingForStartOverlay();
+
             _session.ApplyLanAuthoritativeShiftFinished(payload);
             _summary?.ShowLanClientSummary(payload);
         }
@@ -584,6 +741,17 @@ namespace CampusBusDriver.Runtime.Net
                 return;
             }
 
+            _pause?.ApplyRemoteLanResume();
+            _pause?.ForceCloseLocalPausePanelForLanFinish();
+
+            if (_hud == null)
+            {
+                _hud = FindAnyObjectByType<DrivingHUDController>();
+            }
+
+            _hud?.HideLanRemotePauseOverlay();
+            _hud?.HideLanWaitingForStartOverlay();
+
             Time.timeScale = 0f;
 
             CameraFollow localCamera = _session.CameraFollow;
@@ -593,13 +761,7 @@ namespace CampusBusDriver.Runtime.Net
                 localCamera.RecenterSmooth();
             }
 
-            if (_hud == null)
-            {
-                _hud = FindAnyObjectByType<DrivingHUDController>();
-            }
-
             bool isHost = _session.ActiveCoopVariant == CoopPlayVariant.LanHost;
-            _hud?.HideLanWaitingForStartOverlay();
             _hud?.ShowLanDisconnectOverlay(isHost, ReturnToMenuAfterDisconnect);
         }
 

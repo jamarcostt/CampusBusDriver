@@ -254,14 +254,6 @@ namespace CampusBusDriver.Runtime.Coop
                 }
             }
 
-            player1Bus.ConfigureCoopAudio(0f, false, 1f);
-            session.DoorController?.ConfigureCoopAudio(0f, false);
-            session.CollisionMonitor?.ConfigureCoopAudio(0f, false);
-
-            _player2Bus.ConfigureCoopAudio(0f, false, 1f);
-            _player2DoorController?.ConfigureCoopAudio(0f, false);
-            _player2CollisionMonitor?.ConfigureCoopAudio(0f, false);
-
             if (variant == CoopPlayVariant.LanHost)
             {
                 LocalPlayerSlot = CoopPlayerSlot.Player1;
@@ -310,9 +302,58 @@ namespace CampusBusDriver.Runtime.Coop
                     lobbyState.HostLoadout);
             }
 
+            ConfigureLanAudioForVariant(variant, player1Bus, session);
+
             _isCooperative = true;
             ActiveVariant = variant;
             return true;
+        }
+
+        private void ConfigureLanAudioForVariant(
+            CoopPlayVariant variant,
+            BusController player1Bus,
+            ShiftSessionController session)
+        {
+            BusController localBus;
+            BusController remoteBus;
+            BusDoorController localDoor;
+            BusDoorController remoteDoor;
+            BusCollisionMonitor localCollision;
+            BusCollisionMonitor remoteCollision;
+
+            if (variant == CoopPlayVariant.LanHost)
+            {
+                localBus = player1Bus;
+                remoteBus = _player2Bus;
+                localDoor = session.DoorController;
+                remoteDoor = _player2DoorController;
+                localCollision = session.CollisionMonitor;
+                remoteCollision = _player2CollisionMonitor;
+            }
+            else
+            {
+                localBus = _player2Bus;
+                remoteBus = player1Bus;
+                localDoor = _player2DoorController;
+                remoteDoor = session.DoorController;
+                localCollision = _player2CollisionMonitor;
+                remoteCollision = session.CollisionMonitor;
+            }
+
+            if (localBus != null)
+            {
+                localBus.ConfigureCoopAudio(0f, false, 1f);
+                localBus.UseSessionHornSubscription = true;
+            }
+
+            localDoor?.ConfigureCoopAudio(0f, false);
+            localCollision?.SetRemoteProxyMode(false);
+            localCollision?.ConfigureCoopAudio(0f, false);
+
+            remoteBus?.ConfigureLanRemoteProximityAudio();
+            remoteDoor?.ConfigureLanRemoteProximityAudio();
+            remoteCollision?.SetRemoteProxyMode(true);
+            remoteCollision?.ConfigureLanRemoteProximityAudio();
         }
 
         private void SpawnLanPlayer2(BusController player1Bus)

@@ -45,6 +45,7 @@ namespace CampusBusDriver.Runtime.Traffic
         public const float LanSmoothingSeconds = 0.10f;
         public const float LanMaxExtrapolationSeconds = 0.22f;
         public const float LanSnapDistanceSq = 144f;
+        public const float LanLocalImpactGraceSeconds = 0.55f;
         public static readonly Vector3 CenterOfMassOffset = new Vector3(0f, 0.35f, 0f);
         public static readonly Vector3 DrivingColliderCenter = new Vector3(0f, 0.80f, 0f);
         public static readonly Vector3 DrivingColliderSize = new Vector3(1.76f, 1.26f, 4.30f);
@@ -77,10 +78,25 @@ namespace CampusBusDriver.Runtime.Traffic
         private bool _lanDisabled;
         private TrafficTurnSignal _lanSignal;
 
+        private int _lanPoolIndex = -1;
+        private bool _isLanReplicatedClientAgent;
+        private bool _isInLanLocalImpactGrace;
+        private float _lanLocalImpactGraceRemaining;
+        private Action<LanTrafficImpactEvent> _onLanClientImpactDetected;
+
         public TrafficVehicleState State { get; } = new TrafficVehicleState();
         public Rigidbody Rigidbody => EnsureComponents() ? _rigidbody : null;
         public BoxCollider BoxCollider => EnsureComponents() ? _boxCollider : null;
         public TrafficSedanVisual Visual => EnsureComponents() ? _visual : null;
+
+        /// <summary>Indice del pool LAN asignado por el host (-1 si no aplica).</summary>
+        public int LanPoolIndex => _lanPoolIndex;
+
+        /// <summary>Indica si el agente es un proxy replicado en el cliente LAN.</summary>
+        public bool IsLanReplicatedClientAgent => _isLanReplicatedClientAgent;
+
+        /// <summary>Indica si el agente esta resolviendo localmente un impacto reciente.</summary>
+        public bool IsInLanLocalImpactGrace => _isInLanLocalImpactGrace;
 
         public event Action<TrafficVehicleAgent> OnVehicleDisabledByCollision;
 
@@ -88,6 +104,18 @@ namespace CampusBusDriver.Runtime.Traffic
         {
             EnsureComponents();
             ConfigureRigidbodyDefaults();
+        }
+
+        /// <summary>
+        /// Marca el agente como proxy replicado del cliente y registra el canal de impactos.
+        /// </summary>
+        public void ConfigureLanClientReplicationIdentity(
+            int poolIndex,
+            Action<LanTrafficImpactEvent> onImpactDetected)
+        {
+            _lanPoolIndex = poolIndex;
+            _onLanClientImpactDetected = onImpactDetected;
+            _isLanReplicatedClientAgent = true;
         }
 
         /// <summary>
@@ -216,6 +244,12 @@ namespace CampusBusDriver.Runtime.Traffic
             _lanDisabled = false;
             _lanSignal = TrafficTurnSignal.None;
 
+            _isInLanLocalImpactGrace = false;
+            _lanLocalImpactGraceRemaining = 0f;
+            _isLanReplicatedClientAgent = false;
+            _lanPoolIndex = -1;
+            _onLanClientImpactDetected = null;
+
             if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDriving, out int drivingLayer))
             {
                 TrafficLayerNames.SetLayerRecursively(gameObject, drivingLayer);
@@ -270,10 +304,23 @@ namespace CampusBusDriver.Runtime.Traffic
                 ? TrafficAgentMode.DisabledByCollision
                 : TrafficAgentMode.Driving;
 
+            if (_isInLanLocalImpactGrace && !disabled)
+            {
+                return;
+            }
+
+            if (disabled)
+            {
+                _isInLanLocalImpactGrace = false;
+                _lanLocalImpactGraceRemaining = 0f;
+            }
+
             if (_rigidbody != null)
             {
-                _rigidbody.isKinematic = true;
-                _rigidbody.useGravity = false;
+                _rigidbody.isKinematic = false;
+                _rigidbody.useGravity = disabled;
+                _rigidbody.mass = SedanMassKg;
+                _rigidbody.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
                 _rigidbody.interpolation = RigidbodyInterpolation.Interpolate;
             }
 
@@ -292,11 +339,16 @@ namespace CampusBusDriver.Runtime.Traffic
 
             if (shouldSnap)
             {
-                transform.SetPositionAndRotation(targetPosition, targetRotation);
                 if (_rigidbody != null)
                 {
                     _rigidbody.position = targetPosition;
                     _rigidbody.rotation = targetRotation;
+                    _rigidbody.linearVelocity = Vector3.zero;
+                    _rigidbody.angularVelocity = Vector3.zero;
+                }
+                else
+                {
+                    transform.SetPositionAndRotation(targetPosition, targetRotation);
                 }
             }
 
@@ -323,6 +375,32 @@ namespace CampusBusDriver.Runtime.Traffic
 
             float dt = fixedDeltaTime > 0f ? fixedDeltaTime : Time.fixedDeltaTime;
 
+            if (_isInLanLocalImpactGrace)
+            {
+                _lanLocalImpactGraceRemaining = Mathf.Max(0f, _lanLocalImpactGraceRemaining - dt);
+                if (_lanLocalImpactGraceRemaining <= 0f)
+                {
+                    _isInLanLocalImpactGrace = false;
+                }
+
+                if (_rigidbody != null)
+                {
+                    _rigidbody.isKinematic = false;
+                    _rigidbody.useGravity = _lanDisabled;
+                }
+
+                SyncStateFromTransform();
+                _visual?.UpdateVisuals(
+                    _rigidbody != null ? _rigidbody.linearVelocity.magnitude : State.CurrentSpeedMps,
+                    0f,
+                    true,
+                    TrafficTurnSignal.Hazard,
+                    TrafficLodTier.Near,
+                    dt,
+                    0f);
+                return;
+            }
+
             Vector3 targetPosition = _lanTargetPosition;
             if (!_lanDisabled &&
                 _lanTargetSpeedMps > 0.25f &&
@@ -336,24 +414,40 @@ namespace CampusBusDriver.Runtime.Traffic
                 }
             }
 
-            Vector3 currentPosition = _rigidbody != null ? _rigidbody.position : transform.position;
-            Quaternion currentRotation = _rigidbody != null ? _rigidbody.rotation : transform.rotation;
-            float alpha = dt > 0f ? 1f - Mathf.Exp(-dt / LanSmoothingSeconds) : 1f;
-            Vector3 nextPosition = Vector3.Lerp(currentPosition, targetPosition, alpha);
-            Quaternion nextRotation = Quaternion.Slerp(currentRotation, _lanTargetRotation, alpha);
-
-            if (_rigidbody != null && Application.isPlaying)
+            bool usePhysics = Application.isPlaying && _rigidbody != null && !_rigidbody.isKinematic;
+            if (usePhysics)
             {
-                _rigidbody.MovePosition(nextPosition);
-                _rigidbody.MoveRotation(nextRotation);
+                float safeDt = Mathf.Max(dt, 0.10f);
+                Vector3 toTarget = targetPosition - _rigidbody.position;
+                toTarget.y = 0f;
+                float maxVelocity = Mathf.Max(30f, _lanTargetSpeedMps * 2.5f + 12f);
+                Vector3 velocity = Vector3.ClampMagnitude(toTarget / safeDt, maxVelocity);
+                _rigidbody.linearVelocity = _lanDisabled
+                    ? new Vector3(velocity.x, _rigidbody.linearVelocity.y, velocity.z)
+                    : new Vector3(velocity.x, 0f, velocity.z);
+                _rigidbody.angularVelocity *= 0.5f;
+
+                float rotationAlpha = dt > 0f
+                    ? Mathf.Clamp01(dt / Mathf.Max(LanSmoothingSeconds, 1e-4f))
+                    : 1f;
+                _rigidbody.MoveRotation(Quaternion.Slerp(_rigidbody.rotation, _lanTargetRotation, rotationAlpha));
+            }
+            else if (Application.isPlaying)
+            {
+                float rotationAlpha = dt > 0f
+                    ? Mathf.Clamp01(dt / Mathf.Max(LanSmoothingSeconds, 1e-4f))
+                    : 1f;
+                Quaternion nextRotation = Quaternion.Slerp(transform.rotation, _lanTargetRotation, rotationAlpha);
+                transform.SetPositionAndRotation(targetPosition, nextRotation);
             }
             else
             {
-                transform.SetPositionAndRotation(nextPosition, nextRotation);
+                transform.SetPositionAndRotation(targetPosition, _lanTargetRotation);
             }
 
             Vector3 forward = _lanTargetRotation * Vector3.forward;
-            State.Position = new TrafficPoint3(nextPosition.x, nextPosition.y, nextPosition.z);
+            Vector3 currentPosition = _rigidbody != null ? _rigidbody.position : transform.position;
+            State.Position = new TrafficPoint3(currentPosition.x, currentPosition.y, currentPosition.z);
             State.ForwardXZ = new TrafficPoint3(forward.x, 0f, forward.z);
             State.CurrentSpeedMps = _lanTargetSpeedMps;
             State.PhysicalSpeedMps = _lanTargetSpeedMps;
@@ -858,29 +952,26 @@ namespace CampusBusDriver.Runtime.Traffic
                 return;
             }
 
-            int contactCount = collision.contactCount;
-            Vector3 avgNormal = Vector3.zero;
-            Vector3 avgPoint = Vector3.zero;
-            if (contactCount > 0)
+            BusController bus = collision.collider.GetComponentInParent<BusController>();
+
+            if (!_isLanReplicatedClientAgent)
             {
-                for (int i = 0; i < contactCount; i++)
+                if (bus != null && bus.IsRemoteProxy)
                 {
-                    ContactPoint cp = collision.GetContact(i);
-                    avgNormal += cp.normal;
-                    avgPoint += cp.point;
+                    return;
                 }
 
-                avgNormal /= contactCount;
-                avgPoint /= contactCount;
-            }
-            else
-            {
-                avgNormal = transform.position - collision.transform.position;
-                avgPoint = transform.position;
+                HandleLocalCollision(collision, bus);
+                return;
             }
 
-            float impactSpeed = collision.relativeVelocity.magnitude;
-            BusController bus = collision.collider.GetComponentInParent<BusController>();
+            HandleLanClientReplicatedCollision(collision, bus);
+        }
+
+        private void HandleLocalCollision(Collision collision, BusController bus)
+        {
+            ComputeContact(collision, out Vector3 avgNormal, out Vector3 avgPoint, out float impactSpeed);
+            int contactCount = collision.contactCount;
             bool isBusImpact = bus != null ||
                                string.Equals(collision.gameObject.name, "CampusBus", StringComparison.OrdinalIgnoreCase);
 
@@ -902,16 +993,7 @@ namespace CampusBusDriver.Runtime.Traffic
 
             if (isBusImpact && impactSpeed >= DisableImpactMinSpeedMps)
             {
-                float maxNormalImpact = 0f;
-                for (int i = 0; i < contactCount; i++)
-                {
-                    float normalImpact = Mathf.Abs(Vector3.Dot(collision.relativeVelocity, collision.GetContact(i).normal));
-                    if (normalImpact > maxNormalImpact)
-                    {
-                        maxNormalImpact = normalImpact;
-                    }
-                }
-
+                float maxNormalImpact = GetMaxNormalImpact(collision, contactCount);
                 if (maxNormalImpact >= 0.9f || impactSpeed >= 2.2f)
                 {
                     TriggerDisabledByCollision(impactSpeed, avgNormal, avgPoint, busPos, busFwdXZ, busVel);
@@ -935,6 +1017,201 @@ namespace CampusBusDriver.Runtime.Traffic
                     otherAgent.transform.forward,
                     otherVel);
             }
+        }
+
+        private void HandleLanClientReplicatedCollision(Collision collision, BusController bus)
+        {
+            if (bus == null || bus.IsRemoteProxy || LanPoolIndex < 0)
+            {
+                return;
+            }
+
+            ComputeContact(collision, out Vector3 avgNormal, out Vector3 avgPoint, out float impactSpeed);
+            int contactCount = collision.contactCount;
+            Vector3 busPos = bus.transform.position;
+            Vector3 busFwdXZ = bus.transform.forward;
+            Vector3 busVel = bus.Rigidbody != null
+                ? bus.Rigidbody.linearVelocity
+                : (collision.rigidbody != null ? collision.rigidbody.linearVelocity : Vector3.zero);
+
+            if (State.Mode == TrafficAgentMode.DisabledByCollision)
+            {
+                bool rePushed = TryApplyDisabledRePush(
+                    impactSpeed,
+                    avgNormal,
+                    avgPoint,
+                    busPos,
+                    busFwdXZ,
+                    busVel,
+                    Time.time);
+                if (rePushed)
+                {
+                    EnterLanLocalImpactGrace();
+                    EmitLanClientImpact(true, impactSpeed, avgNormal, avgPoint, busPos, busFwdXZ, busVel);
+                }
+
+                return;
+            }
+
+            if (impactSpeed >= DisableImpactMinSpeedMps)
+            {
+                float maxNormalImpact = GetMaxNormalImpact(collision, contactCount);
+                if (maxNormalImpact >= 0.9f || impactSpeed >= 2.2f)
+                {
+                    TriggerDisabledByCollisionFromData(
+                        impactSpeed,
+                        avgNormal,
+                        avgPoint,
+                        busPos,
+                        busFwdXZ,
+                        busVel);
+                    EnterLanLocalImpactGrace();
+                    EmitLanClientImpact(false, impactSpeed, avgNormal, avgPoint, busPos, busFwdXZ, busVel);
+                }
+            }
+        }
+
+        private void ComputeContact(
+            Collision collision,
+            out Vector3 avgNormal,
+            out Vector3 avgPoint,
+            out float impactSpeed)
+        {
+            int contactCount = collision.contactCount;
+            avgNormal = Vector3.zero;
+            avgPoint = Vector3.zero;
+            if (contactCount > 0)
+            {
+                for (int i = 0; i < contactCount; i++)
+                {
+                    ContactPoint cp = collision.GetContact(i);
+                    avgNormal += cp.normal;
+                    avgPoint += cp.point;
+                }
+
+                avgNormal /= contactCount;
+                avgPoint /= contactCount;
+            }
+            else
+            {
+                avgNormal = transform.position - collision.transform.position;
+                avgPoint = transform.position;
+            }
+
+            impactSpeed = collision.relativeVelocity.magnitude;
+        }
+
+        private static float GetMaxNormalImpact(Collision collision, int contactCount)
+        {
+            float maxNormalImpact = 0f;
+            for (int i = 0; i < contactCount; i++)
+            {
+                float normalImpact = Mathf.Abs(Vector3.Dot(collision.relativeVelocity, collision.GetContact(i).normal));
+                if (normalImpact > maxNormalImpact)
+                {
+                    maxNormalImpact = normalImpact;
+                }
+            }
+
+            return maxNormalImpact;
+        }
+
+        /// <summary>Aplica localmente en el host un impacto detectado por el cliente.</summary>
+        public void ApplyLanClientImpactOnHost(LanTrafficImpactEvent impact)
+        {
+            if (State.Mode == TrafficAgentMode.Inactive)
+            {
+                return;
+            }
+
+            EnsureComponents();
+
+            Vector3 contactNormal = new Vector3(impact.ContactNormalX, impact.ContactNormalY, impact.ContactNormalZ);
+            Vector3 contactPoint = new Vector3(impact.ContactPointX, impact.ContactPointY, impact.ContactPointZ);
+            Vector3 busPos = new Vector3(impact.BusPosX, impact.BusPosY, impact.BusPosZ);
+            Vector3 busFwd = new Vector3(impact.BusForwardX, 0f, impact.BusForwardZ);
+            Vector3 busVel = new Vector3(impact.BusVelX, impact.BusVelY, impact.BusVelZ);
+
+            if (impact.IsRePush || State.Mode == TrafficAgentMode.DisabledByCollision)
+            {
+                TryApplyDisabledRePush(
+                    impact.ImpactSpeedMps,
+                    contactNormal,
+                    contactPoint,
+                    busPos,
+                    busFwd,
+                    busVel,
+                    Time.time);
+                return;
+            }
+
+            if (impact.ImpactSpeedMps >= DisableImpactMinSpeedMps)
+            {
+                TriggerDisabledByCollisionFromData(
+                    impact.ImpactSpeedMps,
+                    contactNormal,
+                    contactPoint,
+                    busPos,
+                    busFwd,
+                    busVel);
+            }
+        }
+
+        private void TriggerDisabledByCollisionFromData(
+            float impactSpeedMps,
+            Vector3 contactNormal,
+            Vector3 contactPoint,
+            Vector3 busPosition,
+            Vector3 busForwardXZ,
+            Vector3 busVelocity)
+        {
+            TriggerDisabledByCollision(
+                impactSpeedMps,
+                contactNormal,
+                contactPoint,
+                busPosition,
+                busForwardXZ,
+                busVelocity);
+        }
+
+        private void EnterLanLocalImpactGrace()
+        {
+            _isInLanLocalImpactGrace = true;
+            _lanLocalImpactGraceRemaining = LanLocalImpactGraceSeconds;
+        }
+
+        private void EmitLanClientImpact(
+            bool isRePush,
+            float impactSpeed,
+            Vector3 contactNormal,
+            Vector3 contactPoint,
+            Vector3 busPos,
+            Vector3 busFwd,
+            Vector3 busVel)
+        {
+            if (_onLanClientImpactDetected == null || LanPoolIndex < 0)
+            {
+                return;
+            }
+
+            _onLanClientImpactDetected(new LanTrafficImpactEvent(
+                (byte)Mathf.Clamp(LanPoolIndex, 0, byte.MaxValue),
+                isRePush,
+                impactSpeed,
+                contactNormal.x,
+                contactNormal.y,
+                contactNormal.z,
+                contactPoint.x,
+                contactPoint.y,
+                contactPoint.z,
+                busPos.x,
+                busPos.y,
+                busPos.z,
+                busFwd.x,
+                busFwd.z,
+                busVel.x,
+                busVel.y,
+                busVel.z));
         }
 
         private bool EnsureComponents()

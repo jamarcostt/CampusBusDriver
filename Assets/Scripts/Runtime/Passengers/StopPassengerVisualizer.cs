@@ -586,18 +586,32 @@ namespace CampusBusDriver.Runtime.Passengers
                 return;
             }
 
+            bool isLan = _sessionController != null && _sessionController.IsLanMode;
+            if (isLan && slot != _sessionController.LocalPlayerSlot)
+            {
+                return;
+            }
+
             if (_boardingAudioSource == null)
             {
                 _boardingAudioSource = gameObject.AddComponent<AudioSource>();
                 _boardingAudioSource.playOnAwake = false;
                 _boardingAudioSource.loop = false;
-                _boardingAudioSource.spatialBlend = 0.25f;
             }
 
-            bool isCooperative = _sessionController != null && _sessionController.IsCooperativeMode;
-            _boardingAudioSource.panStereo = isCooperative
-                ? (slot == CoopPlayerSlot.Player2 ? CoopRuntimeRig.P2StereoPan : CoopRuntimeRig.P1StereoPan)
-                : 0f;
+            if (isLan)
+            {
+                _boardingAudioSource.spatialBlend = 0f;
+                _boardingAudioSource.panStereo = 0f;
+            }
+            else
+            {
+                bool isCooperative = _sessionController != null && _sessionController.IsCooperativeMode;
+                _boardingAudioSource.spatialBlend = 0.25f;
+                _boardingAudioSource.panStereo = isCooperative
+                    ? (slot == CoopPlayerSlot.Player2 ? CoopRuntimeRig.P2StereoPan : CoopRuntimeRig.P1StereoPan)
+                    : 0f;
+            }
 
             _boardingAudioSource.PlayOneShot(_passengerBoardClip, _passengerBoardVolume * CareerManager.ActiveSfxVolume);
         }

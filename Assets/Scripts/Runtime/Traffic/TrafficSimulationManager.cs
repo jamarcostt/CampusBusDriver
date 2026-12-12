@@ -97,6 +97,9 @@ namespace CampusBusDriver.Runtime.Traffic
         public TrafficSimulationStepCoordinator Coordinator => _coordinator;
         public IReadOnlyList<TrafficVehicleAgent> ActiveAgents => _activeAgents;
 
+        /// <summary>Se dispara en el cliente al detectar un impacto local contra el autobus del jugador.</summary>
+        public event Action<LanTrafficImpactEvent> OnLanClientTrafficImpact;
+
         private void Awake()
         {
             _visibilityPredicate = IsPointVisibleToCamera;
@@ -426,6 +429,7 @@ namespace CampusBusDriver.Runtime.Traffic
                     _lanReplicatedAgents[index] = agent;
                 }
 
+                agent.ConfigureLanClientReplicationIdentity(index, HandleLanClientAgentImpact);
                 agent.PushReplicatedLanPose(pose);
             }
 
@@ -462,6 +466,34 @@ namespace CampusBusDriver.Runtime.Traffic
 
                 agent.StepLanReplication(fixedDeltaTime);
             }
+        }
+
+        private void HandleLanClientAgentImpact(LanTrafficImpactEvent impact)
+        {
+            OnLanClientTrafficImpact?.Invoke(impact);
+        }
+
+        /// <summary>
+        /// Aplica en el host un impacto de trafico detectado en el cliente sobre su proxy remoto.
+        /// </summary>
+        public bool ApplyLanClientTrafficImpact(LanTrafficImpactEvent impact)
+        {
+            int index = impact.PoolIndex;
+            if (index < 0 || index >= LanNetworkDefaults.MaxTrafficVehiclesPerDatagram)
+            {
+                return false;
+            }
+
+            TrafficVehicleAgent agent = _lanHostSlotAssignments[index];
+            if (agent == null ||
+                !agent.gameObject.activeSelf ||
+                agent.State.Mode == TrafficAgentMode.Inactive)
+            {
+                return false;
+            }
+
+            agent.ApplyLanClientImpactOnHost(impact);
+            return true;
         }
 
         /// <summary>

@@ -260,6 +260,35 @@ namespace CampusBusDriver.Core.Coop.Lan
             }
         }
 
+        /// <summary>Codifica un evento de impacto de trafico.</summary>
+        public static byte[] EncodeTrafficImpact(LanTrafficImpactEvent impact)
+        {
+            using (var stream = new MemoryStream(HeaderSize + 62))
+            using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
+            {
+                WriteHeader(writer, LanPacketKind.TrafficImpact);
+                writer.Write(impact.PoolIndex);
+                writer.Write(impact.IsRePush);
+                writer.Write(impact.ImpactSpeedMps);
+                writer.Write(impact.ContactNormalX);
+                writer.Write(impact.ContactNormalY);
+                writer.Write(impact.ContactNormalZ);
+                writer.Write(impact.ContactPointX);
+                writer.Write(impact.ContactPointY);
+                writer.Write(impact.ContactPointZ);
+                writer.Write(impact.BusPosX);
+                writer.Write(impact.BusPosY);
+                writer.Write(impact.BusPosZ);
+                writer.Write(impact.BusForwardX);
+                writer.Write(impact.BusForwardZ);
+                writer.Write(impact.BusVelX);
+                writer.Write(impact.BusVelY);
+                writer.Write(impact.BusVelZ);
+                writer.Flush();
+                return stream.ToArray();
+            }
+        }
+
         // ------------------------------------------------------------------
         // Decodificacion
         // ------------------------------------------------------------------
@@ -749,6 +778,75 @@ namespace CampusBusDriver.Core.Coop.Lan
                 int udpPort = reader.ReadInt32();
                 bool hasGuest = reader.ReadBoolean();
                 beacon = new LanDiscoveryBeacon(protocolVersion, hostPlayerName, hostIp, tcpPort, udpPort, hasGuest);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            finally
+            {
+                reader.Dispose();
+            }
+        }
+
+        /// <summary>Decodifica un evento de impacto de trafico.</summary>
+        public static bool TryDecodeTrafficImpact(byte[] payload, out LanTrafficImpactEvent impact)
+        {
+            impact = default;
+            if (!TryCreateReader(payload, out var reader))
+            {
+                return false;
+            }
+
+            try
+            {
+                if (!TryReadHeader(reader, LanPacketKind.TrafficImpact, out _))
+                {
+                    return false;
+                }
+
+                long remaining = reader.BaseStream.Length - reader.BaseStream.Position;
+                if (remaining < 62L)
+                {
+                    return false;
+                }
+
+                byte poolIndex = reader.ReadByte();
+                bool isRePush = reader.ReadBoolean();
+                float impactSpeedMps = reader.ReadSingle();
+                float contactNormalX = reader.ReadSingle();
+                float contactNormalY = reader.ReadSingle();
+                float contactNormalZ = reader.ReadSingle();
+                float contactPointX = reader.ReadSingle();
+                float contactPointY = reader.ReadSingle();
+                float contactPointZ = reader.ReadSingle();
+                float busPosX = reader.ReadSingle();
+                float busPosY = reader.ReadSingle();
+                float busPosZ = reader.ReadSingle();
+                float busForwardX = reader.ReadSingle();
+                float busForwardZ = reader.ReadSingle();
+                float busVelX = reader.ReadSingle();
+                float busVelY = reader.ReadSingle();
+                float busVelZ = reader.ReadSingle();
+                impact = new LanTrafficImpactEvent(
+                    poolIndex,
+                    isRePush,
+                    impactSpeedMps,
+                    contactNormalX,
+                    contactNormalY,
+                    contactNormalZ,
+                    contactPointX,
+                    contactPointY,
+                    contactPointZ,
+                    busPosX,
+                    busPosY,
+                    busPosZ,
+                    busForwardX,
+                    busForwardZ,
+                    busVelX,
+                    busVelY,
+                    busVelZ);
                 return true;
             }
             catch (Exception)

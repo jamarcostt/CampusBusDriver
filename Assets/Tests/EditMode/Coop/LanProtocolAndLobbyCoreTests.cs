@@ -248,6 +248,72 @@ namespace CampusBusDriver.Tests.EditMode.Coop
         }
 
         [Test]
+        public void PacketCodec_RoundTripsTrafficImpact_AndRejectsTruncated()
+        {
+            var impact = new LanTrafficImpactEvent(
+                7,
+                true,
+                12.75f,
+                0.11f,
+                0.22f,
+                0.33f,
+                4.5f,
+                5.25f,
+                6.75f,
+                10.5f,
+                1.25f,
+                -3.75f,
+                0.125f,
+                0.875f,
+                -1.5f,
+                0.5f,
+                9.25f);
+
+            byte[] payload = LanPacketCodec.EncodeTrafficImpact(impact);
+            Assert.That(LanPacketCodec.TryDecodeTrafficImpact(payload, out LanTrafficImpactEvent decoded), Is.True);
+
+            Assert.That(decoded.PoolIndex, Is.EqualTo((byte)7));
+            Assert.That(decoded.IsRePush, Is.True);
+            Assert.That(decoded.ImpactSpeedMps, Is.EqualTo(12.75f).Within(1e-6f));
+            Assert.That(decoded.ContactNormalX, Is.EqualTo(0.11f).Within(1e-6f));
+            Assert.That(decoded.ContactNormalY, Is.EqualTo(0.22f).Within(1e-6f));
+            Assert.That(decoded.ContactNormalZ, Is.EqualTo(0.33f).Within(1e-6f));
+            Assert.That(decoded.ContactPointX, Is.EqualTo(4.5f).Within(1e-6f));
+            Assert.That(decoded.ContactPointY, Is.EqualTo(5.25f).Within(1e-6f));
+            Assert.That(decoded.ContactPointZ, Is.EqualTo(6.75f).Within(1e-6f));
+            Assert.That(decoded.BusPosX, Is.EqualTo(10.5f).Within(1e-6f));
+            Assert.That(decoded.BusPosY, Is.EqualTo(1.25f).Within(1e-6f));
+            Assert.That(decoded.BusPosZ, Is.EqualTo(-3.75f).Within(1e-6f));
+            Assert.That(decoded.BusForwardX, Is.EqualTo(0.125f).Within(1e-6f));
+            Assert.That(decoded.BusForwardZ, Is.EqualTo(0.875f).Within(1e-6f));
+            Assert.That(decoded.BusVelX, Is.EqualTo(-1.5f).Within(1e-6f));
+            Assert.That(decoded.BusVelY, Is.EqualTo(0.5f).Within(1e-6f));
+            Assert.That(decoded.BusVelZ, Is.EqualTo(9.25f).Within(1e-6f));
+
+            Assert.That(LanPacketCodec.TryPeekKind(payload, out LanPacketKind kind), Is.True);
+            Assert.That(kind, Is.EqualTo(LanPacketKind.TrafficImpact));
+
+            Assert.That(LanPacketCodec.TryDecodeTrafficImpact(null, out _), Is.False);
+            Assert.That(LanPacketCodec.TryDecodeTrafficImpact(new byte[] { 1, 2, 3 }, out _), Is.False);
+
+            var truncatedHeader = new byte[LanPacketCodec.HeaderSize];
+            Array.Copy(payload, truncatedHeader, truncatedHeader.Length);
+            Assert.That(LanPacketCodec.TryDecodeTrafficImpact(truncatedHeader, out _), Is.False);
+
+            var truncatedBody = new byte[LanPacketCodec.HeaderSize + 30];
+            Array.Copy(payload, truncatedBody, truncatedBody.Length);
+            Assert.That(LanPacketCodec.TryDecodeTrafficImpact(truncatedBody, out _), Is.False);
+
+            byte[] corruptMagic = (byte[])payload.Clone();
+            corruptMagic[0] = (byte)'X';
+            Assert.That(LanPacketCodec.TryDecodeTrafficImpact(corruptMagic, out _), Is.False);
+
+            byte[] corruptVersion = (byte[])payload.Clone();
+            corruptVersion[4] = 99;
+            Assert.That(LanPacketCodec.TryDecodeTrafficImpact(corruptVersion, out _), Is.False);
+        }
+
+        [Test]
         public void Codec_HudSync_RoundTrips()
         {
             var sync = new LanHudSyncDatagram(

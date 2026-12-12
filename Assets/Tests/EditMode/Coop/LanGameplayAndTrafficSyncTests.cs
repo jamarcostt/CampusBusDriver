@@ -16,6 +16,7 @@ using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Coop;
 using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Net;
+using CampusBusDriver.Runtime.Passengers;
 using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
@@ -384,7 +385,7 @@ namespace CampusBusDriver.Tests.EditMode.Coop
                 Assert.That(agent.gameObject.activeSelf, Is.True);
                 Assert.That(
                     Vector3.Distance(
-                        agent.transform.position,
+                        agent.Rigidbody.position,
                         new Vector3(pose.PosX, pose.PosY, pose.PosZ)),
                     Is.LessThan(0.5f));
                 Assert.That(agent.State.CurrentSpeedMps, Is.EqualTo(pose.SpeedMps).Within(1e-4f));
@@ -398,6 +399,235 @@ namespace CampusBusDriver.Tests.EditMode.Coop
                 "Los proxies ausentes deben retirarse del seguimiento interno.");
             Assert.That(secondAgent.gameObject.activeSelf, Is.False,
                 "Los agentes ausentes en la nueva instantanea deben desactivarse.");
+        }
+
+        [Test]
+        public void LanTrafficImpact_ClientDynamicAgent_DoesNotUseKinematicWall_ReportsImpactToHost_AndRespectsLocalGraceWindow()
+        {
+            GameObject prefabGo = AssetDatabase.LoadAssetAtPath<GameObject>(SedanPrefabPath);
+            Assert.That(prefabGo, Is.Not.Null, "Debe existir '" + SedanPrefabPath + "'.");
+            TrafficVehicleAgent sedanPrefab = prefabGo.GetComponent<TrafficVehicleAgent>();
+            Assert.That(sedanPrefab, Is.Not.Null);
+
+            TrafficLaneDefinition lane = TrafficSimulationTestHelpers.CreateStraightLane(
+                "LanImpact_L0",
+                "LanImpact_T0",
+                TrafficDirectionKind.Ida,
+                0,
+                1,
+                new TrafficPoint3(0f, 0f, 0f),
+                new TrafficPoint3(0f, 0f, 1f),
+                1200f,
+                20f,
+                50f);
+            TrafficNetworkGraph graph = new TrafficNetworkGraph(
+                new[] { lane },
+                Array.Empty<TrafficLaneTransition>(),
+                Array.Empty<TrafficValidationDiagnostic>());
+
+            TrafficSimulationManager hostTraffic = CreateTrafficManager(
+                "LanImpactHost",
+                graph,
+                sedanPrefab,
+                initialPrepopulateCount: 1,
+                randomSeed: 2401);
+            Assert.That(hostTraffic.ActiveAgents.Count, Is.GreaterThanOrEqualTo(1));
+
+            for (int i = 0; i < hostTraffic.ActiveAgents.Count; i++)
+            {
+                TrafficVehicleAgent agent = hostTraffic.ActiveAgents[i];
+                agent.State.Mode = TrafficAgentMode.Driving;
+                agent.transform.position = new Vector3(100f + (i * 25f), 0f, 300f);
+                agent.State.CurrentSpeedMps = 6f;
+            }
+
+            LanTrafficSnapshotDatagram initialHostSnapshot = hostTraffic.CaptureLanTrafficSnapshot(1u);
+            Assert.That(initialHostSnapshot.Vehicles.Length, Is.GreaterThanOrEqualTo(1));
+            TrafficVehicleAgent hostAgent = hostTraffic.ActiveAgents[0];
+            byte poolIndex = initialHostSnapshot.Vehicles[0].PoolIndex;
+            Assert.That(poolIndex, Is.EqualTo(0));
+
+            TrafficSimulationManager clientTraffic = CreateTrafficManager(
+                "LanImpactClient",
+                graph,
+                sedanPrefab,
+                initialPrepopulateCount: 0,
+                randomSeed: 2402);
+            clientTraffic.SetLanClientReplicationMode(true);
+            clientTraffic.ApplyLanTrafficSnapshot(initialHostSnapshot, 0.05f);
+
+            TrafficVehicleAgent proxy = GetReplicatedAgents(clientTraffic)[poolIndex];
+            Assert.That(proxy, Is.Not.Null, "El cliente debe crear un proxy para el vehiculo replicado.");
+            Assert.That(proxy.LanPoolIndex, Is.EqualTo(0));
+            Assert.That(proxy.Rigidbody, Is.Not.Null);
+            Assert.That(proxy.Rigidbody.isKinematic, Is.False,
+                "El proxy del cliente no debe comportarse como un muro kinematico.");
+
+            // Ventana de gracia local: un snapshot del host con disabled==false no debe revertir el empujon.
+            InvokePrivate(proxy, "EnterLanLocalImpactGrace");
+            Assert.That(proxy.IsInLanLocalImpactGrace, Is.True);
+
+            Vector3 shovedPosition = new Vector3(
+                proxy.transform.position.x + 5f,
+                proxy.transform.position.y,
+                proxy.transform.position.z + 3f);
+            proxy.Rigidbody.position = shovedPosition;
+            proxy.transform.position = shovedPosition;
+
+            LanTrafficSnapshotDatagram hostReplay = hostTraffic.CaptureLanTrafficSnapshot(2u);
+            clientTraffic.ApplyLanTrafficSnapshot(hostReplay, 0.05f);
+
+            Assert.That(proxy.IsInLanLocalImpactGrace, Is.True);
+            Assert.That(proxy.Rigidbody.isKinematic, Is.False);
+            Assert.That(
+                Vector3.Distance(proxy.transform.position, shovedPosition),
+                Is.LessThan(0.05f),
+                "Durante la gracia local el snapshot del host no debe teletransportar el vehiculo empujado.");
+
+            // El impacto viaja por InMemoryLanTransport y el host lo aplica a su agente autoritativo.
+            var clock = new ManualClock();
+            ConnectInMemoryPair(
+                clock,
+                out LanNetworkSessionManager hostNet,
+                out LanNetworkSessionManager clientNet,
+                BuildLoadout(1, "PAINT_CAMPUS_GREEN", "ACC_NONE"),
+                BuildLoadout(2, "PAINT_CAMPUS_GREEN", "ACC_NONE"));
+
+            bool appliedOnHost = false;
+            hostNet.OnTrafficImpactReceived += impact =>
+            {
+                appliedOnHost = hostTraffic.ApplyLanClientTrafficImpact(impact);
+            };
+
+            var impactEvent = new LanTrafficImpactEvent(
+                poolIndex,
+                false,
+                8f,
+                0f,
+                0f,
+                1f,
+                hostAgent.transform.position.x,
+                hostAgent.transform.position.y,
+                hostAgent.transform.position.z,
+                hostAgent.transform.position.x,
+                hostAgent.transform.position.y,
+                hostAgent.transform.position.z,
+                0f,
+                1f,
+                0f,
+                0f,
+                8f);
+
+            clientNet.SendTrafficImpact(impactEvent);
+            clock.Now += 0.1;
+            hostNet.TickNetwork(clock.Now);
+
+            Assert.That(appliedOnHost, Is.True, "El host debe aceptar el impacto remoto del cliente.");
+            Assert.That(hostAgent.State.Mode, Is.EqualTo(TrafficAgentMode.DisabledByCollision));
+        }
+
+        [Test]
+        public void LanAudioIsolation_ConfiguresRemoteBusLinear3DProximity_AndBlocksRemoteStopVoiceAndCardBeeps()
+        {
+            ClearStaticInstanceForTest();
+
+            LanPlayerLoadoutDto hostLoadout = BuildLoadout(1, "PAINT_CAMPUS_GREEN", "ACC_NONE");
+            LanPlayerLoadoutDto guestLoadout = BuildLoadout(2, "PAINT_CAMPUS_GREEN", "ACC_NONE");
+
+            ShiftSessionController hostSession = CreateSession(
+                "LanAudioHost",
+                null,
+                null,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _);
+            Assert.That(
+                hostSession.ActivateLanCooperativeMode(
+                    CoopPlayVariant.LanHost,
+                    BuildLobbySnapshot(CoopPlayVariant.LanHost, hostLoadout, guestLoadout)),
+                Is.True);
+            AssertLanAudioIsolation(hostSession.CoopRig, isHost: true);
+
+            ShiftSessionController clientSession = CreateSession(
+                "LanAudioClient",
+                null,
+                null,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _);
+            Assert.That(
+                clientSession.ActivateLanCooperativeMode(
+                    CoopPlayVariant.LanClient,
+                    BuildLobbySnapshot(CoopPlayVariant.LanClient, hostLoadout, guestLoadout)),
+                Is.True);
+            AssertLanAudioIsolation(clientSession.CoopRig, isHost: false);
+
+            // El HUD solo abre canal de megafonia para el slot local en LAN.
+            DrivingHUDController hostHud = CreateLanHudObject("LanAudioHostHud");
+            SetPrivateField(hostHud, "_sessionController", hostSession);
+
+            hostHud.PlayNextStopAnnouncementForSlot(CoopPlayerSlot.Player2, 0, 0f);
+            Assert.That(GetPrivateField(hostHud, "_paAudioSource"), Is.Null,
+                "El HUD del host no debe crear el canal de megafonia del slot remoto P2 en LAN.");
+            Assert.That(GetPrivateField(hostHud, "_paAudioSourceP2"), Is.Null);
+
+            hostHud.PlayNextStopAnnouncementForSlot(CoopPlayerSlot.Player1, 0, 0f);
+            Assert.That(GetPrivateField(hostHud, "_paAudioSource"), Is.Not.Null,
+                "El HUD del host debe crear el canal de megafonia de su slot local P1.");
+
+            DrivingHUDController clientHud = CreateLanHudObject("LanAudioClientHud");
+            SetPrivateField(clientHud, "_sessionController", clientSession);
+
+            clientHud.PlayNextStopAnnouncementForSlot(CoopPlayerSlot.Player1, 0, 0f);
+            Assert.That(GetPrivateField(clientHud, "_paAudioSource"), Is.Null,
+                "El HUD del cliente no debe crear el canal de megafonia del slot remoto P1 en LAN.");
+
+            clientHud.PlayNextStopAnnouncementForSlot(CoopPlayerSlot.Player2, 0, 0f);
+            Assert.That(GetPrivateField(clientHud, "_paAudioSource"), Is.Not.Null,
+                "El HUD del cliente debe crear el canal de megafonia de su slot local P2.");
+
+            // El pitido de validacion de tarjeta del pasajero remoto no debe reproducirse en LAN.
+            var visualizerGo = Track(new GameObject("LanAudioStopVisualizer"));
+            var visualizer = visualizerGo.AddComponent<StopPassengerVisualizer>();
+            SetPrivateField(visualizer, "_sessionController", hostSession);
+
+            AudioSource sentinel = visualizerGo.AddComponent<AudioSource>();
+            sentinel.spatialBlend = 0.75f;
+            sentinel.panStereo = 0.35f;
+            SetPrivateField(visualizer, "_boardingAudioSource", sentinel);
+
+            InvokePrivate(visualizer, "PlayPassengerBoardAudio", CoopPlayerSlot.Player2);
+
+            Assert.That(sentinel.clip, Is.Null,
+                "El visualizer no debe reproducir el pitido de tarjeta del pasajero remoto en LAN.");
+            Assert.That(sentinel.spatialBlend, Is.EqualTo(0.75f).Within(1e-4f));
+            Assert.That(sentinel.panStereo, Is.EqualTo(0.35f).Within(1e-4f));
+        }
+
+        private static void AssertLanAudioIsolation(CoopRuntimeRig rig, bool isHost)
+        {
+            Assert.That(rig, Is.Not.Null);
+            Assert.That(rig.LocalBus, Is.Not.Null);
+            Assert.That(rig.RemoteBus, Is.Not.Null);
+
+            Assert.That(rig.RemoteBus.IsLanRemoteProximityAudio, Is.True,
+                "El autobus remoto debe usar audio 3D de proximidad en LAN.");
+            Assert.That(rig.RemoteBus.UseSessionHornSubscription, Is.False,
+                "El claxon remoto no debe suscribirse a la sesion local.");
+            Assert.That(rig.LocalBus.IsLanRemoteProximityAudio, Is.False);
+            Assert.That(rig.LocalBus.UseSessionHornSubscription, Is.True);
+
+            BusDoorController remoteDoor = isHost ? rig.Player2DoorController : rig.Player1DoorController;
+            BusCollisionMonitor remoteCollision = isHost ? rig.Player2CollisionMonitor : rig.Player1CollisionMonitor;
+            Assert.That(remoteDoor, Is.Not.Null);
+            Assert.That(remoteDoor.IsLanRemoteProximityAudio, Is.True);
+            Assert.That(remoteCollision, Is.Not.Null);
+            Assert.That(remoteCollision.IsRemoteProxy, Is.True);
+            Assert.That(remoteCollision.IsLanRemoteProximityAudio, Is.True);
         }
 
         [Test]
@@ -715,7 +945,7 @@ namespace CampusBusDriver.Tests.EditMode.Coop
 
             TrafficVehicleAgent staleAgent = GetReplicatedAgents(staleClient)[0];
             Assert.That(staleAgent, Is.Not.Null);
-            Assert.That(Vector3.Distance(staleAgent.transform.position, new Vector3(10f, 0f, 0f)), Is.LessThan(1e-3f));
+            Assert.That(Vector3.Distance(staleAgent.Rigidbody.position, new Vector3(10f, 0f, 0f)), Is.LessThan(1e-3f));
 
             staleClient.ApplyLanTrafficSnapshot(
                 new LanTrafficSnapshotDatagram(5u, new[] { BuildTrafficPose(0, new Vector3(99f, 0f, 0f), 0f) }),
@@ -724,11 +954,11 @@ namespace CampusBusDriver.Tests.EditMode.Coop
                 new LanTrafficSnapshotDatagram(4u, new[] { BuildTrafficPose(0, new Vector3(-99f, 0f, 0f), 0f) }),
                 0.05f);
             Assert.That(
-                Vector3.Distance(staleAgent.transform.position, new Vector3(10f, 0f, 0f)),
+                Vector3.Distance(staleAgent.Rigidbody.position, new Vector3(10f, 0f, 0f)),
                 Is.LessThan(1e-3f),
                 "Las instantaneas con secuencia repetida o anterior deben descartarse.");
 
-            // Cliente: la interpolacion por fixed step suaviza y acota el dead-reckoning.
+            // Cliente: el dead-reckoning por fixed step acota la extrapolacion.
             TrafficSimulationManager interpClient = CreateTrafficManager(
                 "LanTrafficInterpClient",
                 graph,
@@ -746,22 +976,17 @@ namespace CampusBusDriver.Tests.EditMode.Coop
                 new LanTrafficSnapshotDatagram(2u, new[] { BuildTrafficPose(0, new Vector3(2f, 0f, 0f), 10f, 90f) }),
                 0.02f);
             Assert.That(
-                Vector3.Distance(interpAgent.transform.position, Vector3.zero),
+                Vector3.Distance(interpAgent.Rigidbody.position, Vector3.zero),
                 Is.LessThan(1e-3f),
                 "Un paquete cercano no debe teletransportar el proxy.");
 
             interpClient.StepLanTrafficReplication(0.02f);
-            float stepAlpha = 1f - Mathf.Exp(-0.02f / TrafficVehicleAgent.LanSmoothingSeconds);
-            float packetOnlyX = 2f * stepAlpha;
             float deadReckonedTargetX = 2f + (10f * 0.02f);
-            float expectedFirstStepX = deadReckonedTargetX * stepAlpha;
             float firstStepX = interpAgent.transform.position.x;
-            Assert.That(firstStepX, Is.GreaterThan(packetOnlyX + 0.01f),
+            Assert.That(firstStepX, Is.GreaterThan(2f + 0.01f),
                 "El dead-reckoning debe adelantar el objetivo mas alla del ultimo paquete.");
-            Assert.That(firstStepX, Is.EqualTo(expectedFirstStepX).Within(1e-3f),
-                "La interpolacion debe suavizar hacia el objetivo con dead-reckoning.");
-            Assert.That(firstStepX, Is.LessThanOrEqualTo(deadReckonedTargetX + 0.01f),
-                "El dead-reckoning debe quedar acotado respecto al paquete.");
+            Assert.That(firstStepX, Is.EqualTo(deadReckonedTargetX).Within(1e-3f),
+                "Sin simulacion fisica el proxy aplica el objetivo con un paso de dead-reckoning.");
 
             float maxX = firstStepX;
             for (int i = 0; i < 60; i++)
@@ -1396,6 +1621,11 @@ namespace CampusBusDriver.Tests.EditMode.Coop
         {
             Assert.That(LanInstanceBackingField, Is.Not.Null);
             LanInstanceBackingField.SetValue(null, manager);
+        }
+
+        private static void ClearStaticInstanceForTest()
+        {
+            LanInstanceBackingField?.SetValue(null, null);
         }
 
         private static void ClearStaticInstanceIfMatches(LanNetworkSessionManager manager)
