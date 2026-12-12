@@ -1,5 +1,6 @@
 using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Coop.Lan;
+using CampusBusDriver.Core.Incidents;
 using CampusBusDriver.Runtime.Bus;
 using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Coop;
@@ -20,8 +21,9 @@ namespace CampusBusDriver.Runtime.Net
     public sealed class LanShiftSynchronizer : MonoBehaviour
     {
         private const float BusPoseIntervalSeconds = 1f / 25f;
-        private const float TrafficSnapshotIntervalSeconds = 1f / 20f;
+        private const float TrafficSnapshotIntervalSeconds = 1f / 25f;
         private const float HudSyncIntervalSeconds = 1f / 10f;
+        private const float CountdownReadyResendIntervalSeconds = 0.5f;
 
         private ShiftSessionController _session;
         private LanNetworkSessionManager _net;
@@ -29,6 +31,7 @@ namespace CampusBusDriver.Runtime.Net
         private DrivingHUDController _hud;
         private PauseMenuController _pause;
         private ShiftSummaryUI _summary;
+        private StartShiftPromptUI _startShiftPrompt;
 
         private bool _subscribed;
         private float _busPoseTimer;
@@ -38,6 +41,12 @@ namespace CampusBusDriver.Runtime.Net
         private uint _trafficSequence;
         private uint _hudSequence;
 
+        private bool _localReadyForCountdown;
+        private bool _remoteReadyForCountdown;
+        private bool _countdownStarted;
+        private float _readyResendTimer;
+        private float _countdownElapsedSinceGo;
+
         /// <summary>Enlaza el sincronizador con la sesion y los sistemas de escena.</summary>
         public void Configure(
             ShiftSessionController session,
@@ -45,7 +54,8 @@ namespace CampusBusDriver.Runtime.Net
             TrafficSimulationManager traffic = null,
             DrivingHUDController hud = null,
             PauseMenuController pause = null,
-            ShiftSummaryUI summary = null)
+            ShiftSummaryUI summary = null,
+            StartShiftPromptUI startShiftPrompt = null)
         {
             Unsubscribe();
 
@@ -55,12 +65,30 @@ namespace CampusBusDriver.Runtime.Net
             _hud = hud;
             _pause = pause;
             _summary = summary;
+            _startShiftPrompt = startShiftPrompt;
 
             _busPoseTimer = 0f;
             _trafficTimer = 0f;
             _hudTimer = 0f;
 
+            _localReadyForCountdown = false;
+            _remoteReadyForCountdown = false;
+            _countdownStarted = false;
+            _readyResendTimer = 0f;
+            _countdownElapsedSinceGo = 0f;
+
+            if (_session != null &&
+                _session.ActiveCoopVariant == CoopPlayVariant.LanHost &&
+                _net != null &&
+                _net.HasPendingRemoteCountdownReady)
+            {
+                _net.ConsumePendingRemoteCountdownReady();
+                _remoteReadyForCountdown = true;
+            }
+
             Subscribe();
+
+            _startShiftPrompt?.BindLanSynchronizer(this);
 
             if (_pause != null && _session != null)
             {
@@ -80,7 +108,16 @@ namespace CampusBusDriver.Runtime.Net
             }
 
             TickSync(Time.deltaTime);
-            StepRemoteInterpolation(Time.deltaTime);
+        }
+
+        private void FixedUpdate()
+        {
+            if (_net == null || !_net.IsLanActive || _session == null)
+            {
+                return;
+            }
+
+            StepRemoteInterpolation(Time.fixedDeltaTime);
         }
 
         private void OnDestroy()
@@ -97,6 +134,24 @@ namespace CampusBusDriver.Runtime.Net
             }
 
             float dt = Mathf.Max(0f, deltaTime);
+
+            if (_session.ActiveCoopVariant == CoopPlayVariant.LanClient &&
+                _localReadyForCountdown &&
+                !_countdownStarted)
+            {
+                _readyResendTimer += dt;
+                if (_readyResendTimer >= CountdownReadyResendIntervalSeconds)
+                {
+                    _readyResendTimer = 0f;
+                    SendCountdownReady();
+                }
+            }
+            else if (_session.ActiveCoopVariant == CoopPlayVariant.LanHost &&
+                     _countdownStarted &&
+                     !_session.IsShiftActive)
+            {
+                _countdownElapsedSinceGo += dt;
+            }
 
             BusController localBus = _session.CoopRig != null ? _session.CoopRig.LocalBus : null;
             if (localBus != null)
@@ -140,6 +195,103 @@ namespace CampusBusDriver.Runtime.Net
         {
             CoopRuntimeRig rig = _session != null ? _session.CoopRig : null;
             rig?.RemoteBusInterpolator?.StepInterpolation(deltaTime);
+        }
+
+        /// <summary>Marca al jugador local como listo para iniciar la cuenta atras sincronizada.</summary>
+        public void NotifyLocalReadyForCountdown()
+        {
+            _localReadyForCountdown = true;
+
+            if (_session == null || _net == null)
+            {
+                return;
+            }
+
+            if (_session.ActiveCoopVariant == CoopPlayVariant.LanHost)
+            {
+                if (_net.HasPendingRemoteCountdownReady)
+                {
+                    _net.ConsumePendingRemoteCountdownReady();
+                    _remoteReadyForCountdown = true;
+                }
+
+                TryTriggerSynchronizedCountdownOnHost();
+                return;
+            }
+
+            if (_session.ActiveCoopVariant == CoopPlayVariant.LanClient && !_countdownStarted)
+            {
+                SendCountdownReady();
+                _readyResendTimer = 0f;
+            }
+        }
+
+        /// <summary>Registra en el host un incidente generado por el jugador local del cliente.</summary>
+        public void ReportLocalIncident(IncidentKind kind, string details)
+        {
+            if (_session == null || _net == null || !_session.IsLanMode)
+            {
+                return;
+            }
+
+            string textArg = _session.IsLanClientMode ? (details ?? string.Empty) : string.Empty;
+            _net.SendSessionEvent(new LanSessionEvent(
+                LanSessionEventKind.IncidentRecorded,
+                _session.LocalPlayerSlot,
+                (int)kind,
+                0,
+                0f,
+                textArg));
+        }
+
+        private void TryTriggerSynchronizedCountdownOnHost()
+        {
+            if (_session == null ||
+                _session.ActiveCoopVariant != CoopPlayVariant.LanHost ||
+                _countdownStarted ||
+                !_localReadyForCountdown ||
+                !_remoteReadyForCountdown)
+            {
+                return;
+            }
+
+            _countdownStarted = true;
+            _countdownElapsedSinceGo = 0f;
+            SendCountdownGoSignal(0f);
+            _hud?.HideLanWaitingForStartOverlay();
+            _startShiftPrompt?.StartSynchronizedLanCountdown(0f);
+        }
+
+        private void SendCountdownReady()
+        {
+            if (_net == null || _session == null)
+            {
+                return;
+            }
+
+            _net.SendSessionEvent(new LanSessionEvent(
+                LanSessionEventKind.CountdownReady,
+                _session.LocalPlayerSlot,
+                0,
+                0,
+                0f,
+                string.Empty));
+        }
+
+        private void SendCountdownGoSignal(float elapsedSeconds)
+        {
+            if (_net == null || _session == null)
+            {
+                return;
+            }
+
+            _net.SendSessionEvent(new LanSessionEvent(
+                LanSessionEventKind.CountdownGoSignal,
+                _session.LocalPlayerSlot,
+                0,
+                0,
+                Mathf.Max(0f, elapsedSeconds),
+                string.Empty));
         }
 
         private static LanBusPoseDatagram BuildBusPose(
@@ -330,7 +482,49 @@ namespace CampusBusDriver.Runtime.Net
                         _session.AbandonShift();
                     }
                     break;
+
+                case LanSessionEventKind.CountdownReady:
+                    HandleCountdownReadyEvent(isHost);
+                    break;
+
+                case LanSessionEventKind.CountdownGoSignal:
+                    HandleCountdownGoSignalEvent(sessionEvent);
+                    break;
             }
+        }
+
+        private void HandleCountdownReadyEvent(bool isHost)
+        {
+            if (!isHost)
+            {
+                return;
+            }
+
+            _net?.ConsumePendingRemoteCountdownReady();
+            _remoteReadyForCountdown = true;
+
+            if (_countdownStarted)
+            {
+                SendCountdownGoSignal(_countdownElapsedSinceGo);
+                return;
+            }
+
+            TryTriggerSynchronizedCountdownOnHost();
+        }
+
+        private void HandleCountdownGoSignalEvent(LanSessionEvent sessionEvent)
+        {
+            if (_session == null ||
+                _session.ActiveCoopVariant != CoopPlayVariant.LanClient ||
+                _countdownStarted)
+            {
+                return;
+            }
+
+            _countdownStarted = true;
+            _countdownElapsedSinceGo = Mathf.Max(0f, sessionEvent.FloatArg);
+            _hud?.HideLanWaitingForStartOverlay();
+            _startShiftPrompt?.StartSynchronizedLanCountdown(_countdownElapsedSinceGo);
         }
 
         private void HandleHornEvent(LanSessionEvent sessionEvent, bool isHost)
@@ -405,6 +599,7 @@ namespace CampusBusDriver.Runtime.Net
             }
 
             bool isHost = _session.ActiveCoopVariant == CoopPlayVariant.LanHost;
+            _hud?.HideLanWaitingForStartOverlay();
             _hud?.ShowLanDisconnectOverlay(isHost, ReturnToMenuAfterDisconnect);
         }
 

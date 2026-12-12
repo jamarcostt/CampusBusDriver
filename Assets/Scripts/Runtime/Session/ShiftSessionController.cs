@@ -23,6 +23,7 @@ using CampusBusDriver.Runtime.Coop;
 using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Net;
 using CampusBusDriver.Runtime.Passengers;
+using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Stops;
 using CampusBusDriver.Runtime.Traffic;
@@ -815,7 +816,11 @@ namespace CampusBusDriver.Runtime.Session
 
             if (_autoStartShift && !IsShiftActive && !IsShiftFinished)
             {
-                StartShift();
+                bool deferToLanPrompt = IsLanMode && FindAnyObjectByType<StartShiftPromptUI>() != null;
+                if (!deferToLanPrompt)
+                {
+                    StartShift();
+                }
             }
         }
 
@@ -930,6 +935,7 @@ namespace CampusBusDriver.Runtime.Session
             }
 
             InitializeCooperativeSystems();
+            ReseedCrosswalkZonesForLan();
 
             if (variant == CoopPlayVariant.LanClient)
             {
@@ -949,6 +955,15 @@ namespace CampusBusDriver.Runtime.Session
             }
 
             InitializeCooperativeMode(CoopRig);
+        }
+
+        private void ReseedCrosswalkZonesForLan()
+        {
+            CrosswalkZone[] zones = FindObjectsByType<CrosswalkZone>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < zones.Length; i++)
+            {
+                zones[i]?.ReseedForLanSession(_daySeed);
+            }
         }
 
         private void ApplyLanHostShiftContext(LanLobbyStateSnapshot lobbyState)
@@ -1005,8 +1020,9 @@ namespace CampusBusDriver.Runtime.Session
             DrivingHUDController hud = FindAnyObjectByType<DrivingHUDController>();
             PauseMenuController pause = FindAnyObjectByType<PauseMenuController>();
             ShiftSummaryUI summary = FindAnyObjectByType<ShiftSummaryUI>();
+            StartShiftPromptUI startShiftPrompt = FindAnyObjectByType<StartShiftPromptUI>();
 
-            _lanSynchronizer.Configure(this, net, traffic, hud, pause, summary);
+            _lanSynchronizer.Configure(this, net, traffic, hud, pause, summary, startShiftPrompt);
         }
 
         /// <summary>Recibe la sincronizacion del HUD autoritativa del host.</summary>
@@ -1058,8 +1074,18 @@ namespace CampusBusDriver.Runtime.Session
             }
 
             int stopIndex = state.ActiveStopTrigger != null ? state.ActiveStopTrigger.StopIndex : -1;
-            _incidentLog?.Record((IncidentKind)incidentKindInt, stopIndex, details);
+            var kind = (IncidentKind)incidentKindInt;
+            _incidentLog?.Record(kind, stopIndex, details);
             state.IncidentsCount++;
+
+            if (kind == IncidentKind.PedestrianRunOver)
+            {
+                state.StressMeter?.ApplyPedestrianRunOver();
+            }
+            else if (kind == IncidentKind.Collision)
+            {
+                state.StressMeter?.ApplyCollision();
+            }
         }
 
         private void InitializeCooperativeMode(CoopRuntimeRig rig)
@@ -1566,6 +1592,16 @@ namespace CampusBusDriver.Runtime.Session
         /// <summary>Registra una colision vehicular atribuida al jugador indicado.</summary>
         public void RecordCollisionForPlayer(CoopPlayerSlot slot, string details = "Colision vehicular")
         {
+            if (IsLanMode && slot != LocalPlayerSlot)
+            {
+                return;
+            }
+
+            if (IsLanClientMode && slot == LocalPlayerSlot)
+            {
+                _lanSynchronizer?.ReportLocalIncident(IncidentKind.Collision, details);
+            }
+
             if (!IsShiftActive)
             {
                 return;
@@ -1588,6 +1624,18 @@ namespace CampusBusDriver.Runtime.Session
         /// </summary>
         public void RecordPedestrianRunOverForBus(BusController bus, string details = "Atropello de peaton")
         {
+            if (IsLanMode && bus != null && bus.IsRemoteProxy)
+            {
+                return;
+            }
+
+            if (IsLanClientMode)
+            {
+                PlayRunOverAudio();
+                _lanSynchronizer?.ReportLocalIncident(IncidentKind.PedestrianRunOver, details);
+                return;
+            }
+
             if (!IsCooperativeMode)
             {
                 RecordPedestrianRunOver(details);

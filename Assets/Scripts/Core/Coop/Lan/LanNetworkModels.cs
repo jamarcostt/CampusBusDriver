@@ -311,7 +311,13 @@ namespace CampusBusDriver.Core.Coop.Lan
         ResumeRequested = 10,
 
         /// <summary>Jornada abandonada.</summary>
-        ShiftAbandoned = 11
+        ShiftAbandoned = 11,
+
+        /// <summary>Jugador listo en la cuenta atras.</summary>
+        CountdownReady = 12,
+
+        /// <summary>Senal de inicio de la cuenta atras.</summary>
+        CountdownGoSignal = 13
     }
 
     /// <summary>Resumen serializable de mejoras y cosmeticos equipados.</summary>

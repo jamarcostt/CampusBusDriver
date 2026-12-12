@@ -274,6 +274,11 @@ namespace CampusBusDriver.Runtime.Pedestrians
                 return false;
             }
 
+            if (_sessionController != null && _sessionController.IsLanMode && bus.IsRemoteProxy)
+            {
+                return false;
+            }
+
             if (_sessionController != null && !_sessionController.IsShiftActive)
             {
                 return false;

@@ -5,6 +5,8 @@ using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Coop.Lan;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Passengers;
+using CampusBusDriver.Core.Pedestrians;
+using CampusBusDriver.Core.Persistence;
 using CampusBusDriver.Core.Progression;
 using CampusBusDriver.Core.Shift;
 using CampusBusDriver.Core.Traffic;
@@ -14,6 +16,7 @@ using CampusBusDriver.Runtime.Camera;
 using CampusBusDriver.Runtime.Coop;
 using CampusBusDriver.Runtime.Input;
 using CampusBusDriver.Runtime.Net;
+using CampusBusDriver.Runtime.Pedestrians;
 using CampusBusDriver.Runtime.Progression;
 using CampusBusDriver.Runtime.Session;
 using CampusBusDriver.Runtime.Traffic;
@@ -50,6 +53,7 @@ namespace CampusBusDriver.Tests.EditMode.Coop
             Time.timeScale = 1f;
             InputDeviceModeTracker.ResetForTest();
             PauseMenuController.ResetClosedFrameForTest();
+            HelpPanelController.ResetClosedFrameForTest();
         }
 
         [TearDown]
@@ -102,6 +106,7 @@ namespace CampusBusDriver.Tests.EditMode.Coop
             Time.timeScale = 1f;
             InputDeviceModeTracker.ResetForTest();
             PauseMenuController.ResetClosedFrameForTest();
+            HelpPanelController.ResetClosedFrameForTest();
         }
 
         // ------------------------------------------------------------------
@@ -538,6 +543,380 @@ namespace CampusBusDriver.Tests.EditMode.Coop
         }
 
         // ------------------------------------------------------------------
+        // Peatones LAN y barrera de cuenta atras
+        // ------------------------------------------------------------------
+
+        [Test]
+        public void LanCrosswalk_IgnoresRemoteProxyBusRunOver_AndForwardsLocalClientRunOverToHost()
+        {
+            var clock = new ManualClock();
+            LanPlayerLoadoutDto hostLoadout = BuildLoadout(1, "PAINT_CAMPUS_GREEN", "ACC_NONE");
+            LanPlayerLoadoutDto guestLoadout = BuildLoadout(2, "PAINT_CANOVAS_BLUE", "ACC_LED_SIGN");
+            ConnectInMemoryPair(
+                clock,
+                out LanNetworkSessionManager hostNet,
+                out LanNetworkSessionManager clientNet,
+                hostLoadout,
+                guestLoadout);
+
+            ShiftSessionController hostSession = CreateSession("CrosswalkHost", null, null, out _, out _, out _, out _, out _);
+            ShiftSessionController clientSession = CreateSession("CrosswalkClient", null, null, out _, out _, out _, out _, out _);
+            Assert.That(hostSession.ActivateLanCooperativeMode(CoopPlayVariant.LanHost, hostNet.LobbyState, hostNet), Is.True);
+            Assert.That(clientSession.ActivateLanCooperativeMode(CoopPlayVariant.LanClient, clientNet.LobbyState, clientNet), Is.True);
+
+            hostSession.StartShift();
+            clientSession.StartShift();
+            Assert.That(hostSession.IsShiftActive, Is.True);
+            Assert.That(clientSession.IsShiftActive, Is.True);
+
+            BusController hostRemoteProxy = hostSession.CoopRig.RemoteBus;
+            BusController clientRemoteProxy = clientSession.CoopRig.RemoteBus;
+            Assert.That(hostRemoteProxy, Is.Not.Null);
+            Assert.That(clientRemoteProxy, Is.Not.Null);
+            Assert.That(hostRemoteProxy.IsRemoteProxy, Is.True);
+            Assert.That(clientRemoteProxy.IsRemoteProxy, Is.True);
+
+            // Los proxies remotos se mueven rapido: si faltase la guarda LAN registrarian atropello.
+            hostSession.CoopRig.RemoteBusInterpolator.PushRemotePose(BuildPose(1u, Vector3.zero, 42f, 0f, 2, false));
+            clientSession.CoopRig.RemoteBusInterpolator.PushRemotePose(BuildPose(1u, Vector3.zero, 42f, 0f, 2, false));
+            Assert.That(hostRemoteProxy.CurrentSpeedKmh, Is.GreaterThan(3f));
+            Assert.That(clientRemoteProxy.CurrentSpeedKmh, Is.GreaterThan(3f));
+
+            CrossingPedestrianController hostPed = CreateCrossingPedestrian("CrosswalkHostPed", hostSession);
+            CrossingPedestrianController clientPed = CreateCrossingPedestrian("CrosswalkClientPed", clientSession);
+            Assert.That(hostPed.CurrentPhase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+            Assert.That(clientPed.CurrentPhase, Is.EqualTo(PedestrianCrossingPhase.Crossing));
+
+            int hostIncidentsBefore = hostSession.Incidents.Count;
+            int clientIncidentsBefore = clientSession.Incidents.Count;
+            int hostP2IncidentsBefore = ReadPlayer2IncidentCount(hostSession);
+            int clientP2IncidentsBefore = ReadPlayer2IncidentCount(clientSession);
+
+            Assert.That(hostPed.HandleBusContact(hostRemoteProxy), Is.False,
+                "Un proxy remoto no debe registrar atropellos en el host.");
+            Assert.That(clientPed.HandleBusContact(clientRemoteProxy), Is.False,
+                "Un proxy remoto no debe registrar atropellos en el cliente.");
+
+            Assert.That(hostSession.Incidents.Count, Is.EqualTo(hostIncidentsBefore), "El host no debe sumar incidentes por un proxy remoto.");
+            Assert.That(clientSession.Incidents.Count, Is.EqualTo(clientIncidentsBefore), "El cliente no debe sumar incidentes por un proxy remoto.");
+            Assert.That(ReadPlayer2IncidentCount(hostSession), Is.EqualTo(hostP2IncidentsBefore));
+            Assert.That(ReadPlayer2IncidentCount(clientSession), Is.EqualTo(clientP2IncidentsBefore));
+
+            // El atropello del bus local del cliente viaja como IncidentRecorded y lo aplica el host a P2.
+            double hostP2StressBefore = hostSession.GetPlayerStress(CoopPlayerSlot.Player2);
+            BusController clientLocalBus = clientSession.CoopRig.LocalBus;
+            Assert.That(clientLocalBus, Is.Not.Null);
+            Assert.That(clientLocalBus.IsRemoteProxy, Is.False);
+            clientLocalBus.Rigidbody.linearVelocity = new Vector3(0f, 0f, 5f);
+            Assert.That(clientLocalBus.CurrentSpeedKmh, Is.GreaterThan(3f));
+
+            Assert.That(clientPed.HandleBusContact(clientLocalBus), Is.True,
+                "El bus local del cliente debe registrar el atropello y reenviarlo.");
+            clock.Now += 0.1;
+            hostNet.TickNetwork(clock.Now);
+
+            Assert.That(hostSession.Incidents.Tally.PedestrianRunOvers, Is.EqualTo(1),
+                "El host debe registrar el atropello remoto de P2.");
+            Assert.That(ReadPlayer2IncidentCount(hostSession), Is.EqualTo(hostP2IncidentsBefore + 1),
+                "El host debe incrementar los incidentes de P2.");
+            Assert.That(hostSession.GetPlayerStress(CoopPlayerSlot.Player2), Is.GreaterThan(hostP2StressBefore),
+                "El host debe incrementar el estres de P2.");
+            Assert.That(clientSession.Incidents.Count, Is.EqualTo(clientIncidentsBefore),
+                "El cliente no debe registrar el incidente localmente en LAN.");
+
+            // Dos zonas LAN con la misma semilla producen exactamente la misma oleada.
+            CrosswalkZone zoneA = CreateLanCrosswalkZone(hostSession);
+            CrosswalkZone zoneB = CreateLanCrosswalkZone(hostSession);
+            AssertCrosswalkWavesIdentical(zoneA, zoneB, 0.1f, 400);
+        }
+
+        [Test]
+        public void LanTrafficReplication_KeepsStablePoolIndicesAcrossDespawns_RejectsStaleSequence_AndInterpolatesEveryFixedStep()
+        {
+            GameObject prefabGo = AssetDatabase.LoadAssetAtPath<GameObject>(SedanPrefabPath);
+            Assert.That(prefabGo, Is.Not.Null, "Debe existir '" + SedanPrefabPath + "'.");
+            TrafficVehicleAgent sedanPrefab = prefabGo.GetComponent<TrafficVehicleAgent>();
+            Assert.That(sedanPrefab, Is.Not.Null);
+
+            TrafficLaneDefinition lane = TrafficSimulationTestHelpers.CreateStraightLane(
+                "LanTraffic_L0",
+                "LanTraffic_T0",
+                TrafficDirectionKind.Ida,
+                0,
+                1,
+                new TrafficPoint3(0f, 0f, 0f),
+                new TrafficPoint3(0f, 0f, 1f),
+                1200f,
+                20f,
+                50f);
+            TrafficNetworkGraph graph = new TrafficNetworkGraph(
+                new[] { lane },
+                Array.Empty<TrafficLaneTransition>(),
+                Array.Empty<TrafficValidationDiagnostic>());
+
+            // Host: al eliminar el primer agente, el segundo conserva su PoolIndex.
+            TrafficSimulationManager hostTraffic = CreateTrafficManager(
+                "LanTrafficPoolHost",
+                graph,
+                sedanPrefab,
+                initialPrepopulateCount: 3,
+                randomSeed: 2029);
+            Assert.That(hostTraffic.ActiveAgents.Count, Is.GreaterThanOrEqualTo(2));
+
+            for (int i = 0; i < hostTraffic.ActiveAgents.Count; i++)
+            {
+                TrafficVehicleAgent agent = hostTraffic.ActiveAgents[i];
+                agent.State.Mode = TrafficAgentMode.Driving;
+                agent.transform.position = new Vector3(1000f * i, 0f, 0f);
+                agent.State.CurrentSpeedMps = 8f + i;
+            }
+
+            LanTrafficSnapshotDatagram snapshotBefore = hostTraffic.CaptureLanTrafficSnapshot(1u);
+            Assert.That(snapshotBefore.Vehicles.Length, Is.EqualTo(hostTraffic.ActiveAgents.Count));
+            byte secondSlotBefore = snapshotBefore.Vehicles[1].PoolIndex;
+            TrafficVehicleAgent secondAgent = hostTraffic.ActiveAgents[1];
+            Vector3 secondPosition = secondAgent.transform.position;
+            TrafficVehicleAgent firstAgent = hostTraffic.ActiveAgents[0];
+            int activeBefore = hostTraffic.ActiveAgents.Count;
+
+            int cleared = hostTraffic.ClearVehiclesNearPosition(firstAgent.transform.position, 1f);
+            Assert.That(cleared, Is.EqualTo(1));
+            Assert.That(hostTraffic.ActiveAgents.Count, Is.EqualTo(activeBefore - 1));
+            Assert.That(secondAgent.gameObject.activeSelf, Is.True, "El segundo agente no debe desaparecer.");
+
+            LanTrafficSnapshotDatagram snapshotAfter = hostTraffic.CaptureLanTrafficSnapshot(2u);
+            bool secondAgentFound = false;
+            for (int i = 0; i < snapshotAfter.Vehicles.Length; i++)
+            {
+                LanTrafficVehiclePose pose = snapshotAfter.Vehicles[i];
+                if (Vector3.Distance(new Vector3(pose.PosX, pose.PosY, pose.PosZ), secondPosition) > 0.01f)
+                {
+                    continue;
+                }
+
+                secondAgentFound = true;
+                Assert.That(pose.PoolIndex, Is.EqualTo(secondSlotBefore),
+                    "El segundo agente debe conservar su PoolIndex tras eliminar el primero.");
+            }
+
+            Assert.That(secondAgentFound, Is.True, "El segundo agente debe seguir en la instantanea del host.");
+
+            // Cliente: una instantanea con Sequence <= LastSequence se descarta.
+            TrafficSimulationManager staleClient = CreateTrafficManager(
+                "LanTrafficStaleClient",
+                graph,
+                sedanPrefab,
+                initialPrepopulateCount: 0,
+                randomSeed: 2030);
+            staleClient.SetLanClientReplicationMode(true);
+            staleClient.ApplyLanTrafficSnapshot(
+                new LanTrafficSnapshotDatagram(5u, new[] { BuildTrafficPose(0, new Vector3(10f, 0f, 0f), 0f) }),
+                0.05f);
+
+            TrafficVehicleAgent staleAgent = GetReplicatedAgents(staleClient)[0];
+            Assert.That(staleAgent, Is.Not.Null);
+            Assert.That(Vector3.Distance(staleAgent.transform.position, new Vector3(10f, 0f, 0f)), Is.LessThan(1e-3f));
+
+            staleClient.ApplyLanTrafficSnapshot(
+                new LanTrafficSnapshotDatagram(5u, new[] { BuildTrafficPose(0, new Vector3(99f, 0f, 0f), 0f) }),
+                0.05f);
+            staleClient.ApplyLanTrafficSnapshot(
+                new LanTrafficSnapshotDatagram(4u, new[] { BuildTrafficPose(0, new Vector3(-99f, 0f, 0f), 0f) }),
+                0.05f);
+            Assert.That(
+                Vector3.Distance(staleAgent.transform.position, new Vector3(10f, 0f, 0f)),
+                Is.LessThan(1e-3f),
+                "Las instantaneas con secuencia repetida o anterior deben descartarse.");
+
+            // Cliente: la interpolacion por fixed step suaviza y acota el dead-reckoning.
+            TrafficSimulationManager interpClient = CreateTrafficManager(
+                "LanTrafficInterpClient",
+                graph,
+                sedanPrefab,
+                initialPrepopulateCount: 0,
+                randomSeed: 2031);
+            interpClient.SetLanClientReplicationMode(true);
+            interpClient.ApplyLanTrafficSnapshot(
+                new LanTrafficSnapshotDatagram(1u, new[] { BuildTrafficPose(0, Vector3.zero, 10f, 90f) }),
+                0.02f);
+            TrafficVehicleAgent interpAgent = GetReplicatedAgents(interpClient)[0];
+            Assert.That(interpAgent, Is.Not.Null);
+
+            interpClient.ApplyLanTrafficSnapshot(
+                new LanTrafficSnapshotDatagram(2u, new[] { BuildTrafficPose(0, new Vector3(2f, 0f, 0f), 10f, 90f) }),
+                0.02f);
+            Assert.That(
+                Vector3.Distance(interpAgent.transform.position, Vector3.zero),
+                Is.LessThan(1e-3f),
+                "Un paquete cercano no debe teletransportar el proxy.");
+
+            interpClient.StepLanTrafficReplication(0.02f);
+            float stepAlpha = 1f - Mathf.Exp(-0.02f / TrafficVehicleAgent.LanSmoothingSeconds);
+            float packetOnlyX = 2f * stepAlpha;
+            float deadReckonedTargetX = 2f + (10f * 0.02f);
+            float expectedFirstStepX = deadReckonedTargetX * stepAlpha;
+            float firstStepX = interpAgent.transform.position.x;
+            Assert.That(firstStepX, Is.GreaterThan(packetOnlyX + 0.01f),
+                "El dead-reckoning debe adelantar el objetivo mas alla del ultimo paquete.");
+            Assert.That(firstStepX, Is.EqualTo(expectedFirstStepX).Within(1e-3f),
+                "La interpolacion debe suavizar hacia el objetivo con dead-reckoning.");
+            Assert.That(firstStepX, Is.LessThanOrEqualTo(deadReckonedTargetX + 0.01f),
+                "El dead-reckoning debe quedar acotado respecto al paquete.");
+
+            float maxX = firstStepX;
+            for (int i = 0; i < 60; i++)
+            {
+                interpClient.StepLanTrafficReplication(0.02f);
+                maxX = Mathf.Max(maxX, interpAgent.transform.position.x);
+            }
+
+            float deadReckoningCap = 2f + (10f * TrafficVehicleAgent.LanMaxExtrapolationSeconds);
+            Assert.That(maxX, Is.LessThanOrEqualTo(deadReckoningCap + 0.01f),
+                "El dead-reckoning no debe superar el maximo extrapolado.");
+            Assert.That(maxX, Is.LessThanOrEqualTo(deadReckonedTargetX + 0.01f),
+                "Cada paso de interpolacion debe permanecer acotado por el adelanto de un paso.");
+        }
+
+        [Test]
+        public void LanStartCountdownBarrier_WaitsForHelpPanelAndSlowLoad_LocksClientLocalBus_AndStartsBothSimultaneously()
+        {
+            var readyEvent = new LanSessionEvent(
+                LanSessionEventKind.CountdownReady,
+                CoopPlayerSlot.Player2,
+                0,
+                0,
+                0f,
+                string.Empty);
+            Assert.That(
+                LanPacketCodec.TryDecodeSessionEvent(
+                    LanPacketCodec.EncodeSessionEvent(readyEvent),
+                    out LanSessionEvent decodedReady),
+                Is.True);
+            Assert.That(decodedReady.Kind, Is.EqualTo(LanSessionEventKind.CountdownReady));
+            Assert.That(decodedReady.ActorSlot, Is.EqualTo(CoopPlayerSlot.Player2));
+
+            var goEvent = new LanSessionEvent(
+                LanSessionEventKind.CountdownGoSignal,
+                CoopPlayerSlot.Player1,
+                0,
+                0,
+                1.25f,
+                string.Empty);
+            Assert.That(
+                LanPacketCodec.TryDecodeSessionEvent(
+                    LanPacketCodec.EncodeSessionEvent(goEvent),
+                    out LanSessionEvent decodedGo),
+                Is.True);
+            Assert.That(decodedGo.Kind, Is.EqualTo(LanSessionEventKind.CountdownGoSignal));
+            Assert.That(decodedGo.ActorSlot, Is.EqualTo(CoopPlayerSlot.Player1));
+            Assert.That(decodedGo.FloatArg, Is.EqualTo(1.25f).Within(1e-6f));
+
+            var clock = new ManualClock();
+            LanPlayerLoadoutDto hostLoadout = BuildLoadout(1, "PAINT_CAMPUS_GREEN", "ACC_NONE");
+            LanPlayerLoadoutDto guestLoadout = BuildLoadout(2, "PAINT_CAMPUS_GREEN", "ACC_NONE");
+            ConnectInMemoryPair(
+                clock,
+                out LanNetworkSessionManager hostNet,
+                out LanNetworkSessionManager clientNet,
+                hostLoadout,
+                guestLoadout);
+
+            ShiftSessionController hostSession = CreateSession("LanStartHost", null, null, out _, out _, out _, out _, out _);
+            ShiftSessionController clientSession = CreateSession("LanStartClient", null, null, out _, out _, out _, out _, out _);
+
+            DrivingHUDController hostHud = CreateLanHudObject("LanStartHostHud");
+            DrivingHUDController clientHud = CreateLanHudObject("LanStartClientHud");
+
+            // Los prompts se crean antes que la ayuda para que el cliente no la auto-resuelva.
+            StartShiftPromptUI hostPrompt = CreateLanPrompt("LanStartHostPrompt", hostSession);
+            StartShiftPromptUI clientPrompt = CreateLanPrompt("LanStartClientPrompt", clientSession);
+
+            CareerManager careerManager = CreateLanCareerManager("LanStartCareer");
+            HelpPanelController hostHelp = CreateLanHelpPanelObject("LanStartHostHelp", careerManager);
+
+            Assert.That(hostSession.ActivateLanCooperativeMode(CoopPlayVariant.LanHost, hostNet.LobbyState, hostNet), Is.True);
+            Assert.That(clientSession.ActivateLanCooperativeMode(CoopPlayVariant.LanClient, clientNet.LobbyState, clientNet), Is.True);
+
+            BusInputReader hostLocalInput = hostSession.CoopRig.LocalBus.InputReader;
+            BusInputReader clientLocalInput = clientSession.CoopRig.LocalBus.InputReader;
+            Assert.That(hostLocalInput, Is.Not.Null);
+            Assert.That(clientLocalInput, Is.Not.Null);
+
+            ConfigureLanPrompt(hostPrompt, hostSession, hostLocalInput, hostHelp, hostHud);
+            ConfigureLanPrompt(clientPrompt, clientSession, clientLocalInput, null, clientHud);
+
+            hostSession.LanSynchronizer.Configure(hostSession, hostNet, null, hostHud, null, null, hostPrompt);
+            clientSession.LanSynchronizer.Configure(clientSession, clientNet, null, clientHud, null, null, clientPrompt);
+
+            // Host arranca con Panel_HelpModal abierto: no esta listo hasta cerrarla.
+            hostPrompt.BeginCountdownForTest();
+            Assert.That(hostHelp.IsVisible, Is.True);
+            Assert.That(hostPrompt.CurrentPhase, Is.EqualTo(ShiftStartCountdownPhase.WaitingForHelp));
+            Assert.That(hostPrompt.IsWaitingForLanCountdownSync, Is.False);
+            Assert.That(hostLocalInput.IsInputLocked, Is.True);
+
+            // El cliente es el ultimo manager creado, pero InitializeForTest conserva el host como Instance:
+            // se apunta Instance al cliente para que el prompt resuelva el rol correcto sin ayuda.
+            SetStaticInstanceForTest(clientNet);
+
+            // Cliente cargado sin ayuda: queda esperando al anfitrion con el bus bloqueado.
+            clientPrompt.BeginCountdownForTest();
+            Assert.That(clientPrompt.IsWaitingForLanCountdownSync, Is.True);
+            Assert.That(clientPrompt.IsLocalReadyForLanCountdown, Is.True);
+            Assert.That(clientPrompt.CurrentPhase, Is.EqualTo(ShiftStartCountdownPhase.NotInitialized));
+            Assert.That(clientLocalInput.IsInputLocked, Is.True);
+            Assert.That(clientHud.LanWaitingForStartOverlay, Is.Not.Null);
+            Assert.That(clientHud.LanWaitingForStartOverlay.activeSelf, Is.True);
+            Assert.That(clientHud.LanWaitingForStartText.text, Is.EqualTo("Esperando al anfitrión..."));
+
+            // Aunque pase tiempo, la cuenta atras del cliente no avanza mientras espera.
+            InvokePrivate(clientPrompt, "Update");
+            Assert.That(clientPrompt.CurrentPhase, Is.EqualTo(ShiftStartCountdownPhase.NotInitialized));
+            Assert.That(clientPrompt.CurrentDisplayText, Is.Empty);
+
+            // El CountdownReady del cliente llega antes de cerrar la ayuda: el host sigue esperando.
+            clock.Now += 0.1;
+            hostNet.TickNetwork(clock.Now);
+            Assert.That(hostHelp.IsVisible, Is.True);
+            Assert.That(hostPrompt.CurrentPhase, Is.EqualTo(ShiftStartCountdownPhase.WaitingForHelp));
+            Assert.That(hostPrompt.IsWaitingForLanCountdownSync, Is.False);
+            Assert.That(clientPrompt.IsWaitingForLanCountdownSync, Is.True);
+            Assert.That(clientHud.LanWaitingForStartOverlay.activeSelf, Is.True);
+
+            // Cerrar la ayuda libera el Go para ambos.
+            hostHelp.CloseHelp();
+            Assert.That(hostHelp.IsVisible, Is.False);
+
+            clock.Now += 0.1;
+            clientNet.TickNetwork(clock.Now);
+
+            Assert.That(hostPrompt.IsWaitingForLanCountdownSync, Is.False);
+            Assert.That(clientPrompt.IsWaitingForLanCountdownSync, Is.False);
+            Assert.That(hostPrompt.CurrentDisplayText, Is.EqualTo("3"));
+            Assert.That(clientPrompt.CurrentDisplayText, Is.EqualTo("3"));
+            Assert.That(clientHud.LanWaitingForStartOverlay.activeSelf, Is.False);
+
+            int guard = 0;
+            while ((hostPrompt.CurrentPhase != ShiftStartCountdownPhase.ShowingGo ||
+                    clientPrompt.CurrentPhase != ShiftStartCountdownPhase.ShowingGo) &&
+                   guard < 60)
+            {
+                hostPrompt.AdvanceCountdownForTest(0.1f);
+                clientPrompt.AdvanceCountdownForTest(0.1f);
+                guard++;
+            }
+
+            Assert.That(hostPrompt.CurrentPhase, Is.EqualTo(ShiftStartCountdownPhase.ShowingGo));
+            Assert.That(clientPrompt.CurrentPhase, Is.EqualTo(ShiftStartCountdownPhase.ShowingGo));
+            Assert.That(hostPrompt.CurrentDisplayText, Is.EqualTo("¡YA!"));
+            Assert.That(clientPrompt.CurrentDisplayText, Is.EqualTo("¡YA!"));
+            Assert.That(hostSession.IsShiftActive, Is.True, "El host debe iniciar la jornada al llegar a ¡YA!.");
+            Assert.That(clientSession.IsShiftActive, Is.True, "El cliente debe iniciar la jornada al llegar a ¡YA!.");
+            Assert.That(hostLocalInput.IsInputLocked, Is.False, "El bus local del host debe desbloquearse.");
+            Assert.That(clientLocalInput.IsInputLocked, Is.False, "El bus local del cliente debe desbloquearse.");
+        }
+
+        // ------------------------------------------------------------------
         // Helpers de sesion y red
         // ------------------------------------------------------------------
 
@@ -801,6 +1180,205 @@ namespace CampusBusDriver.Tests.EditMode.Coop
         }
 
         // ------------------------------------------------------------------
+        // Helpers de peatones LAN y barrera de cuenta atras
+        // ------------------------------------------------------------------
+
+        private CrossingPedestrianController CreateCrossingPedestrian(string name, ShiftSessionController session)
+        {
+            var pedGo = Track(new GameObject(name, typeof(CapsuleCollider)));
+            var ped = pedGo.AddComponent<CrossingPedestrianController>();
+            ped.StartSingleCrossing(
+                session,
+                new Vector3(-4f, 0f, 0f),
+                new Vector3(4f, 0f, 0f),
+                startAtOppositeCurb: false,
+                waitAtCurbSeconds: 0.0);
+            ped.AdvanceStep(0.05f);
+            return ped;
+        }
+
+        private static int ReadPlayer2IncidentCount(ShiftSessionController session)
+        {
+            object state = GetPrivateField(session, "_player2State");
+            Assert.That(state, Is.Not.Null);
+            return (int)GetObjectField(state, "IncidentsCount");
+        }
+
+        private static object GetObjectField(object target, string fieldName)
+        {
+            Assert.That(target, Is.Not.Null);
+            FieldInfo field = target.GetType().GetField(
+                fieldName,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            Assert.That(field, Is.Not.Null, "No se encontro el campo '" + fieldName + "' en " + target.GetType().Name + ".");
+            return field.GetValue(target);
+        }
+
+        private CrosswalkZone CreateLanCrosswalkZone(ShiftSessionController session)
+        {
+            var zoneGo = Track(new GameObject("Crosswalk_LanDeterminism"));
+            zoneGo.transform.position = Vector3.zero;
+            var zone = zoneGo.AddComponent<CrosswalkZone>();
+            zone.Configure(
+                new Vector3(-4f, 0f, 0f),
+                new Vector3(4f, 0f, 0f),
+                useLocalOffsets: true,
+                pedestrianCount: 1,
+                startAtOppositeCurb: false,
+                sessionController: session);
+            zone.ConfigureWaves(
+                useWaves: true,
+                minWaveSize: 1,
+                maxWaveSize: 3,
+                useFixedSeed: false);
+            zone.SpawnPedestrians();
+            zone.ReseedForLanSession(2024);
+            return zone;
+        }
+
+        private static void AssertCrosswalkWavesIdentical(
+            CrosswalkZone first,
+            CrosswalkZone second,
+            float stepSeconds,
+            int maxSteps)
+        {
+            int steps = 0;
+            while (steps < maxSteps &&
+                   (first.ActivePedestrianCount == 0 || second.ActivePedestrianCount == 0))
+            {
+                first.AdvanceWaveStep(stepSeconds);
+                second.AdvanceWaveStep(stepSeconds);
+                steps++;
+            }
+
+            Assert.That(first.ActivePedestrianCount, Is.GreaterThan(0),
+                "La zona LAN debe llegar a lanzar una oleada.");
+            Assert.That(second.ActivePedestrianCount, Is.EqualTo(first.ActivePedestrianCount));
+            Assert.That(second.IsWaveActive, Is.EqualTo(first.IsWaveActive));
+            Assert.That(second.SpawnedPedestrians.Count, Is.EqualTo(first.SpawnedPedestrians.Count));
+
+            for (int i = 0; i < first.SpawnedPedestrians.Count; i++)
+            {
+                CrossingPedestrianController firstPed = first.SpawnedPedestrians[i];
+                CrossingPedestrianController secondPed = second.SpawnedPedestrians[i];
+                Assert.That(secondPed, Is.Not.Null);
+                Assert.That(secondPed.gameObject.activeSelf, Is.EqualTo(firstPed.gameObject.activeSelf));
+                if (!firstPed.gameObject.activeSelf)
+                {
+                    continue;
+                }
+
+                Assert.That(Vector3.Distance(firstPed.StartPoint, secondPed.StartPoint), Is.LessThan(1e-4f));
+                Assert.That(Vector3.Distance(firstPed.EndPoint, secondPed.EndPoint), Is.LessThan(1e-4f));
+                Assert.That(secondPed.CurrentPhase, Is.EqualTo(firstPed.CurrentPhase));
+            }
+        }
+
+        private static LanTrafficVehiclePose BuildTrafficPose(
+            byte poolIndex,
+            Vector3 position,
+            float speedMps,
+            float yawDegrees = 0f) =>
+            new LanTrafficVehiclePose(
+                poolIndex,
+                0x01,
+                position.x,
+                position.y,
+                position.z,
+                yawDegrees,
+                0f,
+                speedMps);
+
+        private DrivingHUDController CreateLanHudObject(string name)
+        {
+            var hudGo = Track(new GameObject(name, typeof(RectTransform)));
+            return hudGo.AddComponent<DrivingHUDController>();
+        }
+
+        private StartShiftPromptUI CreateLanPrompt(string name, ShiftSessionController session)
+        {
+            var countdownPanel = Track(new GameObject(name + "_CountdownPanel", typeof(RectTransform), typeof(Image)));
+            countdownPanel.SetActive(false);
+            var countdownGroup = countdownPanel.AddComponent<CanvasGroup>();
+            TMP_Text countdownText = CreateText(name + "_CountdownText", countdownPanel.transform);
+
+            var promptGo = Track(new GameObject(name));
+            var prompt = promptGo.AddComponent<StartShiftPromptUI>();
+            prompt.SetReferences(
+                sessionController: session,
+                promptPanel: null,
+                promptText: null,
+                startButton: null,
+                cameraFollow: session != null ? session.CameraFollow : null,
+                dailyEventText: null,
+                helpPanelController: null,
+                busInputReader: null,
+                countdownPanel: countdownPanel,
+                countdownCanvasGroup: countdownGroup,
+                countdownText: countdownText);
+            return prompt;
+        }
+
+        private CareerManager CreateLanCareerManager(string name)
+        {
+            var careerGo = Track(new GameObject(name));
+            var manager = careerGo.AddComponent<CareerManager>();
+            manager.Initialize(new InMemorySaveGameRepository());
+            return manager;
+        }
+
+        private HelpPanelController CreateLanHelpPanelObject(string name, CareerManager careerManager)
+        {
+            var root = Track(new GameObject(name));
+            var helpPanel = Track(new GameObject("Panel_HelpModal", typeof(RectTransform), typeof(Image)));
+            helpPanel.transform.SetParent(root.transform, false);
+
+            var repository = new InMemorySaveGameRepository();
+            SaveSettingsData settings = SaveSettingsData.CreateDefault();
+            settings.HideShiftStartHelp = false;
+            repository.SaveSettings(settings);
+
+            var help = root.AddComponent<HelpPanelController>();
+            help.SetReferences(
+                helpPanel,
+                scrollRect: null,
+                backButton: null,
+                startShiftButton: null,
+                footerContainer: null,
+                dontShowAgainToggle: null,
+                careerManager: careerManager,
+                fallbackRepository: repository);
+            return help;
+        }
+
+        private void ConfigureLanPrompt(
+            StartShiftPromptUI prompt,
+            ShiftSessionController session,
+            BusInputReader localInput,
+            HelpPanelController help,
+            DrivingHUDController hud)
+        {
+            prompt.SetReferences(
+                sessionController: session,
+                promptPanel: null,
+                promptText: null,
+                startButton: null,
+                cameraFollow: session.CameraFollow,
+                dailyEventText: null,
+                helpPanelController: help,
+                busInputReader: localInput,
+                countdownPanel: prompt.CountdownPanel,
+                countdownCanvasGroup: prompt.CountdownCanvasGroup,
+                countdownText: prompt.CountdownText);
+
+            SetPrivateField(prompt, "_hudController", hud);
+            if (help == null)
+            {
+                SetPrivateField(prompt, "_helpPanelController", null);
+            }
+        }
+
+        // ------------------------------------------------------------------
         // Utilidades
         // ------------------------------------------------------------------
 
@@ -813,6 +1391,12 @@ namespace CampusBusDriver.Tests.EditMode.Coop
         private static readonly FieldInfo LanInstanceBackingField = typeof(LanNetworkSessionManager).GetField(
             "<Instance>k__BackingField",
             BindingFlags.NonPublic | BindingFlags.Static);
+
+        private static void SetStaticInstanceForTest(LanNetworkSessionManager manager)
+        {
+            Assert.That(LanInstanceBackingField, Is.Not.Null);
+            LanInstanceBackingField.SetValue(null, manager);
+        }
 
         private static void ClearStaticInstanceIfMatches(LanNetworkSessionManager manager)
         {

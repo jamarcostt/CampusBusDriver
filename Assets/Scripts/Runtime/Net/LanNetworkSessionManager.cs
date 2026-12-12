@@ -52,6 +52,17 @@ namespace CampusBusDriver.Runtime.Net
         /// <summary>Indica si hay una sesion LAN activa.</summary>
         public bool IsLanActive => _isActive;
 
+        /// <summary>Indica si se ha recibido una senal de jugador listo para la cuenta atras y aun no se ha consumido.</summary>
+        public bool HasPendingRemoteCountdownReady { get; private set; }
+
+        /// <summary>Consume la senal pendiente de jugador listo y devuelve si estaba activa.</summary>
+        public bool ConsumePendingRemoteCountdownReady()
+        {
+            bool pending = HasPendingRemoteCountdownReady;
+            HasPendingRemoteCountdownReady = false;
+            return pending;
+        }
+
         /// <summary>Rol actual de la sesion LAN.</summary>
         public CoopPlayVariant Role => _lobbyState.Role;
 
@@ -142,6 +153,7 @@ namespace CampusBusDriver.Runtime.Net
             ILanLobbyStateMachine lobby = EnsureLobby();
             lobby.Reset();
             _disconnectRaised = false;
+            HasPendingRemoteCountdownReady = false;
 
             string pin = LanPinGenerator.IsValidPin(explicitPin) ? explicitPin : LanPinGenerator.GeneratePin();
             _hostName = hostName ?? string.Empty;
@@ -193,6 +205,7 @@ namespace CampusBusDriver.Runtime.Net
             ILanLobbyStateMachine lobby = EnsureLobby();
             lobby.Reset();
             _disconnectRaised = false;
+            HasPendingRemoteCountdownReady = false;
 
             string hostIp = config.HostIp.Trim();
             ILanTransport transport = EnsureTransport();
@@ -332,6 +345,7 @@ namespace CampusBusDriver.Runtime.Net
             _isActive = false;
             _isScanning = false;
             _sessionStarted = false;
+            HasPendingRemoteCountdownReady = false;
 
             if (wasStarted &&
                 (reason == LanDisconnectReason.LocalCancelled || reason == LanDisconnectReason.ShiftCompleted))
@@ -591,6 +605,11 @@ namespace CampusBusDriver.Runtime.Net
                 case LanPacketKind.SessionEvent:
                     if (LanPacketCodec.TryDecodeSessionEvent(packet.Payload, out LanSessionEvent sessionEvent))
                     {
+                        if (sessionEvent.Kind == LanSessionEventKind.CountdownReady)
+                        {
+                            HasPendingRemoteCountdownReady = true;
+                        }
+
                         OnSessionEventReceived?.Invoke(sessionEvent);
                     }
 

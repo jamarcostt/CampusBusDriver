@@ -222,6 +222,8 @@ namespace CampusBusDriver.Runtime.UI
         private CoopPlayerSlot _lanLocalSlot;
         private GameObject _lanRemotePauseOverlay;
         private TMP_Text _lanRemotePauseText;
+        private GameObject _lanWaitingForStartOverlay;
+        private TMP_Text _lanWaitingForStartText;
         private GameObject _lanDisconnectOverlay;
         private TMP_Text _lanDisconnectMessageText;
         private Button _lanDisconnectReturnButton;
@@ -414,6 +416,12 @@ namespace CampusBusDriver.Runtime.UI
 
         /// <summary>Texto del overlay de pausa remota LAN.</summary>
         public TMP_Text LanRemotePauseText => _lanRemotePauseText;
+
+        /// <summary>Overlay de espera sincronizada del inicio de jornada LAN.</summary>
+        public GameObject LanWaitingForStartOverlay => _lanWaitingForStartOverlay;
+
+        /// <summary>Texto del overlay de espera sincronizada del inicio de jornada LAN.</summary>
+        public TMP_Text LanWaitingForStartText => _lanWaitingForStartText;
 
         /// <summary>Overlay de desconexion LAN.</summary>
         public GameObject LanDisconnectOverlay => _lanDisconnectOverlay;
@@ -2695,6 +2703,11 @@ namespace CampusBusDriver.Runtime.UI
                 BuildLanRemotePauseOverlay();
             }
 
+            if (_lanWaitingForStartOverlay == null)
+            {
+                BuildLanWaitingForStartOverlay();
+            }
+
             if (_lanDisconnectOverlay == null)
             {
                 BuildLanDisconnectOverlay();
@@ -2717,6 +2730,24 @@ namespace CampusBusDriver.Runtime.UI
             textRect.offsetMax = Vector2.zero;
 
             _lanRemotePauseOverlay.SetActive(false);
+        }
+
+        private void BuildLanWaitingForStartOverlay()
+        {
+            _lanWaitingForStartOverlay = CreateLanOverlayRoot(transform, "Overlay_LanWaitingForStart");
+            _lanWaitingForStartText = CreateRuntimeLabel(
+                _lanWaitingForStartOverlay.transform,
+                "Text_LanWaitingForStart",
+                24f,
+                Theme.TextOnDark);
+
+            RectTransform textRect = _lanWaitingForStartText.rectTransform;
+            textRect.anchorMin = new Vector2(0.15f, 0.4f);
+            textRect.anchorMax = new Vector2(0.85f, 0.6f);
+            textRect.offsetMin = Vector2.zero;
+            textRect.offsetMax = Vector2.zero;
+
+            _lanWaitingForStartOverlay.SetActive(false);
         }
 
         private void BuildLanDisconnectOverlay()
@@ -2831,6 +2862,35 @@ namespace CampusBusDriver.Runtime.UI
             if (_lanRemotePauseOverlay != null)
             {
                 _lanRemotePauseOverlay.SetActive(false);
+            }
+        }
+
+        /// <summary>Muestra el overlay de espera al companero antes de iniciar la cuenta atras sincronizada.</summary>
+        public void ShowLanWaitingForStartOverlay(bool isHost)
+        {
+            EnsureLanOverlays();
+            if (_lanWaitingForStartOverlay == null)
+            {
+                return;
+            }
+
+            if (_lanWaitingForStartText != null)
+            {
+                _lanWaitingForStartText.text = isHost
+                    ? "Esperando al Jugador 2..."
+                    : "Esperando al anfitrión...";
+            }
+
+            _lanWaitingForStartOverlay.SetActive(true);
+            _lanWaitingForStartOverlay.transform.SetAsLastSibling();
+        }
+
+        /// <summary>Oculta el overlay de espera al companero antes del inicio.</summary>
+        public void HideLanWaitingForStartOverlay()
+        {
+            if (_lanWaitingForStartOverlay != null)
+            {
+                _lanWaitingForStartOverlay.SetActive(false);
             }
         }
 

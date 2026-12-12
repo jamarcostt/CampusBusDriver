@@ -42,6 +42,9 @@ namespace CampusBusDriver.Runtime.Traffic
         public const float RePushGlanceOffLateralRatio = 0.45f;
         public const float RePushMaxUpwardSpeedMps = 1.1f;
         public const float RePushMaxSpinRadPerSec = 3.0f;
+        public const float LanSmoothingSeconds = 0.10f;
+        public const float LanMaxExtrapolationSeconds = 0.22f;
+        public const float LanSnapDistanceSq = 144f;
         public static readonly Vector3 CenterOfMassOffset = new Vector3(0f, 0.35f, 0f);
         public static readonly Vector3 DrivingColliderCenter = new Vector3(0f, 0.80f, 0f);
         public static readonly Vector3 DrivingColliderSize = new Vector3(1.76f, 1.26f, 4.30f);
@@ -64,6 +67,15 @@ namespace CampusBusDriver.Runtime.Traffic
         private int _midRangeGroundSampleTickCounter;
         private int _farGroundSampleTickCounter;
         private float _lastRePushTime = float.NegativeInfinity;
+
+        private bool _hasLanReplicatedPose;
+        private Vector3 _lanTargetPosition;
+        private Quaternion _lanTargetRotation = Quaternion.identity;
+        private float _lanTargetSpeedMps;
+        private float _lanExtrapolatedSeconds;
+        private bool _lanBraking;
+        private bool _lanDisabled;
+        private TrafficTurnSignal _lanSignal;
 
         public TrafficVehicleState State { get; } = new TrafficVehicleState();
         public Rigidbody Rigidbody => EnsureComponents() ? _rigidbody : null;
@@ -195,6 +207,15 @@ namespace CampusBusDriver.Runtime.Traffic
             _farGroundSampleTickCounter = 0;
             _lastRePushTime = float.NegativeInfinity;
 
+            _hasLanReplicatedPose = false;
+            _lanTargetPosition = Vector3.zero;
+            _lanTargetRotation = Quaternion.identity;
+            _lanTargetSpeedMps = 0f;
+            _lanExtrapolatedSeconds = 0f;
+            _lanBraking = false;
+            _lanDisabled = false;
+            _lanSignal = TrafficTurnSignal.None;
+
             if (TrafficLayerNames.TryGetLayer(TrafficLayerNames.TrafficDriving, out int drivingLayer))
             {
                 TrafficLayerNames.SetLayerRecursively(gameObject, drivingLayer);
@@ -205,9 +226,23 @@ namespace CampusBusDriver.Runtime.Traffic
         }
 
         /// <summary>
-        /// Aplica una pose replicada por red local, manteniendo el agente cinematico y sincronizando estado visual.
+        /// Aplica una pose replicada por red local: actualiza objetivos y, si ya habia pose previa, la interpola.
         /// </summary>
         public void ApplyReplicatedLanPose(LanTrafficVehiclePose pose, float fixedDeltaTime)
+        {
+            bool hadPose = _hasLanReplicatedPose;
+            PushReplicatedLanPose(pose);
+
+            if (hadPose)
+            {
+                StepLanReplication(fixedDeltaTime);
+            }
+        }
+
+        /// <summary>
+        /// Registra una nueva pose objetivo replicada por el host y activa el agente como proxy cinematico.
+        /// </summary>
+        public void PushReplicatedLanPose(LanTrafficVehiclePose pose)
         {
             EnsureComponents();
 
@@ -221,6 +256,16 @@ namespace CampusBusDriver.Runtime.Traffic
             bool signalLeft = (pose.ActiveFlags & 0x04) != 0;
             bool signalRight = (pose.ActiveFlags & 0x08) != 0;
 
+            _lanDisabled = disabled;
+            _lanBraking = braking;
+            _lanSignal = disabled
+                ? TrafficTurnSignal.Hazard
+                : signalLeft
+                    ? TrafficTurnSignal.Left
+                    : signalRight
+                        ? TrafficTurnSignal.Right
+                        : TrafficTurnSignal.None;
+
             State.Mode = disabled
                 ? TrafficAgentMode.DisabledByCollision
                 : TrafficAgentMode.Driving;
@@ -229,15 +274,23 @@ namespace CampusBusDriver.Runtime.Traffic
             {
                 _rigidbody.isKinematic = true;
                 _rigidbody.useGravity = false;
+                _rigidbody.interpolation = RigidbodyInterpolation.Interpolate;
             }
 
             Vector3 targetPosition = new Vector3(pose.PosX, pose.PosY, pose.PosZ);
             Quaternion targetRotation = Quaternion.Euler(pose.PitchDeg, pose.YawDeg, 0f);
+            float speedMps = Mathf.Max(0f, pose.SpeedMps);
 
             Vector3 currentPosition = _rigidbody != null ? _rigidbody.position : transform.position;
-            Quaternion currentRotation = _rigidbody != null ? _rigidbody.rotation : transform.rotation;
+            bool shouldSnap = !_hasLanReplicatedPose ||
+                              (targetPosition - currentPosition).sqrMagnitude > LanSnapDistanceSq;
 
-            if ((targetPosition - currentPosition).sqrMagnitude > 100f)
+            _lanTargetPosition = targetPosition;
+            _lanTargetRotation = targetRotation;
+            _lanTargetSpeedMps = speedMps;
+            _lanExtrapolatedSeconds = 0f;
+
+            if (shouldSnap)
             {
                 transform.SetPositionAndRotation(targetPosition, targetRotation);
                 if (_rigidbody != null)
@@ -246,56 +299,73 @@ namespace CampusBusDriver.Runtime.Traffic
                     _rigidbody.rotation = targetRotation;
                 }
             }
-            else
-            {
-                float dt = fixedDeltaTime > 0f ? fixedDeltaTime : Time.fixedDeltaTime;
-                float alpha = dt > 0f ? 1f - Mathf.Exp(-dt / 0.09f) : 1f;
-                Vector3 nextPosition = Vector3.Lerp(currentPosition, targetPosition, alpha);
-                Quaternion nextRotation = Quaternion.Slerp(currentRotation, targetRotation, alpha);
-
-                if (_rigidbody != null && Application.isPlaying)
-                {
-                    _rigidbody.MovePosition(nextPosition);
-                    _rigidbody.MoveRotation(nextRotation);
-                }
-                else
-                {
-                    transform.SetPositionAndRotation(nextPosition, nextRotation);
-                }
-            }
 
             Vector3 forward = targetRotation * Vector3.forward;
-            State.Position = new TrafficPoint3(pose.PosX, pose.PosY, pose.PosZ);
+            State.Position = new TrafficPoint3(targetPosition.x, targetPosition.y, targetPosition.z);
             State.ForwardXZ = new TrafficPoint3(forward.x, 0f, forward.z);
-            State.CurrentSpeedMps = Mathf.Max(0f, pose.SpeedMps);
-            State.PhysicalSpeedMps = Mathf.Max(0f, pose.SpeedMps);
+            State.CurrentSpeedMps = speedMps;
+            State.PhysicalSpeedMps = speedMps;
             State.BrakeLightsActive = braking;
+            _hasLanReplicatedPose = true;
+        }
 
-            TrafficTurnSignal signal;
-            if (disabled)
+        /// <summary>
+        /// Avanza la interpolacion del proxy replicado aplicando extrapolacion acotada por velocidad.
+        /// </summary>
+        public void StepLanReplication(float fixedDeltaTime)
+        {
+            if (!_hasLanReplicatedPose)
             {
-                signal = TrafficTurnSignal.Hazard;
+                return;
             }
-            else if (signalLeft)
+
+            EnsureComponents();
+
+            float dt = fixedDeltaTime > 0f ? fixedDeltaTime : Time.fixedDeltaTime;
+
+            Vector3 targetPosition = _lanTargetPosition;
+            if (!_lanDisabled &&
+                _lanTargetSpeedMps > 0.25f &&
+                _lanExtrapolatedSeconds < LanMaxExtrapolationSeconds)
             {
-                signal = TrafficTurnSignal.Left;
+                float remaining = Mathf.Min(LanMaxExtrapolationSeconds - _lanExtrapolatedSeconds, dt);
+                if (remaining > 0f)
+                {
+                    targetPosition += _lanTargetRotation * Vector3.forward * (_lanTargetSpeedMps * remaining);
+                    _lanExtrapolatedSeconds += remaining;
+                }
             }
-            else if (signalRight)
+
+            Vector3 currentPosition = _rigidbody != null ? _rigidbody.position : transform.position;
+            Quaternion currentRotation = _rigidbody != null ? _rigidbody.rotation : transform.rotation;
+            float alpha = dt > 0f ? 1f - Mathf.Exp(-dt / LanSmoothingSeconds) : 1f;
+            Vector3 nextPosition = Vector3.Lerp(currentPosition, targetPosition, alpha);
+            Quaternion nextRotation = Quaternion.Slerp(currentRotation, _lanTargetRotation, alpha);
+
+            if (_rigidbody != null && Application.isPlaying)
             {
-                signal = TrafficTurnSignal.Right;
+                _rigidbody.MovePosition(nextPosition);
+                _rigidbody.MoveRotation(nextRotation);
             }
             else
             {
-                signal = TrafficTurnSignal.None;
+                transform.SetPositionAndRotation(nextPosition, nextRotation);
             }
 
+            Vector3 forward = _lanTargetRotation * Vector3.forward;
+            State.Position = new TrafficPoint3(nextPosition.x, nextPosition.y, nextPosition.z);
+            State.ForwardXZ = new TrafficPoint3(forward.x, 0f, forward.z);
+            State.CurrentSpeedMps = _lanTargetSpeedMps;
+            State.PhysicalSpeedMps = _lanTargetSpeedMps;
+            State.BrakeLightsActive = _lanBraking;
+
             _visual?.UpdateVisuals(
-                State.CurrentSpeedMps,
+                _lanTargetSpeedMps,
                 0f,
-                braking || disabled,
-                signal,
+                _lanBraking || _lanDisabled,
+                _lanSignal,
                 TrafficLodTier.Near,
-                fixedDeltaTime > 0f ? fixedDeltaTime : Time.fixedDeltaTime,
+                dt,
                 0f);
         }
 

@@ -72,6 +72,10 @@ namespace CampusBusDriver.Runtime.Traffic
         private readonly Plane[] _frustumPlanesP2 = new Plane[6];
         private readonly TrafficVehicleAgent[] _lanReplicatedAgents =
             new TrafficVehicleAgent[LanNetworkDefaults.MaxTrafficVehiclesPerDatagram];
+        private readonly TrafficVehicleAgent[] _lanHostSlotAssignments =
+            new TrafficVehicleAgent[LanNetworkDefaults.MaxTrafficVehiclesPerDatagram];
+        private bool _hasLanTrafficSequence;
+        private uint _lastLanTrafficSequence;
 
         private TrafficSimulationStepCoordinator _coordinator;
         private TrafficSimulationTuning _baseTuning;
@@ -121,6 +125,7 @@ namespace CampusBusDriver.Runtime.Traffic
 
             if (IsLanClientReplicationMode)
             {
+                StepLanTrafficReplication(Time.fixedDeltaTime);
                 return;
             }
 
@@ -186,6 +191,11 @@ namespace CampusBusDriver.Runtime.Traffic
             _nextVehicleId = 1;
             _currentTick = 0;
 
+            for (int i = 0; i < _lanHostSlotAssignments.Length; i++)
+            {
+                _lanHostSlotAssignments[i] = null;
+            }
+
             UnsubscribeAllAgentEvents();
             _pool.Initialize(_sedanPrefab, _poolContainer, clampedPoolCapacity);
 
@@ -221,6 +231,8 @@ namespace CampusBusDriver.Runtime.Traffic
         public void SetLanClientReplicationMode(bool enabled)
         {
             IsLanClientReplicationMode = enabled;
+            _hasLanTrafficSequence = false;
+            _lastLanTrafficSequence = 0;
 
             if (!enabled)
             {
@@ -255,6 +267,8 @@ namespace CampusBusDriver.Runtime.Traffic
         /// </summary>
         public LanTrafficSnapshotDatagram CaptureLanTrafficSnapshot(uint sequence)
         {
+            ReleaseInactiveLanHostSlots();
+
             int max = Mathf.Min(
                 LanNetworkDefaults.MaxTrafficVehiclesPerDatagram,
                 _activeAgents.Count);
@@ -265,6 +279,12 @@ namespace CampusBusDriver.Runtime.Traffic
             {
                 TrafficVehicleAgent agent = _activeAgents[i];
                 if (agent == null || agent.State.Mode == TrafficAgentMode.Inactive)
+                {
+                    continue;
+                }
+
+                int slotIndex = ResolveLanHostSlot(agent);
+                if (slotIndex < 0)
                 {
                     continue;
                 }
@@ -294,7 +314,7 @@ namespace CampusBusDriver.Runtime.Traffic
                 }
 
                 poses[count] = new LanTrafficVehiclePose(
-                    (byte)count,
+                    (byte)slotIndex,
                     flags,
                     position.x,
                     position.y,
@@ -313,6 +333,45 @@ namespace CampusBusDriver.Runtime.Traffic
             }
 
             return new LanTrafficSnapshotDatagram(sequence, poses);
+        }
+
+        private void ReleaseInactiveLanHostSlots()
+        {
+            for (int i = 0; i < _lanHostSlotAssignments.Length; i++)
+            {
+                TrafficVehicleAgent assigned = _lanHostSlotAssignments[i];
+                if (assigned == null)
+                {
+                    continue;
+                }
+
+                if (assigned.State.Mode == TrafficAgentMode.Inactive || !_activeAgents.Contains(assigned))
+                {
+                    _lanHostSlotAssignments[i] = null;
+                }
+            }
+        }
+
+        private int ResolveLanHostSlot(TrafficVehicleAgent agent)
+        {
+            for (int i = 0; i < _lanHostSlotAssignments.Length; i++)
+            {
+                if (ReferenceEquals(_lanHostSlotAssignments[i], agent))
+                {
+                    return i;
+                }
+            }
+
+            for (int i = 0; i < _lanHostSlotAssignments.Length; i++)
+            {
+                if (_lanHostSlotAssignments[i] == null)
+                {
+                    _lanHostSlotAssignments[i] = agent;
+                    return i;
+                }
+            }
+
+            return -1;
         }
 
         /// <summary>
@@ -334,6 +393,14 @@ namespace CampusBusDriver.Runtime.Traffic
             {
                 return;
             }
+
+            if (_hasLanTrafficSequence && snapshot.Sequence <= _lastLanTrafficSequence)
+            {
+                return;
+            }
+
+            _hasLanTrafficSequence = true;
+            _lastLanTrafficSequence = snapshot.Sequence;
 
             var present = new bool[_lanReplicatedAgents.Length];
 
@@ -359,7 +426,7 @@ namespace CampusBusDriver.Runtime.Traffic
                     _lanReplicatedAgents[index] = agent;
                 }
 
-                agent.ApplyReplicatedLanPose(pose, fixedDeltaTime);
+                agent.PushReplicatedLanPose(pose);
             }
 
             for (int i = 0; i < _lanReplicatedAgents.Length; i++)
@@ -372,6 +439,28 @@ namespace CampusBusDriver.Runtime.Traffic
 
                 _pool.Release(agent);
                 _lanReplicatedAgents[i] = null;
+            }
+        }
+
+        /// <summary>
+        /// Avanza la interpolacion de todos los proxies de trafico replicados en el cliente.
+        /// </summary>
+        public void StepLanTrafficReplication(float fixedDeltaTime)
+        {
+            if (!IsLanClientReplicationMode)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _lanReplicatedAgents.Length; i++)
+            {
+                TrafficVehicleAgent agent = _lanReplicatedAgents[i];
+                if (agent == null || !agent.gameObject.activeSelf)
+                {
+                    continue;
+                }
+
+                agent.StepLanReplication(fixedDeltaTime);
             }
         }
 
