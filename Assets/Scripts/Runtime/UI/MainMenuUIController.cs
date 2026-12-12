@@ -10,6 +10,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using CampusBusDriver.Core.Achievements;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Persistence;
@@ -115,6 +116,15 @@ namespace CampusBusDriver.Runtime.UI
         [SerializeField] private Button _upgradesActionButton;
         [SerializeField] private Button[] _backToHubButtons;
         [SerializeField] private Button _settingsBackButton;
+
+        [Header("Coop Mode Selector")]
+        [Tooltip("Título del botón de comenzar jornada (alterna entre individual y cooperativo).")]
+        [SerializeField] private TMP_Text _playShiftTitleText;
+        [Tooltip("Botón que alterna el modo de jornada individual/cooperativo.")]
+        [SerializeField] private Button _toggleCoopModeButton;
+        [SerializeField] private Image _toggleCoopModeBackground;
+        [SerializeField] private Outline _toggleCoopModeOutline;
+        [SerializeField] private Image _toggleCoopModeIcon;
 
         [Header("Section Panels")]
         [SerializeField] private GameObject _startPanel;
@@ -324,9 +334,13 @@ namespace CampusBusDriver.Runtime.UI
         private string _pendingDeleteProfileId;
         private GameObject _lastSelectedGameObject;
         private ScrollRect _settingsScrollRect;
+        private ScrollRect _achievementsScrollRect;
         private bool[] _upgradeActionable;
         private bool[] _cosmeticActionable;
         private bool _openAnnualAtCurrentShiftDay;
+
+        private Func<int> _connectedGamepadCountProvider;
+        private SessionPlayMode _selectedPlayMode = SessionPlayMode.SinglePlayer;
 
         /// <summary>Tema visual resuelto para el menú principal y garaje.</summary>
         public CampusUiThemeAsset Theme => CampusUiThemeAsset.Resolve(_theme);
@@ -355,6 +369,13 @@ namespace CampusBusDriver.Runtime.UI
             get => _gameplaySceneName;
             set => _gameplaySceneName = value;
         }
+
+        /// <summary>Modo de jornada actualmente seleccionado en el Hub.</summary>
+        public SessionPlayMode SelectedPlayMode => _selectedPlayMode;
+
+        /// <summary>Indica si hay mandos suficientes para habilitar la jornada cooperativa.</summary>
+        public bool IsCoopAvailable =>
+            CoopInputAssignmentResolver.Resolve(GetConnectedGamepadCount()).IsCoopAvailable;
 
         /// <summary>Último texto formateado de estadísticas globales.</summary>
         public TMP_Text StatsText => _statsText;
@@ -400,6 +421,24 @@ namespace CampusBusDriver.Runtime.UI
             ResolveDependencies(createCareerManagerIfMissing: false);
             WireStaticUiListeners();
             InputDeviceModeTracker.OnModeChanged += HandleInputDeviceModeChanged;
+        }
+
+        private void OnEnable()
+        {
+            InputSystem.onDeviceChange += HandleInputSystemDeviceChange;
+        }
+
+        private void OnDisable()
+        {
+            InputSystem.onDeviceChange -= HandleInputSystemDeviceChange;
+        }
+
+        private void HandleInputSystemDeviceChange(InputDevice device, InputDeviceChange change)
+        {
+            if (device is Gamepad)
+            {
+                RefreshCoopModeUi();
+            }
         }
 
         private void Start()
@@ -514,6 +553,24 @@ namespace CampusBusDriver.Runtime.UI
                 }
             }
 
+            if (CurrentSection == MainMenuSection.Achievements && !IsDeleteConfirmationOpen)
+            {
+                if (_achievementsScrollRect == null && _achievementsPanel != null)
+                {
+                    CacheAchievementsScrollRect();
+                }
+
+                if (_achievementsScrollRect != null && Gamepad.current != null)
+                {
+                    float rightStickY = Gamepad.current.rightStick.y.ReadValue();
+                    if (Mathf.Abs(rightStickY) > 0.15f)
+                    {
+                        _achievementsScrollRect.verticalNormalizedPosition = Mathf.Clamp01(
+                            _achievementsScrollRect.verticalNormalizedPosition + (rightStickY * 1.15f * Time.unscaledDeltaTime));
+                    }
+                }
+            }
+
             EventSystem eventSystem = EventSystem.current;
             if (eventSystem == null)
             {
@@ -554,7 +611,8 @@ namespace CampusBusDriver.Runtime.UI
                 _lastSelectedGameObject = selected;
                 if (selected != null &&
                     selected.activeInHierarchy &&
-                    CurrentSection != MainMenuSection.Settings)
+                    CurrentSection != MainMenuSection.Settings &&
+                    CurrentSection != MainMenuSection.Achievements)
                 {
                     GamepadUiNavigationHelper.EnsureSelectedVisibleInScrollRect(selected);
                 }
@@ -676,6 +734,7 @@ namespace CampusBusDriver.Runtime.UI
             _calendarPanel = calendarPanel;
             _settingsPanel = settingsPanel;
             CacheSettingsScrollRect();
+            CacheAchievementsScrollRect();
             ResolveFallbackUiReferences();
         }
 
@@ -751,6 +810,24 @@ namespace CampusBusDriver.Runtime.UI
             SetPanelActive(_achievementsPanel, section == MainMenuSection.Achievements);
             SetPanelActive(_calendarPanel, section == MainMenuSection.Calendar);
             SetPanelActive(_settingsPanel, section == MainMenuSection.Settings);
+
+            if (section == MainMenuSection.Hub)
+            {
+                RefreshCoopModeUi();
+            }
+
+            if (section == MainMenuSection.Achievements)
+            {
+                if (_achievementsScrollRect == null)
+                {
+                    CacheAchievementsScrollRect();
+                }
+
+                if (_achievementsScrollRect != null)
+                {
+                    _achievementsScrollRect.verticalNormalizedPosition = 1f;
+                }
+            }
 
             SetPanelActive(_deleteConfirmModal, false);
             _pendingDeleteProfileId = null;
@@ -1680,6 +1757,11 @@ namespace CampusBusDriver.Runtime.UI
 
             EnsureInitialized();
 
+            SessionPlayMode modeToLaunch = CoopInputAssignmentResolver.SanitizeRequestedMode(
+                _selectedPlayMode,
+                GetConnectedGamepadCount());
+            _careerManager?.SetPendingPlayMode(modeToLaunch);
+
             if (_careerManager != null && _careerManager.HasActiveCareer)
             {
                 _careerManager.SaveActiveCareer();
@@ -1827,18 +1909,6 @@ namespace CampusBusDriver.Runtime.UI
 
             bool isAdverse = IsAdverseEvent(ev);
             Color accentColor = isAdverse ? theme.SignalAmber : theme.BusGreenSoft;
-
-            GameObject accentGo = new GameObject("Accent_TopBar", typeof(RectTransform), typeof(Image));
-            accentGo.transform.SetParent(cardGo.transform, false);
-            RectTransform accentRt = accentGo.GetComponent<RectTransform>();
-            accentRt.anchorMin = new Vector2(0f, 1f);
-            accentRt.anchorMax = new Vector2(1f, 1f);
-            accentRt.pivot = new Vector2(0.5f, 1f);
-            accentRt.anchoredPosition = Vector2.zero;
-            accentRt.sizeDelta = new Vector2(0f, 10f);
-            Image accentImg = accentGo.GetComponent<Image>();
-            accentImg.color = accentColor;
-            accentImg.raycastTarget = false;
 
             GameObject kickerLedGo = new GameObject("Display_LoadingEventLed", typeof(RectTransform), typeof(Image));
             kickerLedGo.transform.SetParent(cardGo.transform, false);
@@ -2252,6 +2322,154 @@ namespace CampusBusDriver.Runtime.UI
                     _statsKpiSelectables = resolved.ToArray();
                 }
             }
+
+            ResolveCoopModeReferences();
+        }
+
+        /// <summary>
+        /// Permite inyectar el recuento de mandos conectados (tests unitarios).
+        /// </summary>
+        public void SetConnectedGamepadCountProviderForTest(Func<int> provider)
+        {
+            _connectedGamepadCountProvider = provider;
+        }
+
+        private int GetConnectedGamepadCount()
+        {
+            if (_connectedGamepadCountProvider != null)
+            {
+                return Mathf.Max(0, _connectedGamepadCountProvider());
+            }
+
+            return Gamepad.all.Count;
+        }
+
+        private void ResolveCoopModeReferences()
+        {
+            if (_playShiftTitleText == null && _playShiftButton != null)
+            {
+                Transform titleTransform = _playShiftButton.transform.Find("Text_PlayShiftTitle");
+                if (titleTransform != null)
+                {
+                    _playShiftTitleText = titleTransform.GetComponent<TMP_Text>();
+                }
+            }
+
+            if (_toggleCoopModeButton == null && _hubPanel != null)
+            {
+                Transform toggleTransform = _hubPanel.transform.Find("Btn_ToggleCoopMode");
+                if (toggleTransform == null)
+                {
+                    toggleTransform = FindDescendantByName(_hubPanel.transform, "Btn_ToggleCoopMode");
+                }
+
+                if (toggleTransform != null)
+                {
+                    _toggleCoopModeButton = toggleTransform.GetComponent<Button>();
+                }
+            }
+
+            if (_toggleCoopModeButton == null)
+            {
+                return;
+            }
+
+            if (_toggleCoopModeBackground == null)
+            {
+                _toggleCoopModeBackground = _toggleCoopModeButton.targetGraphic as Image;
+                if (_toggleCoopModeBackground == null)
+                {
+                    _toggleCoopModeBackground = _toggleCoopModeButton.GetComponent<Image>();
+                }
+            }
+
+            if (_toggleCoopModeOutline == null)
+            {
+                _toggleCoopModeOutline = _toggleCoopModeButton.GetComponent<Outline>();
+            }
+
+            if (_toggleCoopModeIcon == null)
+            {
+                Transform iconTransform = _toggleCoopModeButton.transform.Find("Icon_ToggleCoopMode");
+                if (iconTransform != null)
+                {
+                    _toggleCoopModeIcon = iconTransform.GetComponent<Image>();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Alterna entre jornada individual y cooperativa cuando hay mandos disponibles.
+        /// </summary>
+        public void ToggleCoopMode()
+        {
+            ResolveCoopModeReferences();
+
+            if (!IsCoopAvailable)
+            {
+                _selectedPlayMode = SessionPlayMode.SinglePlayer;
+                RefreshCoopModeUi();
+                return;
+            }
+
+            _selectedPlayMode = _selectedPlayMode == SessionPlayMode.Cooperative
+                ? SessionPlayMode.SinglePlayer
+                : SessionPlayMode.Cooperative;
+            RefreshCoopModeUi();
+        }
+
+        /// <summary>
+        /// Sincroniza el selector de modo cooperativo con los mandos conectados y el estado actual.
+        /// </summary>
+        public void RefreshCoopModeUi()
+        {
+            ResolveCoopModeReferences();
+
+            int gamepads = GetConnectedGamepadCount();
+            _selectedPlayMode = CoopInputAssignmentResolver.SanitizeRequestedMode(_selectedPlayMode, gamepads);
+            bool available = CoopInputAssignmentResolver.Resolve(gamepads).IsCoopAvailable;
+            CampusUiThemeAsset theme = Theme;
+
+            if (_playShiftTitleText != null)
+            {
+                _playShiftTitleText.text = _selectedPlayMode == SessionPlayMode.Cooperative
+                    ? "JORNADA\nCOOP."
+                    : "COMENZAR\nJORNADA";
+            }
+
+            if (_toggleCoopModeButton != null)
+            {
+                _toggleCoopModeButton.interactable = available;
+
+                ColorBlock colors = _toggleCoopModeButton.colors;
+                colors.disabledColor = Color.white;
+                _toggleCoopModeButton.colors = colors;
+            }
+
+            if (_toggleCoopModeBackground != null)
+            {
+                _toggleCoopModeBackground.color = available
+                    ? theme.BusGreen
+                    : theme.ButtonDisabledBackground;
+            }
+
+            if (_toggleCoopModeIcon != null)
+            {
+                _toggleCoopModeIcon.color = available
+                    ? theme.TextOnDark
+                    : theme.TextMutedOnDark;
+            }
+
+            if (_toggleCoopModeOutline != null)
+            {
+                bool coopActive = available && _selectedPlayMode == SessionPlayMode.Cooperative;
+                _toggleCoopModeOutline.enabled = coopActive;
+                if (coopActive)
+                {
+                    _toggleCoopModeOutline.effectColor = Color.white;
+                    _toggleCoopModeOutline.effectDistance = new Vector2(2.5f, -2.5f);
+                }
+            }
         }
 
         private void BindActiveCareerToSubsystems()
@@ -2336,6 +2554,7 @@ namespace CampusBusDriver.Runtime.UI
             _exitToProfilesButton?.onClick.AddListener(ExitToProfiles);
             _startCtaButton?.onClick.AddListener(OpenProfilesFromStart);
             _playShiftButton?.onClick.AddListener(StartNextShift);
+            _toggleCoopModeButton?.onClick.AddListener(ToggleCoopMode);
             _customizeActionButton?.onClick.AddListener(HandleNavCustomizeClicked);
             _upgradesActionButton?.onClick.AddListener(HandleNavShopClicked);
             _createProfileButton?.onClick.AddListener(HandleCreateProfileClicked);
@@ -2412,6 +2631,7 @@ namespace CampusBusDriver.Runtime.UI
 
             WireShopButtons();
             CacheSettingsScrollRect();
+            CacheAchievementsScrollRect();
             ConfigureGamepadBackAndScrollbarExclusions();
             _isUiWired = true;
         }
@@ -2420,6 +2640,13 @@ namespace CampusBusDriver.Runtime.UI
         {
             _settingsScrollRect = _settingsPanel != null
                 ? _settingsPanel.GetComponentInChildren<ScrollRect>(true)
+                : null;
+        }
+
+        private void CacheAchievementsScrollRect()
+        {
+            _achievementsScrollRect = _achievementsPanel != null
+                ? _achievementsPanel.GetComponentInChildren<ScrollRect>(true)
                 : null;
         }
 
@@ -2486,6 +2713,7 @@ namespace CampusBusDriver.Runtime.UI
             _exitToProfilesButton?.onClick.RemoveListener(ExitToProfiles);
             _startCtaButton?.onClick.RemoveListener(OpenProfilesFromStart);
             _playShiftButton?.onClick.RemoveListener(StartNextShift);
+            _toggleCoopModeButton?.onClick.RemoveListener(ToggleCoopMode);
             _customizeActionButton?.onClick.RemoveListener(HandleNavCustomizeClicked);
             _upgradesActionButton?.onClick.RemoveListener(HandleNavShopClicked);
             _createProfileButton?.onClick.RemoveListener(HandleCreateProfileClicked);
@@ -2758,6 +2986,8 @@ namespace CampusBusDriver.Runtime.UI
 
         private void RefreshHubAndCalendarUI()
         {
+            RefreshCoopModeUi();
+
             CampusUiThemeAsset theme = Theme;
             CareerState career = _careerManager != null ? _careerManager.ActiveCareer : null;
             if (career == null)

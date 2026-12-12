@@ -11,6 +11,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using CampusBusDriver.Core.Coop;
 using CampusBusDriver.Core.Economy;
 using CampusBusDriver.Core.Events;
 using CampusBusDriver.Core.Persistence;
@@ -1301,6 +1302,107 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
         }
 
         [Test, Category("Scene")]
+        public void MainMenuScene_CoopModeSelector_LayoutWiringAndLinkedHoverPartnersMatchSpec()
+        {
+            const string CoopIconPath = "Assets/UI/Icons/hud-coop-switch.png";
+            Assert.That(File.Exists(CoopIconPath), Is.True, $"Debe existir el icono '{CoopIconPath}'.");
+
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+
+            // 1. El subtitulo heredado se ha eliminado (ni GameObject ni texto)
+            Assert.That(
+                FindGameObjectInScene(mainMenuScene, "Text_PlayShiftSubtitle"),
+                Is.Null,
+                "MainMenuScene no debe contener Text_PlayShiftSubtitle.");
+
+            GameObject[] roots = mainMenuScene.GetRootGameObjects();
+            for (int rootIndex = 0; rootIndex < roots.Length; rootIndex++)
+            {
+                TMP_Text[] texts = roots[rootIndex].GetComponentsInChildren<TMP_Text>(true);
+                for (int i = 0; i < texts.Length; i++)
+                {
+                    Assert.That(
+                        texts[i].text,
+                        Does.Not.Contain("Cáceres · Línea Campus"),
+                        $"Ningun texto de MainMenuScene debe mostrar el subtitulo eliminado ('{texts[i].name}').");
+                }
+            }
+
+            // 2. Btn_PlayShift conserva su geometria
+            GameObject playShiftGo = FindGameObjectInScene(mainMenuScene, "Btn_PlayShift");
+            Assert.That(playShiftGo, Is.Not.Null, "Falta Btn_PlayShift en MainMenuScene.");
+            RectTransform playShiftRect = playShiftGo.GetComponent<RectTransform>();
+            Assert.That(playShiftRect, Is.Not.Null, "Btn_PlayShift debe tener RectTransform.");
+            Assert.That(playShiftRect.sizeDelta.x, Is.EqualTo(460f).Within(0.5f), "Btn_PlayShift.sizeDelta.x debe ser 460.");
+            Assert.That(playShiftRect.sizeDelta.y, Is.EqualTo(162f).Within(0.5f), "Btn_PlayShift.sizeDelta.y debe ser 162.");
+            Assert.That(playShiftRect.anchoredPosition.x, Is.EqualTo(1400f).Within(0.5f), "Btn_PlayShift.anchoredPosition.x debe ser 1400.");
+            Assert.That(playShiftRect.anchoredPosition.y, Is.EqualTo(-500f).Within(0.5f), "Btn_PlayShift.anchoredPosition.y debe ser -500.");
+
+            // 3. Btn_ToggleCoopMode: geometria, componentes e icono Phosphor
+            GameObject toggleGo = FindGameObjectInScene(mainMenuScene, "Btn_ToggleCoopMode");
+            Assert.That(toggleGo, Is.Not.Null, "Falta Btn_ToggleCoopMode en MainMenuScene.");
+            RectTransform toggleRect = toggleGo.GetComponent<RectTransform>();
+            Assert.That(toggleRect, Is.Not.Null, "Btn_ToggleCoopMode debe tener RectTransform.");
+            Assert.That(toggleRect.sizeDelta.x, Is.EqualTo(460f).Within(0.5f), "Btn_ToggleCoopMode.sizeDelta.x debe ser 460.");
+            Assert.That(toggleRect.sizeDelta.y, Is.EqualTo(56f).Within(0.5f), "Btn_ToggleCoopMode.sizeDelta.y debe ser 56.");
+            Assert.That(toggleRect.anchoredPosition.x, Is.EqualTo(1400f).Within(0.5f), "Btn_ToggleCoopMode.anchoredPosition.x debe ser 1400.");
+            Assert.That(toggleRect.anchoredPosition.y, Is.EqualTo(-674f).Within(0.5f), "Btn_ToggleCoopMode.anchoredPosition.y debe ser -674.");
+
+            Assert.That(toggleGo.GetComponent<Button>(), Is.Not.Null, "Btn_ToggleCoopMode debe tener Button.");
+            Assert.That(toggleGo.GetComponent<Image>(), Is.Not.Null, "Btn_ToggleCoopMode debe tener Image.");
+            Outline[] toggleOutlines = toggleGo.GetComponents<Outline>();
+            Assert.That(toggleOutlines.Length, Is.EqualTo(1), "Btn_ToggleCoopMode debe tener exactamente un Outline.");
+
+            GameObject coopIconGo = FindGameObjectInScene(mainMenuScene, "Icon_ToggleCoopMode");
+            Assert.That(coopIconGo, Is.Not.Null, "Falta Icon_ToggleCoopMode en MainMenuScene.");
+            Assert.That(coopIconGo.transform.IsChildOf(toggleGo.transform), Is.True, "Icon_ToggleCoopMode debe ser hijo de Btn_ToggleCoopMode.");
+            Image coopIconImage = coopIconGo.GetComponent<Image>();
+            Assert.That(coopIconImage, Is.Not.Null, "Icon_ToggleCoopMode debe tener Image.");
+            Assert.That(coopIconImage.sprite, Is.Not.Null, "Icon_ToggleCoopMode debe tener un Sprite asignado.");
+            string coopIconAssetPath = AssetDatabase.GetAssetPath(coopIconImage.sprite);
+            Assert.That(coopIconAssetPath, Does.EndWith("hud-coop-switch.png"), $"El sprite de Icon_ToggleCoopMode debe ser hud-coop-switch.png (encontrado '{coopIconAssetPath}').");
+
+            // 4. Btn_OpenAnnualCalendar no se ha desplazado
+            AssertAnchoredPosition(mainMenuScene, "Btn_OpenAnnualCalendar", new Vector2(1400f, -760f));
+
+            // 5. Los dos UiButtonHoverAnimator tienen _linkedHoverPartner serializado de forma reciproca
+            UiButtonHoverAnimator playShiftAnimator = playShiftGo.GetComponent<UiButtonHoverAnimator>();
+            UiButtonHoverAnimator toggleAnimator = toggleGo.GetComponent<UiButtonHoverAnimator>();
+            Assert.That(playShiftAnimator, Is.Not.Null, "Btn_PlayShift debe tener UiButtonHoverAnimator.");
+            Assert.That(toggleAnimator, Is.Not.Null, "Btn_ToggleCoopMode debe tener UiButtonHoverAnimator.");
+
+            var playSerialized = new SerializedObject(playShiftAnimator);
+            SerializedProperty playPartnerProp = playSerialized.FindProperty("_linkedHoverPartner");
+            Assert.That(playPartnerProp, Is.Not.Null, "UiButtonHoverAnimator debe exponer _linkedHoverPartner.");
+            Assert.That(playPartnerProp.objectReferenceValue, Is.SameAs(toggleAnimator), "Btn_PlayShift._linkedHoverPartner debe apuntar a Btn_ToggleCoopMode.");
+
+            var toggleSerialized = new SerializedObject(toggleAnimator);
+            SerializedProperty togglePartnerProp = toggleSerialized.FindProperty("_linkedHoverPartner");
+            Assert.That(togglePartnerProp, Is.Not.Null, "UiButtonHoverAnimator debe exponer _linkedHoverPartner.");
+            Assert.That(togglePartnerProp.objectReferenceValue, Is.SameAs(playShiftAnimator), "Btn_ToggleCoopMode._linkedHoverPartner debe apuntar a Btn_PlayShift.");
+
+            // 6. MainMenuUIController mantiene las referencias serializadas del selector cooperativo
+            MainMenuUIController mainMenu = FindInScene<MainMenuUIController>(mainMenuScene);
+            Assert.That(mainMenu, Is.Not.Null, "Falta MainMenuUIController en MainMenuScene.");
+            var menuSerialized = new SerializedObject(mainMenu);
+            string[] requiredSerializedRefs =
+            {
+                "_playShiftTitleText",
+                "_toggleCoopModeButton",
+                "_toggleCoopModeBackground",
+                "_toggleCoopModeOutline",
+                "_toggleCoopModeIcon"
+            };
+
+            for (int i = 0; i < requiredSerializedRefs.Length; i++)
+            {
+                SerializedProperty property = menuSerialized.FindProperty(requiredSerializedRefs[i]);
+                Assert.That(property, Is.Not.Null, $"MainMenuUIController debe exponer '{requiredSerializedRefs[i]}'.");
+                Assert.That(property.objectReferenceValue, Is.Not.Null, $"MainMenuUIController.{requiredSerializedRefs[i]} debe estar serializado.");
+            }
+        }
+
+        [Test, Category("Scene")]
         public void MainMenuScene_GarageActionCardsAndNavigation_AreWiredToCustomizeUpgradesAndAnnualCalendar()
         {
             Assert.That(File.Exists(PlusIconPath), Is.True, $"Debe existir '{PlusIconPath}'.");
@@ -2065,6 +2167,176 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             Assert.That(mainMenu.SelectedAnnualMonthIndex, Is.EqualTo(expectedMonthIndex));
             Assert.That(mainMenu.SelectedAnnualDayCellIndex, Is.EqualTo(expectedCellIndex));
             Assert.That(expectedMonthView.Cells[mainMenu.SelectedAnnualDayCellIndex].IsCurrent, Is.True);
+        }
+
+        [Test, Category("Scene")]
+        public void MainMenuScene_HeaderLeftBlock_HasNoBackButton_StartsAt28_AndDoesNotOverlap()
+        {
+            Scene mainMenuScene = OpenSceneAdditiveForInspection(MainMenuScenePath);
+
+            GameObject header = FindGameObjectInScene(mainMenuScene, "Panel_Header");
+            Assert.That(header, Is.Not.Null, "Falta Panel_Header en MainMenuScene.");
+            Assert.That(header.transform.Find("Btn_HeaderBack"), Is.Null,
+                "Btn_HeaderBack ya no debe existir dentro de Panel_Header.");
+
+            AssertAnchoredPosition(mainMenuScene, "Icon_HeaderUser", new Vector2(28f, 0f));
+            AssertAnchoredPosition(mainMenuScene, "Text_HeaderDriverName", new Vector2(74f, 12f));
+            AssertAnchoredPosition(mainMenuScene, "Text_HeaderSchedule", new Vector2(74f, -13f));
+            AssertAnchoredPosition(mainMenuScene, "Badge_HeaderReputation", new Vector2(352f, 0f));
+            AssertAnchoredPosition(mainMenuScene, "Badge_HeaderBalance", new Vector2(556f, 0f));
+
+            RectTransform headerRt = header.GetComponent<RectTransform>();
+            Assert.That(headerRt, Is.Not.Null);
+
+            Rect iconRect = GetLocalRectInSpace(headerRt, FindGameObjectInScene(mainMenuScene, "Icon_HeaderUser").GetComponent<RectTransform>());
+            Rect nameRect = GetLocalRectInSpace(headerRt, FindGameObjectInScene(mainMenuScene, "Text_HeaderDriverName").GetComponent<RectTransform>());
+            Rect repRect = GetLocalRectInSpace(headerRt, FindGameObjectInScene(mainMenuScene, "Badge_HeaderReputation").GetComponent<RectTransform>());
+            Rect balanceRect = GetLocalRectInSpace(headerRt, FindGameObjectInScene(mainMenuScene, "Badge_HeaderBalance").GetComponent<RectTransform>());
+            Rect navAchievementsRect = GetLocalRectInSpace(headerRt, FindGameObjectInScene(mainMenuScene, "Btn_NavAchievements").GetComponent<RectTransform>());
+
+            Assert.That(iconRect.xMax, Is.LessThanOrEqualTo(nameRect.xMin + 0.5f), "El icono de usuario no debe solapar con el nombre.");
+            Assert.That(nameRect.xMax, Is.LessThanOrEqualTo(repRect.xMin + 0.5f), "El nombre no debe solapar con la reputacion.");
+            Assert.That(repRect.xMax, Is.LessThanOrEqualTo(balanceRect.xMin + 0.5f), "La reputacion no debe solapar con el saldo.");
+            Assert.That(balanceRect.xMax, Is.LessThanOrEqualTo(navAchievementsRect.xMin + 0.5f), "El saldo no debe solapar con Btn_NavAchievements.");
+
+            GameObject achievementsPanel = FindGameObjectInScene(mainMenuScene, "Panel_AchievementsModal");
+            Assert.That(achievementsPanel, Is.Not.Null, "Falta Panel_AchievementsModal.");
+            Scrollbar achievementsScrollbar = achievementsPanel.GetComponentInChildren<Scrollbar>(true);
+            Assert.That(achievementsScrollbar, Is.Not.Null, "Panel_AchievementsModal debe tener un Scrollbar.");
+            Assert.That(achievementsScrollbar.navigation.mode, Is.EqualTo(Navigation.Mode.None),
+                "El Scrollbar de Logros debe tener Navigation.Mode.None.");
+        }
+
+        [Test]
+        public void ShowLoadingOverlay_DoesNotCreateAccentTopBar()
+        {
+            GameObject canvasGo = new GameObject("Canvas_LoadingOverlayTest", typeof(RectTransform), typeof(Canvas));
+            _createdObjects.Add(canvasGo);
+
+            MainMenuUIController mainMenu = canvasGo.AddComponent<MainMenuUIController>();
+            CareerManager careerManager = CreateCareerManager("LoadingOverlayCareerManager");
+            mainMenu.SetReferences(careerManager);
+
+            MethodInfo showLoadingMethod = typeof(MainMenuUIController).GetMethod(
+                "ShowLoadingOverlay",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(showLoadingMethod, Is.Not.Null, "No se encontro MainMenuUIController.ShowLoadingOverlay.");
+
+            showLoadingMethod.Invoke(mainMenu, null);
+
+            Transform overlay = canvasGo.transform.Find("Panel_LoadingOverlay");
+            Assert.That(overlay, Is.Not.Null, "ShowLoadingOverlay debe crear Panel_LoadingOverlay.");
+
+            Transform card = overlay.Find("Card_LoadingEvent");
+            Assert.That(card, Is.Not.Null, "ShowLoadingOverlay debe crear Card_LoadingEvent.");
+            Assert.That(card.Find("Accent_TopBar"), Is.Null,
+                "Card_LoadingEvent ya no debe contener la barra Accent_TopBar.");
+        }
+
+        [Test]
+        public void MainMenuUIController_CoopModeSelector_RefreshesStateAndPropagatesPendingPlayMode()
+        {
+            var menuGo = new GameObject("MainMenuUIController_CoopModeSelector");
+            _createdObjects.Add(menuGo);
+            var mainMenu = menuGo.AddComponent<MainMenuUIController>();
+
+            GameObject hubPanel = CreatePanelObject("Panel_GameHub");
+
+            // Btn_PlayShift con Icon_PlayShift/Text_PlayShiftTitle
+            var playShiftGo = new GameObject("Btn_PlayShift", typeof(RectTransform), typeof(Image), typeof(Button));
+            playShiftGo.transform.SetParent(hubPanel.transform, false);
+            Button playShiftButton = playShiftGo.GetComponent<Button>();
+
+            var playIconGo = new GameObject("Icon_PlayShift", typeof(RectTransform), typeof(Image));
+            playIconGo.transform.SetParent(playShiftGo.transform, false);
+
+            var playTitleGo = new GameObject("Text_PlayShiftTitle", typeof(RectTransform), typeof(TextMeshProUGUI));
+            playTitleGo.transform.SetParent(playShiftGo.transform, false);
+            TMP_Text playTitleText = playTitleGo.GetComponent<TextMeshProUGUI>();
+
+            // Btn_ToggleCoopMode con Button + Image + Outline + hijo Icon_ToggleCoopMode
+            var toggleGo = new GameObject("Btn_ToggleCoopMode", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(Button));
+            toggleGo.transform.SetParent(hubPanel.transform, false);
+            Button toggleButton = toggleGo.GetComponent<Button>();
+            Outline toggleOutline = toggleGo.GetComponent<Outline>();
+
+            var toggleIconGo = new GameObject("Icon_ToggleCoopMode", typeof(RectTransform), typeof(Image));
+            toggleIconGo.transform.SetParent(toggleGo.transform, false);
+
+            var serialized = new SerializedObject(mainMenu);
+            serialized.FindProperty("_playShiftButton").objectReferenceValue = playShiftButton;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            mainMenu.SetSectionPanels(null, hubPanel, null, null, null, null);
+
+            // Sin mandos: el selector no es interactivo y el modo se mantiene individual
+            mainMenu.SetConnectedGamepadCountProviderForTest(() => 0);
+            mainMenu.RefreshCoopModeUi();
+            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.SinglePlayer));
+            Assert.That(toggleButton.interactable, Is.False, "Sin mandos, Btn_ToggleCoopMode debe estar deshabilitado.");
+            Assert.That(toggleOutline.enabled, Is.False, "Sin cooperacion activa, el Outline debe estar desactivado.");
+            Assert.That(playTitleText.text, Is.EqualTo("COMENZAR\nJORNADA"));
+
+            mainMenu.ToggleCoopMode();
+            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.SinglePlayer), "ToggleCoopMode sin mandos no debe activar la cooperacion.");
+
+            // Un mando: se habilita el selector y alterna el modo
+            mainMenu.SetConnectedGamepadCountProviderForTest(() => 1);
+            mainMenu.RefreshCoopModeUi();
+            Assert.That(toggleButton.interactable, Is.True, "Con un mando, Btn_ToggleCoopMode debe ser interactivo.");
+
+            mainMenu.ToggleCoopMode();
+            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.Cooperative));
+            Assert.That(playTitleText.text, Is.EqualTo("JORNADA\nCOOP."));
+            Assert.That(toggleOutline.enabled, Is.True, "Con cooperacion activa el Outline debe estar habilitado.");
+            Assert.That(toggleOutline.effectColor.r, Is.EqualTo(1f).Within(0.001f));
+            Assert.That(toggleOutline.effectColor.g, Is.EqualTo(1f).Within(0.001f));
+            Assert.That(toggleOutline.effectColor.b, Is.EqualTo(1f).Within(0.001f));
+            Assert.That(toggleOutline.effectDistance.x, Is.EqualTo(2.5f).Within(0.001f));
+
+            mainMenu.ToggleCoopMode();
+            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.SinglePlayer));
+            Assert.That(toggleOutline.enabled, Is.False);
+
+            // Desconexion simulada: revierte a individual sin interaccion del usuario
+            mainMenu.SetConnectedGamepadCountProviderForTest(() => 1);
+            mainMenu.RefreshCoopModeUi();
+            mainMenu.ToggleCoopMode();
+            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.Cooperative));
+
+            mainMenu.SetConnectedGamepadCountProviderForTest(() => 0);
+            mainMenu.RefreshCoopModeUi();
+            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.SinglePlayer), "Al desconectar el mando debe revertirse a individual.");
+            Assert.That(playTitleText.text, Is.EqualTo("COMENZAR\nJORNADA"));
+            Assert.That(toggleButton.interactable, Is.False);
+            Assert.That(toggleOutline.enabled, Is.False);
+
+            // Propagacion a CareerManager.PendingPlayMode (se fija antes de decidir la carga)
+            CareerManager careerManager = CreateCareerManager("CoopModeCareerManager");
+            mainMenu.SetReferences(careerManager, gameplaySceneName: string.Empty);
+            mainMenu.SetConnectedGamepadCountProviderForTest(() => 1);
+            mainMenu.RefreshCoopModeUi();
+
+            mainMenu.CreateAndSelectProfile("Conductor Cooperativo");
+            Assert.That(careerManager.HasActiveCareer, Is.True);
+            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.SinglePlayer));
+
+            mainMenu.ToggleCoopMode();
+            Assert.That(mainMenu.SelectedPlayMode, Is.EqualTo(SessionPlayMode.Cooperative));
+
+            mainMenu.StartNextShift();
+            Assert.That(
+                careerManager.PendingPlayMode,
+                Is.EqualTo(SessionPlayMode.Cooperative),
+                "StartNextShift debe propagar el modo cooperativo activo al CareerManager.");
+
+            // Sin refrescar la UI, un proveedor sin mandos debe sanitizar el modo al iniciar
+            mainMenu.SetConnectedGamepadCountProviderForTest(() => 0);
+            mainMenu.StartNextShift();
+            Assert.That(
+                careerManager.PendingPlayMode,
+                Is.EqualTo(SessionPlayMode.SinglePlayer),
+                "StartNextShift debe sanitizar a individual cuando ya no hay mandos conectados.");
         }
 
         private static void AssertRowLabelHasClearanceToSlider(Transform row, float minMarginPx, string contextLabel)

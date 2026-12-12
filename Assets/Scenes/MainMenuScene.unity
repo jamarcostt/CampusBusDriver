@@ -1522,6 +1522,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &14835384
 GameObject:
   m_ObjectHideFlags: 0
@@ -1797,6 +1798,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &15537300
 GameObject:
   m_ObjectHideFlags: 0
@@ -2616,6 +2618,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &25181143
 GameObject:
   m_ObjectHideFlags: 0
@@ -3294,6 +3297,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &31850893
 GameObject:
   m_ObjectHideFlags: 0
@@ -10965,6 +10969,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &128953974
 GameObject:
   m_ObjectHideFlags: 0
@@ -11306,6 +11311,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &131192461
 GameObject:
   m_ObjectHideFlags: 0
@@ -14989,6 +14995,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &181992192
 GameObject:
   m_ObjectHideFlags: 0
@@ -17223,6 +17230,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &205662428
 GameObject:
   m_ObjectHideFlags: 0
@@ -20446,6 +20454,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &243511164
 GameObject:
   m_ObjectHideFlags: 0
@@ -22120,6 +22129,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &255483366
 GameObject:
   m_ObjectHideFlags: 0
@@ -22274,6 +22284,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &257208543
 GameObject:
   m_ObjectHideFlags: 0
@@ -22784,6 +22795,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &259954783
 GameObject:
   m_ObjectHideFlags: 0
@@ -23021,6 +23033,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &264057556
 GameObject:
   m_ObjectHideFlags: 0
@@ -23145,7 +23158,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 86, y: 0}
+  m_AnchoredPosition: {x: 28, y: 0}
   m_SizeDelta: {x: 36, y: 36}
   m_Pivot: {x: 0, y: 0.5}
 --- !u!114 &267481848
@@ -23585,6 +23598,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!114 &274035132
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -25154,8 +25168,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 132, y: -13}
-  m_SizeDelta: {x: 240, y: 24}
+  m_AnchoredPosition: {x: 74, y: -13}
+  m_SizeDelta: {x: 260, y: 24}
   m_Pivot: {x: 0, y: 0.5}
 --- !u!222 &292740619
 CanvasRenderer:
@@ -25584,6 +25598,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &295858150
 GameObject:
   m_ObjectHideFlags: 0
@@ -26370,6 +26385,161 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 304318741}
   m_CullTransparentMesh: 1
+--- !u!1 &306241858
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 306241859}
+  - component: {fileID: 306241861}
+  - component: {fileID: 306241863}
+  - component: {fileID: 306241864}
+  - component: {fileID: 306241862}
+  - component: {fileID: 306241860}
+  m_Layer: 0
+  m_Name: Btn_ToggleCoopMode
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!224 &306241859
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 306241858}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 1814982939}
+  m_Father: {fileID: 1648494290}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 1400, y: -674}
+  m_SizeDelta: {x: 460, y: 56}
+  m_Pivot: {x: 0, y: 1}
+--- !u!114 &306241860
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 306241858}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d8e0e08068beaa146979c359be6e12db, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Runtime::CampusBusDriver.Runtime.UI.Components.UiButtonHoverAnimator
+  _theme: {fileID: 11400000, guid: 64a5c18af79833e468c9196b4206e813, type: 2}
+  _audioSource: {fileID: 0}
+  _hoverClip: {fileID: 0}
+  _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 472482611}
+--- !u!222 &306241861
+CanvasRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 306241858}
+  m_CullTransparentMesh: 1
+--- !u!114 &306241862
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 306241858}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
+  m_EffectColor: {r: 1, g: 1, b: 1, a: 1}
+  m_EffectDistance: {x: 2.5, y: -2.5}
+  m_UseGraphicAlpha: 1
+--- !u!114 &306241863
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 306241858}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
+  m_Material: {fileID: 0}
+  m_Color: {r: 0.13725491, g: 0.41960785, b: 0.2627451, a: 1}
+  m_RaycastTarget: 1
+  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_Maskable: 1
+  m_OnCullStateChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Sprite: {fileID: 21300000, guid: bfa9b7a818c361a478ed1e8256b4a26f, type: 3}
+  m_Type: 1
+  m_PreserveAspect: 0
+  m_FillCenter: 1
+  m_FillMethod: 4
+  m_FillAmount: 1
+  m_FillClockwise: 1
+  m_FillOrigin: 0
+  m_UseSpriteMesh: 0
+  m_PixelsPerUnitMultiplier: 1
+--- !u!114 &306241864
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 306241858}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Button
+  m_Navigation:
+    m_Mode: 3
+    m_WrapAround: 0
+    m_SelectOnUp: {fileID: 0}
+    m_SelectOnDown: {fileID: 0}
+    m_SelectOnLeft: {fileID: 0}
+    m_SelectOnRight: {fileID: 0}
+  m_Transition: 1
+  m_Colors:
+    m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
+    m_HighlightedColor: {r: 1, g: 1, b: 1, a: 1}
+    m_PressedColor: {r: 1, g: 1, b: 1, a: 1}
+    m_SelectedColor: {r: 1, g: 1, b: 1, a: 1}
+    m_DisabledColor: {r: 1, g: 1, b: 1, a: 1}
+    m_ColorMultiplier: 1
+    m_FadeDuration: 0.1
+  m_SpriteState:
+    m_HighlightedSprite: {fileID: 0}
+    m_PressedSprite: {fileID: 0}
+    m_SelectedSprite: {fileID: 0}
+    m_DisabledSprite: {fileID: 0}
+  m_AnimationTriggers:
+    m_NormalTrigger: Normal
+    m_HighlightedTrigger: Highlighted
+    m_PressedTrigger: Pressed
+    m_SelectedTrigger: Selected
+    m_DisabledTrigger: Disabled
+  m_Interactable: 1
+  m_TargetGraphic: {fileID: 306241863}
+  m_OnClick:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &306706423
 GameObject:
   m_ObjectHideFlags: 0
@@ -26818,6 +26988,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &311064154
 GameObject:
   m_ObjectHideFlags: 0
@@ -28963,6 +29134,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &336309239
 GameObject:
   m_ObjectHideFlags: 0
@@ -30834,6 +31006,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &351632538
 GameObject:
   m_ObjectHideFlags: 0
@@ -31069,6 +31242,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &356771063
 GameObject:
   m_ObjectHideFlags: 0
@@ -32115,6 +32289,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &368331145
 GameObject:
   m_ObjectHideFlags: 0
@@ -34226,6 +34401,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &387322526
 GameObject:
   m_ObjectHideFlags: 0
@@ -36549,6 +36725,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &412466235
 GameObject:
   m_ObjectHideFlags: 0
@@ -39655,6 +39832,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &448989559
 GameObject:
   m_ObjectHideFlags: 0
@@ -41900,6 +42078,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &470357160
 GameObject:
   m_ObjectHideFlags: 0
@@ -42245,6 +42424,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &472482606
 GameObject:
   m_ObjectHideFlags: 0
@@ -42279,13 +42459,12 @@ RectTransform:
   m_Children:
   - {fileID: 1928016847}
   - {fileID: 1612240563}
-  - {fileID: 1248707866}
   m_Father: {fileID: 1648494290}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 1400, y: -500}
-  m_SizeDelta: {x: 460, y: 230}
+  m_SizeDelta: {x: 460, y: 162}
   m_Pivot: {x: 0, y: 1}
 --- !u!114 &472482608
 MonoBehaviour:
@@ -42385,6 +42564,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 306241860}
 --- !u!1 &473057899
 GameObject:
   m_ObjectHideFlags: 0
@@ -45558,6 +45738,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &506546956
 GameObject:
   m_ObjectHideFlags: 0
@@ -46924,6 +47105,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &518943811
 GameObject:
   m_ObjectHideFlags: 0
@@ -48878,6 +49060,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &534717672
 GameObject:
   m_ObjectHideFlags: 0
@@ -51381,6 +51564,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &566234258
 GameObject:
   m_ObjectHideFlags: 0
@@ -51701,6 +51885,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &568001029
 GameObject:
   m_ObjectHideFlags: 0
@@ -51976,6 +52161,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &570205222
 GameObject:
   m_ObjectHideFlags: 0
@@ -53966,7 +54152,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 598, y: 0}
+  m_AnchoredPosition: {x: 556, y: 0}
   m_SizeDelta: {x: 270, y: 44}
   m_Pivot: {x: 0, y: 0.5}
 --- !u!114 &586350460
@@ -57695,6 +57881,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &618732588
 GameObject:
   m_ObjectHideFlags: 0
@@ -57804,8 +57991,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 132, y: 12}
-  m_SizeDelta: {x: 240, y: 30}
+  m_AnchoredPosition: {x: 74, y: 12}
+  m_SizeDelta: {x: 260, y: 30}
   m_Pivot: {x: 0, y: 0.5}
 --- !u!222 &620432327
 CanvasRenderer:
@@ -58417,6 +58604,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &625311439
 GameObject:
   m_ObjectHideFlags: 0
@@ -58702,6 +58890,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &627477400
 GameObject:
   m_ObjectHideFlags: 0
@@ -59066,6 +59255,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &639084732
 GameObject:
   m_ObjectHideFlags: 0
@@ -59925,6 +60115,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &646995868
 GameObject:
   m_ObjectHideFlags: 0
@@ -61279,6 +61470,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!114 &664268293
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -63910,7 +64102,7 @@ MonoBehaviour:
   _openAnnualCalendarButton: {fileID: 25029172}
   _nextShiftCardButton: {fileID: 1702745216}
   _navSettingsButton: {fileID: 1208109323}
-  _hubBackButton: {fileID: 1523171879}
+  _hubBackButton: {fileID: 0}
   _profilesSettingsButton: {fileID: 703166731}
   _profilesBackButton: {fileID: 1751328647}
   _confirmDeleteButton: {fileID: 1173659683}
@@ -63926,6 +64118,11 @@ MonoBehaviour:
   - {fileID: 1814932385}
   - {fileID: 2106263853}
   _settingsBackButton: {fileID: 295824884}
+  _playShiftTitleText: {fileID: 1612240564}
+  _toggleCoopModeButton: {fileID: 306241864}
+  _toggleCoopModeBackground: {fileID: 306241863}
+  _toggleCoopModeOutline: {fileID: 306241862}
+  _toggleCoopModeIcon: {fileID: 1814982941}
   _startPanel: {fileID: 1033531021}
   _deleteConfirmModal: {fileID: 25181143}
   _profilesPanel: {fileID: 442120552}
@@ -66614,6 +66811,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &704508815
 GameObject:
   m_ObjectHideFlags: 0
@@ -67345,6 +67543,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &712495905
 GameObject:
   m_ObjectHideFlags: 0
@@ -70453,6 +70652,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &757805403
 GameObject:
   m_ObjectHideFlags: 0
@@ -70778,6 +70978,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &764031070
 GameObject:
   m_ObjectHideFlags: 0
@@ -74481,6 +74682,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &812515952
 GameObject:
   m_ObjectHideFlags: 0
@@ -74635,6 +74837,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &813321003
 GameObject:
   m_ObjectHideFlags: 0
@@ -75840,6 +76043,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &824410516
 GameObject:
   m_ObjectHideFlags: 0
@@ -76264,7 +76468,6 @@ RectTransform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 1523171876}
   - {fileID: 267481847}
   - {fileID: 620432326}
   - {fileID: 292740618}
@@ -76500,6 +76703,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &842217670
 GameObject:
   m_ObjectHideFlags: 0
@@ -79802,6 +80006,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!114 &872502486
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -80623,6 +80828,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &885747560
 GameObject:
   m_ObjectHideFlags: 0
@@ -81143,6 +81349,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &892170752
 GameObject:
   m_ObjectHideFlags: 0
@@ -85333,6 +85540,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &941481499
 GameObject:
   m_ObjectHideFlags: 0
@@ -86123,6 +86331,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &946332473
 GameObject:
   m_ObjectHideFlags: 0
@@ -87554,6 +87763,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &960650352
 GameObject:
   m_ObjectHideFlags: 0
@@ -89168,6 +89378,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &989268724
 GameObject:
   m_ObjectHideFlags: 0
@@ -91005,6 +91216,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1007710144
 GameObject:
   m_ObjectHideFlags: 0
@@ -92669,6 +92881,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1031202612
 GameObject:
   m_ObjectHideFlags: 0
@@ -93476,6 +93689,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1035469186
 GameObject:
   m_ObjectHideFlags: 0
@@ -93751,6 +93965,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1037450192
 GameObject:
   m_ObjectHideFlags: 0
@@ -95849,6 +96064,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1057000913
 GameObject:
   m_ObjectHideFlags: 0
@@ -99599,6 +99815,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1106005120
 GameObject:
   m_ObjectHideFlags: 0
@@ -100569,6 +100786,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1117359474
 GameObject:
   m_ObjectHideFlags: 0
@@ -101573,6 +101791,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1131914278
 GameObject:
   m_ObjectHideFlags: 0
@@ -104126,6 +104345,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1161033655
 GameObject:
   m_ObjectHideFlags: 0
@@ -104939,6 +105159,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1167592646
 GameObject:
   m_ObjectHideFlags: 0
@@ -105789,6 +106010,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1174193469
 GameObject:
   m_ObjectHideFlags: 0
@@ -106327,6 +106549,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1180114440
 GameObject:
   m_ObjectHideFlags: 0
@@ -107470,6 +107693,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1196179750
 GameObject:
   m_ObjectHideFlags: 0
@@ -107821,6 +108045,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1200726066
 GameObject:
   m_ObjectHideFlags: 0
@@ -108636,6 +108861,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1208109318
 GameObject:
   m_ObjectHideFlags: 0
@@ -108791,6 +109017,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1208149864
 GameObject:
   m_ObjectHideFlags: 0
@@ -109805,6 +110032,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1218560908
 GameObject:
   m_ObjectHideFlags: 0
@@ -112171,143 +112399,6 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1248116057}
   m_CullTransparentMesh: 1
---- !u!1 &1248707865
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1248707866}
-  - component: {fileID: 1248707868}
-  - component: {fileID: 1248707867}
-  m_Layer: 0
-  m_Name: Text_PlayShiftSubtitle
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!224 &1248707866
-RectTransform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1248707865}
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 472482607}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 1, y: 0}
-  m_AnchorMax: {x: 1, y: 0}
-  m_AnchoredPosition: {x: -34, y: 24}
-  m_SizeDelta: {x: 360, y: 28}
-  m_Pivot: {x: 1, y: 0}
---- !u!114 &1248707867
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1248707865}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f4688fdb7df04437aeb418b961361dc5, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.TextMeshPro::TMPro.TextMeshProUGUI
-  m_Material: {fileID: 0}
-  m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 0
-  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
-  m_Maskable: 1
-  m_OnCullStateChanged:
-    m_PersistentCalls:
-      m_Calls: []
-  m_text: "C\xE1ceres \xB7 L\xEDnea Campus"
-  m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 8df4763eddb705144ac61f59ef1c15b5, type: 2}
-  m_sharedMaterial: {fileID: -1229789442721911151, guid: 8df4763eddb705144ac61f59ef1c15b5, type: 2}
-  m_fontSharedMaterials: []
-  m_fontMaterial: {fileID: 0}
-  m_fontMaterials: []
-  m_fontColor32:
-    serializedVersion: 2
-    rgba: 4294967295
-  m_fontColor: {r: 0.95686275, g: 0.9372549, b: 0.9019608, a: 1}
-  m_enableVertexGradient: 0
-  m_colorMode: 3
-  m_fontColorGradient:
-    topLeft: {r: 1, g: 1, b: 1, a: 1}
-    topRight: {r: 1, g: 1, b: 1, a: 1}
-    bottomLeft: {r: 1, g: 1, b: 1, a: 1}
-    bottomRight: {r: 1, g: 1, b: 1, a: 1}
-  m_fontColorGradientPreset: {fileID: 0}
-  m_spriteAsset: {fileID: 0}
-  m_tintAllSprites: 0
-  m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
-  m_overrideHtmlColors: 0
-  m_faceColor:
-    serializedVersion: 2
-    rgba: 4294967295
-  m_fontSize: 20
-  m_fontSizeBase: 20
-  m_fontWeight: 400
-  m_enableAutoSizing: 0
-  m_fontSizeMin: 18
-  m_fontSizeMax: 72
-  m_fontStyle: 0
-  m_HorizontalAlignment: 4
-  m_VerticalAlignment: 1024
-  m_textAlignment: 65535
-  m_characterSpacing: 0
-  m_characterHorizontalScale: 1
-  m_wordSpacing: 0
-  m_lineSpacing: 0
-  m_lineSpacingMax: 0
-  m_paragraphSpacing: 0
-  m_charWidthMaxAdj: 0
-  m_TextWrappingMode: 0
-  m_wordWrappingRatios: 0.4
-  m_overflowMode: 0
-  m_linkedTextComponent: {fileID: 0}
-  parentLinkedComponent: {fileID: 0}
-  m_enableKerning: 0
-  m_ActiveFontFeatures: 6e72656bu
-  m_enableExtraPadding: 0
-  checkPaddingRequired: 0
-  m_isRichText: 1
-  m_EmojiFallbackSupport: 1
-  m_parseCtrlCharacters: 1
-  m_isOrthographic: 1
-  m_isCullingEnabled: 0
-  m_horizontalMapping: 0
-  m_verticalMapping: 0
-  m_uvLineOffset: 0
-  m_geometrySortingOrder: 0
-  m_IsTextObjectScaleStatic: 0
-  m_VertexBufferAutoSizeReduction: 0
-  m_useMaxVisibleDescender: 1
-  m_pageToDisplay: 1
-  m_margin: {x: 0, y: 0, z: 0, w: 0}
-  m_isUsingLegacyAnimationComponent: 0
-  m_isVolumetricText: 0
-  m_hasFontAssetChanged: 0
-  m_baseMaterial: {fileID: 0}
-  m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
---- !u!222 &1248707868
-CanvasRenderer:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1248707865}
-  m_CullTransparentMesh: 1
 --- !u!1 &1250428591
 GameObject:
   m_ObjectHideFlags: 0
@@ -112984,6 +113075,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1257592364
 GameObject:
   m_ObjectHideFlags: 0
@@ -113156,6 +113248,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1259998584
 GameObject:
   m_ObjectHideFlags: 0
@@ -115353,6 +115446,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1279806677
 GameObject:
   m_ObjectHideFlags: 0
@@ -116205,6 +116299,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1287546920
 GameObject:
   m_ObjectHideFlags: 0
@@ -117943,6 +118038,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1314906419
 GameObject:
   m_ObjectHideFlags: 0
@@ -122926,6 +123022,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1369939953
 GameObject:
   m_ObjectHideFlags: 0
@@ -123064,6 +123161,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1370573996
 GameObject:
   m_ObjectHideFlags: 0
@@ -129356,6 +129454,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1438102308
 GameObject:
   m_ObjectHideFlags: 0
@@ -129697,6 +129796,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1446744291
 GameObject:
   m_ObjectHideFlags: 0
@@ -130296,6 +130396,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1461301244
 GameObject:
   m_ObjectHideFlags: 0
@@ -131073,6 +131174,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1471689740
 GameObject:
   m_ObjectHideFlags: 0
@@ -133864,6 +133966,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1504419144
 GameObject:
   m_ObjectHideFlags: 0
@@ -134395,6 +134498,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1509567295
 GameObject:
   m_ObjectHideFlags: 0
@@ -135839,144 +135943,6 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1522060431}
   m_CullTransparentMesh: 1
---- !u!1 &1523171875
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1523171876}
-  - component: {fileID: 1523171878}
-  - component: {fileID: 1523171877}
-  - component: {fileID: 1523171879}
-  - component: {fileID: 1523171880}
-  m_Layer: 0
-  m_Name: Btn_HeaderBack
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!224 &1523171876
-RectTransform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1523171875}
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 1565314326}
-  m_Father: {fileID: 835870161}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0.5}
-  m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 24, y: 0}
-  m_SizeDelta: {x: 46, y: 46}
-  m_Pivot: {x: 0, y: 0.5}
---- !u!114 &1523171877
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1523171875}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
-  m_Material: {fileID: 0}
-  m_Color: {r: 0.27450982, g: 0.2509804, b: 0.21960784, a: 1}
-  m_RaycastTarget: 1
-  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
-  m_Maskable: 1
-  m_OnCullStateChanged:
-    m_PersistentCalls:
-      m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 75d33841a11fa4b4aa5b72a7d350ad24, type: 3}
-  m_Type: 0
-  m_PreserveAspect: 1
-  m_FillCenter: 1
-  m_FillMethod: 4
-  m_FillAmount: 1
-  m_FillClockwise: 1
-  m_FillOrigin: 0
-  m_UseSpriteMesh: 0
-  m_PixelsPerUnitMultiplier: 1
---- !u!222 &1523171878
-CanvasRenderer:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1523171875}
-  m_CullTransparentMesh: 1
---- !u!114 &1523171879
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1523171875}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Button
-  m_Navigation:
-    m_Mode: 0
-    m_WrapAround: 0
-    m_SelectOnUp: {fileID: 0}
-    m_SelectOnDown: {fileID: 0}
-    m_SelectOnLeft: {fileID: 0}
-    m_SelectOnRight: {fileID: 0}
-  m_Transition: 1
-  m_Colors:
-    m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
-    m_HighlightedColor: {r: 0.9892157, g: 0.9843137, b: 0.9754902, a: 1}
-    m_PressedColor: {r: 0.6884314, g: 0.6856863, b: 0.6829412, a: 1}
-    m_SelectedColor: {r: 1, g: 1, b: 1, a: 1}
-    m_DisabledColor: {r: 0.16470589, g: 0.14901961, b: 0.13333334, a: 0.72156864}
-    m_ColorMultiplier: 1
-    m_FadeDuration: 0.1
-  m_SpriteState:
-    m_HighlightedSprite: {fileID: 0}
-    m_PressedSprite: {fileID: 0}
-    m_SelectedSprite: {fileID: 0}
-    m_DisabledSprite: {fileID: 0}
-  m_AnimationTriggers:
-    m_NormalTrigger: Normal
-    m_HighlightedTrigger: Highlighted
-    m_PressedTrigger: Pressed
-    m_SelectedTrigger: Selected
-    m_DisabledTrigger: Disabled
-  m_Interactable: 1
-  m_TargetGraphic: {fileID: 1523171877}
-  m_OnClick:
-    m_PersistentCalls:
-      m_Calls: []
---- !u!114 &1523171880
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1523171875}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d8e0e08068beaa146979c359be6e12db, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Runtime::CampusBusDriver.Runtime.UI.Components.UiButtonHoverAnimator
-  _theme: {fileID: 11400000, guid: 64a5c18af79833e468c9196b4206e813, type: 2}
-  _audioSource: {fileID: 0}
-  _hoverClip: {fileID: 0}
-  _clickClip: {fileID: 0}
 --- !u!1 &1523909479
 GameObject:
   m_ObjectHideFlags: 0
@@ -138628,81 +138594,6 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1561352293}
   m_CullTransparentMesh: 1
---- !u!1 &1565314325
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1565314326}
-  - component: {fileID: 1565314328}
-  - component: {fileID: 1565314327}
-  m_Layer: 0
-  m_Name: Icon
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!224 &1565314326
-RectTransform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1565314325}
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 1523171876}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 20, y: 20}
-  m_Pivot: {x: 0.5, y: 0.5}
---- !u!114 &1565314327
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1565314325}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
-  m_Material: {fileID: 0}
-  m_Color: {r: 0.70980394, g: 0.67058825, b: 0.627451, a: 1}
-  m_RaycastTarget: 0
-  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
-  m_Maskable: 1
-  m_OnCullStateChanged:
-    m_PersistentCalls:
-      m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 49143b3acda2bfa4685059e15a7ced5a, type: 3}
-  m_Type: 0
-  m_PreserveAspect: 1
-  m_FillCenter: 1
-  m_FillMethod: 4
-  m_FillAmount: 1
-  m_FillClockwise: 1
-  m_FillOrigin: 0
-  m_UseSpriteMesh: 0
-  m_PixelsPerUnitMultiplier: 1
---- !u!222 &1565314328
-CanvasRenderer:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1565314325}
-  m_CullTransparentMesh: 1
 --- !u!1 &1566067016
 GameObject:
   m_ObjectHideFlags: 0
@@ -139119,6 +139010,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1572009449
 GameObject:
   m_ObjectHideFlags: 0
@@ -139609,6 +139501,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1580386111
 GameObject:
   m_ObjectHideFlags: 0
@@ -141585,6 +141478,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1606858305
 GameObject:
   m_ObjectHideFlags: 0
@@ -142208,11 +142102,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 472482607}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 1}
-  m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: 34, y: -32}
-  m_SizeDelta: {x: -140, y: 120}
-  m_Pivot: {x: 0, y: 1}
+  m_AnchorMin: {x: 0, y: 0.5}
+  m_AnchorMax: {x: 0, y: 0.5}
+  m_AnchoredPosition: {x: 34, y: 0}
+  m_SizeDelta: {x: 310, y: 110}
+  m_Pivot: {x: 0, y: 0.5}
 --- !u!114 &1612240564
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -142270,7 +142164,7 @@ MonoBehaviour:
   m_fontSizeMax: 72
   m_fontStyle: 1
   m_HorizontalAlignment: 1
-  m_VerticalAlignment: 256
+  m_VerticalAlignment: 4096
   m_textAlignment: 65535
   m_characterSpacing: 0
   m_characterHorizontalScale: 1
@@ -142577,6 +142471,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1616481316
 GameObject:
   m_ObjectHideFlags: 0
@@ -143195,6 +143090,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1619697151
 GameObject:
   m_ObjectHideFlags: 0
@@ -143712,6 +143608,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1622491791
 GameObject:
   m_ObjectHideFlags: 0
@@ -144202,6 +144099,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1629474769
 GameObject:
   m_ObjectHideFlags: 0
@@ -145864,6 +145762,7 @@ RectTransform:
   - {fileID: 1257592365}
   - {fileID: 1702745210}
   - {fileID: 472482607}
+  - {fileID: 306241859}
   - {fileID: 25029168}
   m_Father: {fileID: 690076527}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -147186,6 +147085,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1664793760
 GameObject:
   m_ObjectHideFlags: 0
@@ -150646,6 +150546,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!114 &1702745216
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -151303,6 +151204,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1710877300
 GameObject:
   m_ObjectHideFlags: 0
@@ -155990,6 +155892,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1751480085
 GameObject:
   m_ObjectHideFlags: 0
@@ -158963,6 +158866,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1791979687
 GameObject:
   m_ObjectHideFlags: 0
@@ -159753,6 +159657,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1796762863
 GameObject:
   m_ObjectHideFlags: 0
@@ -161626,6 +161531,82 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
+--- !u!1 &1814982938
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1814982939}
+  - component: {fileID: 1814982940}
+  - component: {fileID: 1814982941}
+  m_Layer: 0
+  m_Name: Icon_ToggleCoopMode
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!224 &1814982939
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1814982938}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 306241859}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0.5, y: 0.5}
+  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchoredPosition: {x: 0, y: 0}
+  m_SizeDelta: {x: 34, y: 34}
+  m_Pivot: {x: 0.5, y: 0.5}
+--- !u!222 &1814982940
+CanvasRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1814982938}
+  m_CullTransparentMesh: 1
+--- !u!114 &1814982941
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1814982938}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
+  m_Material: {fileID: 0}
+  m_Color: {r: 0.95686275, g: 0.9372549, b: 0.9019608, a: 1}
+  m_RaycastTarget: 0
+  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_Maskable: 1
+  m_OnCullStateChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Sprite: {fileID: 21300000, guid: 87617ae888c6dbe488c98a5f2626cfac, type: 3}
+  m_Type: 0
+  m_PreserveAspect: 1
+  m_FillCenter: 1
+  m_FillMethod: 4
+  m_FillAmount: 1
+  m_FillClockwise: 1
+  m_FillOrigin: 0
+  m_UseSpriteMesh: 0
+  m_PixelsPerUnitMultiplier: 1
 --- !u!1 &1817256604
 GameObject:
   m_ObjectHideFlags: 0
@@ -161941,6 +161922,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1822452720
 GameObject:
   m_ObjectHideFlags: 0
@@ -163503,6 +163485,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1843237369
 GameObject:
   m_ObjectHideFlags: 0
@@ -164507,6 +164490,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1857978695
 GameObject:
   m_ObjectHideFlags: 0
@@ -169287,6 +169271,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1904157877
 GameObject:
   m_ObjectHideFlags: 0
@@ -170780,11 +170765,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 472482607}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 1, y: 1}
-  m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: -36, y: -32}
-  m_SizeDelta: {x: 64, y: 64}
-  m_Pivot: {x: 1, y: 1}
+  m_AnchorMin: {x: 1, y: 0.5}
+  m_AnchorMax: {x: 1, y: 0.5}
+  m_AnchoredPosition: {x: -38, y: 0}
+  m_SizeDelta: {x: 48, y: 48}
+  m_Pivot: {x: 1, y: 0.5}
 --- !u!114 &1928016848
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -171638,6 +171623,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1938344928
 GameObject:
   m_ObjectHideFlags: 0
@@ -176005,6 +175991,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &1982419773
 GameObject:
   m_ObjectHideFlags: 0
@@ -178187,6 +178174,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &2012827961
 GameObject:
   m_ObjectHideFlags: 0
@@ -179008,6 +178996,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &2024704765
 GameObject:
   m_ObjectHideFlags: 0
@@ -180324,6 +180313,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &2050997679
 GameObject:
   m_ObjectHideFlags: 0
@@ -181569,6 +181559,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &2068649650
 GameObject:
   m_ObjectHideFlags: 0
@@ -181820,6 +181811,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &2071261534
 GameObject:
   m_ObjectHideFlags: 0
@@ -182338,6 +182330,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &2075289824
 GameObject:
   m_ObjectHideFlags: 0
@@ -183408,6 +183401,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &2087905781
 GameObject:
   m_ObjectHideFlags: 0
@@ -183665,6 +183659,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!114 &2090913688
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -185643,6 +185638,7 @@ MonoBehaviour:
   _audioSource: {fileID: 0}
   _hoverClip: {fileID: 0}
   _clickClip: {fileID: 0}
+  _linkedHoverPartner: {fileID: 0}
 --- !u!1 &2106512511
 GameObject:
   m_ObjectHideFlags: 0
@@ -188855,7 +188851,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 394, y: 0}
+  m_AnchoredPosition: {x: 352, y: 0}
   m_SizeDelta: {x: 190, y: 44}
   m_Pivot: {x: 0, y: 0.5}
 --- !u!114 &2145755486

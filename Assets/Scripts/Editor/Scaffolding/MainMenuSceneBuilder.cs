@@ -1371,27 +1371,14 @@ namespace CampusBusDriver.Editor.Scaffolding
             // visualmente en las pantallas que muestran su propia cabecera de panel derecho.
             CanvasGroup headerCanvasGroup = headerPanel.AddComponent<CanvasGroup>();
 
-            // Botón Atrás compartido por la barra superior (Inicio/Partidas ocultan la barra)
-            Button headerBackBtn = CreateProfilesHeaderIconButton(
-                headerPanel.transform,
-                "Btn_HeaderBack",
-                iconBack,
-                theme.SealRingSprite,
-                buttonSkin,
-                theme,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(24f, 0f), new Vector2(46f, 46f),
-                20f);
-            headerBackBtn.navigation = new Navigation { mode = Navigation.Mode.None };
-
-            // Bloque Conductor (x = 86, ancho 240 -> 86..326)
+            // Bloque Conductor (x = 28, ancho 260 -> 28..288)
             CreateIconImage(
                 headerPanel.transform,
                 "Icon_HeaderUser",
                 iconUser,
                 theme.OchreAccent,
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(86f, 0f), new Vector2(36f, 36f));
+                new Vector2(28f, 0f), new Vector2(36f, 36f));
 
             TextMeshProUGUI headerDriverNameText = CreateText(
                 headerPanel.transform,
@@ -1402,7 +1389,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextAlignmentOptions.MidlineLeft,
                 theme.TextOnDark,
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(132f, 12f), new Vector2(240f, 30f),
+                new Vector2(74f, 12f), new Vector2(260f, 30f),
                 theme,
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
@@ -1416,12 +1403,12 @@ namespace CampusBusDriver.Editor.Scaffolding
                 TextAlignmentOptions.MidlineLeft,
                 theme.TextMutedOnDark,
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(132f, -13f), new Vector2(240f, 24f),
+                new Vector2(74f, -13f), new Vector2(260f, 24f),
                 theme,
                 FontStyles.Normal,
                 TextWrappingModes.NoWrap);
 
-            // Pill Reputación (x = 394, ancho 190 -> 394..584)
+            // Pill Reputación (x = 352, ancho 190 -> 352..542)
             GameObject repBadge = CreateSkinnedBorderedPanel(
                 headerPanel.transform,
                 "Badge_HeaderReputation",
@@ -1429,7 +1416,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme.SurfaceElevated,
                 theme.BorderGranite,
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(394f, 0f), new Vector2(190f, 44f), 1.2f);
+                new Vector2(352f, 0f), new Vector2(190f, 44f), 1.2f);
             CreateIconImage(
                 repBadge.transform,
                 "Icon_RepStar",
@@ -1451,7 +1438,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 FontStyles.Bold,
                 TextWrappingModes.NoWrap);
 
-            // Pill Saldo (x = 598, ancho 270 -> 598..868 alineado al borde derecho del Hub)
+            // Pill Saldo (x = 556, ancho 270 -> 556..826 alineado al bloque izquierdo del Hub)
             GameObject balanceBadge = CreateSkinnedBorderedPanel(
                 headerPanel.transform,
                 "Badge_HeaderBalance",
@@ -1459,7 +1446,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 theme.SurfaceElevated,
                 theme.BorderGranite,
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(598f, 0f), new Vector2(270f, 44f), 1.2f);
+                new Vector2(556f, 0f), new Vector2(270f, 44f), 1.2f);
             CreateIconImage(
                 balanceBadge.transform,
                 "Icon_BalanceCoin",
@@ -2721,7 +2708,7 @@ namespace CampusBusDriver.Editor.Scaffolding
                 "Btn_PlayShift",
                 theme.BusGreen,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(1400f, -500f), new Vector2(460f, 230f));
+                new Vector2(1400f, -500f), new Vector2(460f, 162f));
             Image playShiftBg = playShiftGo.GetComponent<Image>();
             playShiftBg.raycastTarget = true;
 
@@ -2738,36 +2725,62 @@ namespace CampusBusDriver.Editor.Scaffolding
                 "Icon_PlayShift",
                 iconPlay,
                 theme.TextOnDark,
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-36f, -32f), new Vector2(64f, 64f));
+                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+                new Vector2(-38f, 0f), new Vector2(48f, 48f));
 
-            CreateText(
+            TextMeshProUGUI playShiftTitleText = CreateText(
                 playShiftGo.transform,
                 "Text_PlayShiftTitle",
                 "COMENZAR\nJORNADA",
                 36f,
                 TextRole.Title,
-                TextAlignmentOptions.TopLeft,
+                TextAlignmentOptions.MidlineLeft,
                 theme.TextOnDark,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                new Vector2(34f, -32f), new Vector2(-140f, 120f),
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(34f, 0f), new Vector2(310f, 110f),
                 theme,
                 FontStyles.Bold,
                 TextWrappingModes.Normal);
 
-            CreateText(
-                playShiftGo.transform,
-                "Text_PlayShiftSubtitle",
-                "Cáceres · Línea Campus",
-                20f,
-                TextRole.Body,
-                TextAlignmentOptions.BottomRight,
+            // Selector del modo de jornada: alterna individual y cooperativa.
+            HudIconGenerator.EnsureCoopSwitchIconGenerated();
+            Sprite coopSwitchSprite = AssetDatabase.LoadAssetAtPath<Sprite>(
+                HudIconGenerator.GetAssetPath(HudIconGenerator.CoopSwitchFile));
+
+            GameObject toggleCoopGo = CreatePanel(
+                hubPanel.transform,
+                "Btn_ToggleCoopMode",
+                theme.BusGreen,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(1400f, -674f), new Vector2(460f, 56f));
+            Image toggleCoopBg = toggleCoopGo.GetComponent<Image>();
+            toggleCoopBg.raycastTarget = true;
+
+            Button toggleCoopBtn = toggleCoopGo.AddComponent<Button>();
+            toggleCoopBtn.targetGraphic = toggleCoopBg;
+            CampusUiTheme.ApplyButtonRole(toggleCoopBtn, ButtonRole.Primary, theme);
+            ApplyCoopButtonNeutralTint(toggleCoopBtn);
+            toggleCoopBg.color = theme.BusGreen;
+
+            Outline toggleCoopOutline = toggleCoopGo.AddComponent<Outline>();
+            toggleCoopOutline.effectColor = Color.white;
+            toggleCoopOutline.effectDistance = new Vector2(2.5f, -2.5f);
+            toggleCoopOutline.enabled = false;
+
+            Image toggleCoopIcon = CreateIconImage(
+                toggleCoopGo.transform,
+                "Icon_ToggleCoopMode",
+                coopSwitchSprite,
                 theme.TextOnDark,
-                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(-34f, 24f), new Vector2(360f, 28f),
-                theme,
-                FontStyles.Normal,
-                TextWrappingModes.NoWrap);
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(34f, 34f));
+
+            UiButtonHoverAnimator toggleCoopHoverAnim = toggleCoopGo.GetComponent<UiButtonHoverAnimator>()
+                ?? toggleCoopGo.AddComponent<UiButtonHoverAnimator>();
+            toggleCoopHoverAnim.Configure(theme);
+
+            playShiftHoverAnim.SetLinkedHoverPartner(toggleCoopHoverAnim);
+            toggleCoopHoverAnim.SetLinkedHoverPartner(playShiftHoverAnim);
 
             // Botón de calendario anual con borde gris neutro.
             GameObject annualButtonGo = CreatePanel(
@@ -4322,7 +4335,6 @@ namespace CampusBusDriver.Editor.Scaffolding
             menuSo.FindProperty("_headerCanvasGroup").objectReferenceValue = headerCanvasGroup;
             menuSo.FindProperty("_navStatsButton").objectReferenceValue = navStatsBtn;
             menuSo.FindProperty("_navSettingsButton").objectReferenceValue = navSettingsBtn;
-            AssignObjectProperty(menuSo, "_hubBackButton", headerBackBtn);
             AssignObjectProperty(menuSo, "_customizeActionButton", customizeActionBtn);
             AssignObjectProperty(menuSo, "_upgradesActionButton", upgradesActionBtn);
             menuSo.FindProperty("_openAnnualCalendarButton").objectReferenceValue = openAnnualCalendarBtn;
@@ -4334,6 +4346,11 @@ namespace CampusBusDriver.Editor.Scaffolding
             AssignObjectProperty(menuSo, "_cancelDeleteButton", cancelDeleteBtn);
             menuSo.FindProperty("_exitToProfilesButton").objectReferenceValue = exitToProfilesBtn;
             menuSo.FindProperty("_playShiftButton").objectReferenceValue = playShiftBtn;
+            menuSo.FindProperty("_playShiftTitleText").objectReferenceValue = playShiftTitleText;
+            menuSo.FindProperty("_toggleCoopModeButton").objectReferenceValue = toggleCoopBtn;
+            menuSo.FindProperty("_toggleCoopModeBackground").objectReferenceValue = toggleCoopBg;
+            menuSo.FindProperty("_toggleCoopModeOutline").objectReferenceValue = toggleCoopOutline;
+            menuSo.FindProperty("_toggleCoopModeIcon").objectReferenceValue = toggleCoopIcon;
             AssignObjectArray(
                 menuSo.FindProperty("_backToHubButtons"),
                 new[] { shopBackBtn, customizeBackBtn, statsBackBtn, annualCalendarBackBtn });
@@ -5034,6 +5051,27 @@ namespace CampusBusDriver.Editor.Scaffolding
             img.preserveAspect = true;
             img.raycastTarget = false;
             return img;
+        }
+
+        /// <summary>
+        /// Neutraliza el ColorTint del selector de modo cooperativo para que el color
+        /// del fondo lo controle directamente el runtime (sin doble oscurecimiento).
+        /// </summary>
+        private static void ApplyCoopButtonNeutralTint(Button button)
+        {
+            if (button == null)
+            {
+                return;
+            }
+
+            ColorBlock colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = Color.white;
+            colors.pressedColor = Color.white;
+            colors.selectedColor = Color.white;
+            colors.disabledColor = Color.white;
+            colors.colorMultiplier = 1f;
+            button.colors = colors;
         }
 
         private static GameObject CreateSkinnedBorderedPanel(
