@@ -2118,13 +2118,13 @@ namespace CampusBusDriver.Runtime.UI
 
             if (snapshot.IsReady)
             {
-                _hornStatusText.text = isGamepad ? "Claxon [△]: LISTO" : "Claxon [H]: LISTO";
+                _hornStatusText.text = isGamepad ? "Claxon [△]: LISTO" : "Claxon [Q]: LISTO";
             }
             else
             {
                 _hornStatusText.text = string.Format(
                     CultureInfo.InvariantCulture,
-                    isGamepad ? "Claxon [△]: {0:F1}s" : "Claxon [H]: {0:F1}s",
+                    isGamepad ? "Claxon [△]: {0:F1}s" : "Claxon [Q]: {0:F1}s",
                     snapshot.RemainingCooldownSeconds);
             }
         }

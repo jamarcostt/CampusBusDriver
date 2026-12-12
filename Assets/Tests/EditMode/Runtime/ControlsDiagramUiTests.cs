@@ -36,7 +36,7 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
             "Key_Space",
             "Key_E",
             "Key_R",
-            "Key_H",
+            "Key_Q",
             "Key_X"
         };
 
@@ -327,12 +327,12 @@ namespace CampusBusDriver.Tests.EditMode.Runtime
                 RectTransform diagramRt = diagramControls.GetComponent<RectTransform>();
                 Assert.That(diagramRt, Is.Not.Null, "Diagram_Controls debe tener RectTransform.");
 
-                RectTransform keyHRt = GetRequiredRectTransform(diagramControls, "Key_H");
+                RectTransform keyQRt = GetRequiredRectTransform(diagramControls, "Key_Q");
                 RectTransform keyXRt = GetRequiredRectTransform(diagramControls, "Key_X");
                 RectTransform labelSpaceRt = GetRequiredRectTransform(diagramControls, "Label_Space");
 
-                AssertNoOverlap(diagramRt, keyHRt, keyXRt);
-                AssertNoOverlap(diagramRt, keyHRt, labelSpaceRt);
+                AssertNoOverlap(diagramRt, keyQRt, keyXRt);
+                AssertNoOverlap(diagramRt, keyQRt, labelSpaceRt);
                 AssertNoOverlap(diagramRt, keyXRt, labelSpaceRt);
 
                 AssertControlsTabsAndGamepadDiagram(settingsControlsCard, "MainMenuScene/Card_SettingsControls");

@@ -177,7 +177,7 @@ namespace CampusBusDriver.Core.Help
                 1.00f,
                 false,
                 "LISTO",
-                "Claxon [H] disponible para avisar a peatones."),
+                "Claxon [Q] disponible para avisar a peatones."),
             new HudIndicatorStateSample(
                 HudIndicatorKind.Horn,
                 "horn_almost_ready",

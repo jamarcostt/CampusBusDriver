@@ -1156,7 +1156,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             // Keycaps — columna derecha (3 niveles verticales sin solapes)
             CreateDiagramKeycap(diagramParent, "Key_E", "E", new Vector2(610f, -166f), new Vector2(56f, 56f), 26f, resolved, keycapSkin);
             CreateDiagramKeycap(diagramParent, "Key_R", "R", new Vector2(674f, -166f), new Vector2(56f, 56f), 26f, resolved, keycapSkin);
-            CreateDiagramKeycap(diagramParent, "Key_H", "H", new Vector2(674f, -268f), new Vector2(56f, 56f), 26f, resolved, keycapSkin);
+            CreateDiagramKeycap(diagramParent, "Key_Q", "Q", new Vector2(674f, -268f), new Vector2(56f, 56f), 26f, resolved, keycapSkin);
             CreateDiagramKeycap(diagramParent, "Key_X", "X", new Vector2(674f, -354f), new Vector2(56f, 56f), 26f, resolved, keycapSkin);
 
             // Arrows — columna izquierda
@@ -1169,7 +1169,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             // Arrows — columna derecha
             CreateDiagramArrow(diagramParent, "Arrow_E", new Vector2(610f, -106f), new Vector2(610f, -134f), resolved.BusGreen);
             CreateDiagramArrow(diagramParent, "Arrow_R", new Vector2(710f, -166f), new Vector2(738f, -166f), resolved.BusGreen);
-            CreateDiagramArrow(diagramParent, "Arrow_H", new Vector2(710f, -268f), new Vector2(738f, -268f), resolved.BusGreen);
+            CreateDiagramArrow(diagramParent, "Arrow_Q", new Vector2(710f, -268f), new Vector2(738f, -268f), resolved.BusGreen);
             CreateDiagramArrow(diagramParent, "Arrow_X", new Vector2(710f, -354f), new Vector2(738f, -354f), resolved.BusGreen);
 
             // Labels — columna izquierda
@@ -1182,7 +1182,7 @@ namespace CampusBusDriver.Editor.Scaffolding
             // Labels — columna derecha
             CreateDiagramLabel(diagramParent, "Label_E", "ABRIR / CERRAR\nPUERTAS", new Vector2(610f, -84f), new Vector2(180f, 48f), 18f, TextAlignmentOptions.Center, resolved);
             CreateDiagramLabel(diagramParent, "Label_R", "RECOLOCAR\nAUTOBÚS", new Vector2(815f, -166f), new Vector2(140f, 48f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
-            CreateDiagramLabel(diagramParent, "Label_H", "CLAXON", new Vector2(785f, -268f), new Vector2(80f, 28f), 19f, TextAlignmentOptions.MidlineLeft, resolved);
+            CreateDiagramLabel(diagramParent, "Label_Q", "CLAXON", new Vector2(785f, -268f), new Vector2(80f, 28f), 19f, TextAlignmentOptions.MidlineLeft, resolved);
             CreateDiagramLabel(diagramParent, "Label_X", "LIMITADOR DE\nVELOCIDAD", new Vector2(825f, -354f), new Vector2(170f, 48f), 18f, TextAlignmentOptions.MidlineLeft, resolved);
 
             return diagramGo;
