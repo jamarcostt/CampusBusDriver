@@ -561,6 +561,53 @@ namespace CampusBusDriver.Tests.EditMode.Coop
             }
         }
 
+        [Test]
+        public void LanLobbyJoin_GamepadNavigation_ReachesDiscoveredRoomButtonWhenVisible()
+        {
+            CareerManager careerManager = CreateCareerManager("LanUi_DiscoveredNavCareer");
+            MenuUi ui = CreateMenuUi(careerManager);
+
+            var (hostTransport, clientTransport) = InMemoryLanTransport.CreateLinkedPair();
+            _transports.Add(hostTransport);
+            _transports.Add(clientTransport);
+
+            CreateManager(hostTransport, "LanUi_DiscoveredNavHostManager");
+            LanNetworkSessionManager clientManager = CreateManager(clientTransport, "LanUi_DiscoveredNavClientManager");
+
+            ui.Lan.SetNetworkSessionManagerForTest(clientManager);
+            ui.Menu.CreateAndSelectProfile("Conductor Descubrimiento UI");
+
+            ui.Lan.OpenJoinLobby(careerManager);
+            Assert.That(ui.Lan.ActiveLobbyView, Is.EqualTo(LanLobbyViewMode.Join));
+            Assert.That(ui.Lan.IsDiscoveredRoomVisible, Is.False);
+
+            Button discoveredRoomButton = ui.Lan.JoinDiscoveredRoomButton;
+            Assert.That(discoveredRoomButton, Is.Not.Null, "La vista de union debe exponer el boton de sala descubierta.");
+
+            // 1) Sin sala descubierta: IP y PIN bajan al boton de conectar, que sube al PIN.
+            Assert.That(ui.JoinIpInput.navigation.selectOnDown, Is.SameAs(ui.JoinConnectButton));
+            Assert.That(ui.JoinPinInput.navigation.selectOnDown, Is.SameAs(ui.JoinConnectButton));
+            Assert.That(ui.JoinConnectButton.navigation.selectOnUp, Is.SameAs(ui.JoinPinInput));
+
+            // 2) Sala descubierta visible: IP y PIN bajan al boton de sala y este conecta con el de conectar.
+            InvokeSetDiscoveredRoomVisible(ui.Lan, true);
+
+            Assert.That(ui.Lan.IsDiscoveredRoomVisible, Is.True);
+            Assert.That(ui.JoinIpInput.navigation.selectOnDown, Is.SameAs(discoveredRoomButton));
+            Assert.That(ui.JoinPinInput.navigation.selectOnDown, Is.SameAs(discoveredRoomButton));
+            Assert.That(discoveredRoomButton.navigation.selectOnUp, Is.SameAs(ui.JoinIpInput));
+            Assert.That(discoveredRoomButton.navigation.selectOnDown, Is.SameAs(ui.JoinConnectButton));
+            Assert.That(ui.JoinConnectButton.navigation.selectOnUp, Is.SameAs(discoveredRoomButton));
+
+            // 3) Al ocultar la sala, la navegacion vuelve a los campos de IP/PIN y al boton de conectar.
+            InvokeSetDiscoveredRoomVisible(ui.Lan, false);
+
+            Assert.That(ui.Lan.IsDiscoveredRoomVisible, Is.False);
+            Assert.That(ui.JoinIpInput.navigation.selectOnDown, Is.SameAs(ui.JoinConnectButton));
+            Assert.That(ui.JoinPinInput.navigation.selectOnDown, Is.SameAs(ui.JoinConnectButton));
+            Assert.That(ui.JoinConnectButton.navigation.selectOnUp, Is.SameAs(ui.JoinPinInput));
+        }
+
         // ------------------------------------------------------------------
         // Auditoria de escena
         // ------------------------------------------------------------------
@@ -966,6 +1013,15 @@ namespace CampusBusDriver.Tests.EditMode.Coop
             SerializedProperty property = serialized.FindProperty("_headerCanvasGroup");
             Assert.That(property, Is.Not.Null, "MainMenuUIController debe exponer _headerCanvasGroup.");
             return property.objectReferenceValue as CanvasGroup;
+        }
+
+        private static void InvokeSetDiscoveredRoomVisible(LanLobbyMenuController controller, bool visible)
+        {
+            MethodInfo method = typeof(LanLobbyMenuController).GetMethod(
+                "SetDiscoveredRoomVisible",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(method, Is.Not.Null, "LanLobbyMenuController debe exponer SetDiscoveredRoomVisible para la prueba.");
+            method.Invoke(controller, new object[] { visible });
         }
 
         private static void ClearNetworkSessionInstance()

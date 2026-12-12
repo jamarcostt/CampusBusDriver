@@ -148,6 +148,9 @@ namespace CampusBusDriver.Runtime.UI
         /// <summary>Boton de conexion del invitado.</summary>
         public Button JoinConnectButton => _joinConnectButton;
 
+        /// <summary>Boton de sala descubierta en la vista de union.</summary>
+        public Button JoinDiscoveredRoomButton => _joinDiscoveredRoomButton;
+
         /// <summary>Campo de entrada de la IP del host.</summary>
         public TMP_InputField JoinIpInput => _joinIpInput;
 
@@ -545,7 +548,10 @@ namespace CampusBusDriver.Runtime.UI
                 EventSystem.current.SetSelectedGameObject(_joinPinInput.gameObject);
             }
 
-            _joinPinInput.ActivateInputField();
+            if (!InputDeviceModeTracker.IsGamepadActive)
+            {
+                _joinPinInput.ActivateInputField();
+            }
         }
 
         /// <summary>Abandona el lobby, desconecta la red y vuelve al garaje.</summary>
@@ -715,6 +721,11 @@ namespace CampusBusDriver.Runtime.UI
                 _joinViewRoot.SetActive(view == LanLobbyViewMode.Join);
             }
 
+            if (view == LanLobbyViewMode.Join)
+            {
+                RefreshJoinLobbyNavigation();
+            }
+
             ResolveMainMenu()?.ShowSection(MainMenuSection.LanLobby);
         }
 
@@ -826,6 +837,7 @@ namespace CampusBusDriver.Runtime.UI
             if (_joinDiscoveredRoomButton != null)
             {
                 _joinDiscoveredRoomButton.gameObject.SetActive(visible);
+                _joinDiscoveredRoomButton.interactable = visible;
             }
 
             if (!visible)
@@ -839,6 +851,54 @@ namespace CampusBusDriver.Runtime.UI
                 {
                     GamepadUiNavigationHelper.SelectFirstInteractable(_joinIpInput, _joinConnectButton);
                 }
+            }
+
+            RefreshJoinLobbyNavigation();
+        }
+
+        private void RefreshJoinLobbyNavigation()
+        {
+            bool hasDiscovered = _joinDiscoveredRoomButton != null
+                && _joinDiscoveredRoomButton.gameObject.activeSelf
+                && _joinDiscoveredRoomButton.interactable;
+
+            if (_joinIpInput != null)
+            {
+                Navigation n = _joinIpInput.navigation;
+                n.mode = Navigation.Mode.Explicit;
+                n.selectOnRight = _joinPinInput;
+                n.selectOnDown = hasDiscovered ? (Selectable)_joinDiscoveredRoomButton : _joinConnectButton;
+                _joinIpInput.navigation = n;
+            }
+
+            if (_joinPinInput != null)
+            {
+                Navigation n = _joinPinInput.navigation;
+                n.mode = Navigation.Mode.Explicit;
+                n.selectOnLeft = _joinIpInput;
+                n.selectOnDown = hasDiscovered ? (Selectable)_joinDiscoveredRoomButton : _joinConnectButton;
+                _joinPinInput.navigation = n;
+            }
+
+            if (_joinDiscoveredRoomButton != null)
+            {
+                Navigation n = _joinDiscoveredRoomButton.navigation;
+                n.mode = Navigation.Mode.Explicit;
+                n.selectOnUp = _joinIpInput;
+                n.selectOnDown = _joinConnectButton;
+                n.selectOnLeft = _joinIpInput;
+                n.selectOnRight = _joinPinInput;
+                _joinDiscoveredRoomButton.navigation = n;
+            }
+
+            if (_joinConnectButton != null)
+            {
+                Navigation n = _joinConnectButton.navigation;
+                n.mode = Navigation.Mode.Explicit;
+                n.selectOnUp = hasDiscovered
+                    ? (Selectable)_joinDiscoveredRoomButton
+                    : (_joinPinInput != null ? (Selectable)_joinPinInput : (Selectable)_joinIpInput);
+                _joinConnectButton.navigation = n;
             }
         }
 
